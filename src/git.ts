@@ -1102,6 +1102,7 @@ export async function loadWorkingTreeFile(
   const { base, changes, untracked, recreated } = await workingTreeInventory(ctx, root, signal, false)
   const change = changes.get(request.path) ?? [...changes.values()].find(file => file.oldPath === request.path)
   if (change === undefined) throw new GitGraphError(`文件在工作区不存在或没有变更：${request.path}`)
+  // A file recreated after a staged deletion diffs against its old HEAD content; other untracked files diff against empty content.
   const patch = untracked.has(change.newPath)
     ? await diffUntracked(ctx, root, change.newPath, recreated.has(change.newPath) ? base : undefined, signal)
     : (await runGit(ctx, root, patchArgs([base], change.oldPath, change.newPath), signal)).stdout
