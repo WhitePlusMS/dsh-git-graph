@@ -96,7 +96,8 @@ async function runGit<T>(
       argv: ['git', '--no-pager', '--no-optional-locks', '--literal-pathspecs',
         '-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false', '-c', 'diff.suppressBlankEmpty=false', ...args],
       cwd,
-      env: { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', LC_ALL: 'C' },
+      // DSH strips inherited GIT_CONFIG_KEY_n entries, so ignore their surviving count.
+      env: { GIT_CONFIG_COUNT: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', LC_ALL: 'C' },
       stdio: {
         stdin: 'ignore',
         stdout: readStdout === undefined ? { maxBytes: OUTPUT_MAX_BYTES } : 'pipe',

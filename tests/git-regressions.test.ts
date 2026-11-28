@@ -24,11 +24,11 @@ function git(cwd: string, args: string[], input?: string): string {
   return result.stdout.trim()
 }
 
-const ctx = {
-  subprocess: {
+function gitContext(parentEnv: NodeJS.ProcessEnv = process.env): Context {
+  const subprocess = {
     spawn(spec: SubprocessSpawnSpec) {
       calls.push([...spec.argv])
-      const child = spawn(spec.argv[0]!, spec.argv.slice(1), { cwd: spec.cwd, env: { ...process.env, ...spec.env }, stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawn(spec.argv[0]!, spec.argv.slice(1), { cwd: spec.cwd, env: { ...parentEnv, ...spec.env }, stdio: ['ignore', 'pipe', 'pipe'] })
       let out = ''
       let err = ''
       if (spec.stdio.stdout !== 'pipe') child.stdout.setEncoding('utf8').on('data', (chunk: string) => { out += chunk })
@@ -47,8 +47,11 @@ const ctx = {
         stderr: { readFrom: () => ({ text: err, lossy: false }) },
       } }
     },
-  },
-} as unknown as Context
+  }
+  return { subprocess } as unknown as Context
+}
+
+const ctx = gitContext()
 
 function commit(cwd: string, message: string): string {
   git(cwd, ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '--allow-empty', '-m', message])
@@ -93,6 +96,21 @@ beforeAll(() => {
 afterAll(() => rmSync(workspace, { recursive: true, force: true }))
 
 describe('Git acquisition regressions', () => {
+  it('reads repositories and commits after DSH strips inherited Git config keys', async () => {
+    const parentEnv = { ...process.env, GIT_CONFIG_COUNT: '1', GIT_CONFIG_VALUE_0: 'false' }
+    // DSH removes environment names containing KEY before applying explicit overrides.
+    for (const name of Object.keys(parentEnv)) {
+      if (/^GIT_CONFIG_KEY_\d+$/i.test(name)) Reflect.deleteProperty(parentEnv, name)
+    }
+    const scrubbedCtx = gitContext(parentEnv)
+    const [repositories, graph] = await Promise.all([
+      loadRepositories(scrubbedCtx, repo, signal),
+      loadGitGraph(scrubbedCtx, { path: repo }, { signal }),
+    ])
+    expect(repositories.main).not.toBeNull()
+    expect(graph).toMatchObject({ state: 'ready', commits: expect.arrayContaining([expect.objectContaining({ hash: base })]) })
+  })
+
   it('preserves commas in real reference decorations', async () => {
     const graph = await loadGitGraph(ctx, { path: repo }, { signal })
     expect(graph.commits.flatMap(entry => entry.refs.map(ref => ref.name))).toContain('feature,comma')
