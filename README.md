@@ -111,7 +111,7 @@ See the [0.6.0 release notes](CHANGELOG.md#060--2026-10-22) for fixes and upgrad
 
 Requires DSH **0.2.2-rc.1 or newer** (`engines.dsh: >=0.2.2-rc.1 <0.3.0`), Node.js **24.9+**, the `dsh` CLI, pnpm for plugin installation, and Git installed on the DSH Host.
 
-Install the latest prebuilt Release package through DSH's plugin page, the CLI, or [Awesome DSH Plugin](https://awesome-dsh-plugin.com/). The catalog lists **WhitePlusMS/dsh-git-graph** and derives its download count from npm, so the npm route below is the one that keeps it counted. For a fixed version, use the versioned asset on the [v0.7.2 release page](https://github.com/WhitePlusMS/dsh-git-graph/releases/tag/v0.7.2).
+Install the latest prebuilt Release package through DSH's plugin page, the CLI, or [Awesome DSH Plugin](https://awesome-dsh-plugin.com/). The catalog lists **WhitePlusMS/dsh-git-graph** and derives its download count from npm, so the npm route below is the one that keeps it counted.
 
 **npm (recommended)** — the package name is the install name, and updates are just a version bump:
 
@@ -144,10 +144,10 @@ Check the installed version:
 dsh plugin --profile web list @whiteplusms/dsh-git-graph
 ```
 
-Start DSH Web with `dsh web`. If you already have an older version, use the versioned URL to upgrade, then restart the same DSH instance.
+Start DSH Web with `dsh web`. Upgrading never needs a version in the command: the npm name and the `latest/download` archive both follow the newest Release. Re-run the same install command, then restart the same DSH instance.
 
 ```powershell
-dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releases/download/v0.7.2/dsh-git-graph-0.7.2.tgz
+dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
 ```
 
 Use the same profile name for installation, startup, and removal.

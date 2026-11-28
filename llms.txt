@@ -6,7 +6,7 @@
 
 - Repository: https://github.com/WhitePlusMS/dsh-git-graph
 - Latest release: https://github.com/WhitePlusMS/dsh-git-graph/releases/latest
-- Release 0.7.2 (2026-11-28): https://github.com/WhitePlusMS/dsh-git-graph/releases/tag/v0.7.2
+- Latest release: https://github.com/WhitePlusMS/dsh-git-graph/releases/latest
 - Install archive: https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
 - Community catalog: https://awesome-dsh-plugin.com/ (search for WhitePlusMS/dsh-git-graph)
 - Changelog: https://github.com/WhitePlusMS/dsh-git-graph/blob/master/CHANGELOG.md
@@ -27,7 +27,7 @@ The same build is also attached to each GitHub Release (`dsh-git-graph.tgz`) for
 dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
 ```
 
-For an existing installation, upgrade with the versioned archive URL `https://github.com/WhitePlusMS/dsh-git-graph/releases/download/v0.7.2/dsh-git-graph-0.7.2.tgz` — or simply bump the npm version — and restart the same DSH Web instance. Then open **dsh-git-graph** from the right sidebar.
+For an existing installation, re-run the same install command — the npm name and the `latest/download` archive both follow the newest Release, so no command ever carries a version — and restart the same DSH Web instance. Then open **dsh-git-graph** from the right sidebar.
 
 ## Facts
 

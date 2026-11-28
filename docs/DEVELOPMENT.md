@@ -12,17 +12,19 @@
 pnpm install --frozen-lockfile
 pnpm run typecheck
 pnpm pack --pack-destination .scratch/release
-dsh plugin --profile web add ./.scratch/release/whiteplusms-dsh-git-graph-0.7.2.tgz
+# 包名带 scope，产物文件名会随版本变化；从目录里取最新产出的那个，避免命令里写死版本号。
+$pkg = Get-ChildItem .scratch/release/*.tgz | Sort-Object LastWriteTime | Select-Object -Last 1
+dsh plugin --profile web add $pkg.FullName
 dsh web
 ```
 
-`pack` 会执行构建，包内包含 `lib/`，演示图片保留在线链接而不打入安装包，使用者从 GitHub 归档安装时无需本地构建。包名带 scope，因此 `pnpm pack` 产出的文件名会带 `whiteplusms-` 前缀。已有 `.tgz` 时可直接将包路径传给 `dsh plugin --profile web add`。更新已运行的 profile 前先停止它，安装后重启，加载新包。
+`pack` 会执行构建，包内包含 `lib/`，演示图片保留在线链接而不打入安装包，使用者从 GitHub 归档安装时无需本地构建。已有 `.tgz` 时可直接将包路径传给 `dsh plugin --profile web add`。更新已运行的 profile 前先停止它，安装后重启，加载新包。
 
 首次安装到不存在的 `web` profile 时，CLI 会按 Web 模板创建它。自定义 Web profile 可以执行：
 
 ```powershell
 dsh --profile my-web --from-default-profile web --dump-config
-dsh plugin --profile my-web add ./.scratch/release/whiteplusms-dsh-git-graph-0.7.2.tgz
+dsh plugin --profile my-web add $pkg.FullName
 dsh --profile my-web
 ```
 
