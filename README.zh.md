@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://awesome-dsh-plugin.com"><img src="https://awesome-dsh-plugin.com/badge.svg" alt="Listed in Awesome DSH Plugin"></a>
   <a href="https://github.com/WhitePlusMS/dsh-git-graph/releases/latest"><img src="https://img.shields.io/github/v/release/WhitePlusMS/dsh-git-graph?display_name=tag" alt="Latest GitHub Release"></a>
-  <a href="package.json"><img src="https://img.shields.io/github/package-json/dependency-version/WhitePlusMS/dsh-git-graph/peer/%40deepseek-ai%2Fdsh-agent?label=DSH" alt="Declared DSH peer version"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.1%20%3C0.3.0-blue" alt="支持的 DSH 版本范围"></a>
   <a href="https://github.com/WhitePlusMS/dsh-git-graph/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhitePlusMS/dsh-git-graph/release.yml?branch=master&amp;label=build" alt="Build and test status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/WhitePlusMS/dsh-git-graph" alt="License"></a>
 </p>
@@ -25,7 +25,7 @@
 | 插件名 | `dsh-git-graph`（仓库名与 DSH 组合包行 ID） |
 | 仓库 | https://github.com/WhitePlusMS/dsh-git-graph |
 | 安装来源 | GitHub Release 成品包（`dsh-git-graph.tgz`）或 Awesome DSH Plugin 社区目录 |
-| 依赖 | DSH **0.2.2-rc.1**、Node.js **24.9+**、`dsh` CLI、pnpm、DSH Host 上的 Git |
+| 依赖 | DSH **0.2.2-rc.1 及以上**（`>=0.2.2-rc.1 <0.3.0`）、Node.js **24.9+**、`dsh` CLI、pnpm、DSH Host 上的 Git |
 | 操作性质 | 只读：不暂存、不提交、不推送、不拉取、不 Fetch、不合并、不打标签 |
 | 语言与许可 | 中 / 英界面 · MIT |
 
@@ -103,11 +103,17 @@ GIF 录制于 0.4.0，下方两提交 Diff 与完整原文截图来自 0.5.0，�
 
 ## 安装与更新
 
-需要 **DSH 0.2.2-rc.1**、**Node.js 24.9 或更高版本**、可用的 `dsh` CLI、用于安装插件的 pnpm，以及 DSH Host 上已安装的 Git。
+需要 **DSH 0.2.2-rc.1 及以上**（`engines.dsh: >=0.2.2-rc.1 <0.3.0`）、**Node.js 24.9 或更高版本**、可用的 `dsh` CLI、用于安装插件的 pnpm，以及 DSH Host 上已安装的 Git。
 
-可以通过 DSH 插件页、命令行或 [Awesome DSH Plugin 社区目录](https://awesome-dsh-plugin.com/)安装。社区目录中可搜索 **WhitePlusMS/dsh-git-graph**；如果其命令行菜单显示源码安装命令，可使用下方的 Release 成品包地址。需要固定版本时，从 [v0.7.1 发布页](https://github.com/WhitePlusMS/dsh-git-graph/releases/tag/v0.7.1)选用带版本号的附件。
+可以通过 DSH 插件页、命令行或 [Awesome DSH Plugin 社区目录](https://awesome-dsh-plugin.com/)安装。社区目录中可搜索 **WhitePlusMS/dsh-git-graph**；目录按 npm 包统计下载量，因此推荐用下面的 npm 方式安装。需要固定版本时，从 [v0.7.1 发布页](https://github.com/WhitePlusMS/dsh-git-graph/releases/tag/v0.7.1)选用带版本号的附件。
 
-在 DSH 中打开 **插件 → 添加插件**，粘贴下面的地址，安装后选择**立即启用**：
+**npm（推荐）**：插件发布在 npm 上，包名即安装名，升级只改版本号：
+
+```powershell
+dsh plugin --profile web add @whiteplusms/dsh-git-graph
+```
+
+**Release 成品包**：不经过 npm 时，在 DSH 中打开 **插件 → 添加插件**，粘贴下面的地址，安装后选择**立即启用**：
 
 ```text
 https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
@@ -123,13 +129,13 @@ dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releas
 
 插件页和命令行使用同一个安装地址。这个地址始终指向最新 Release，包里包含 DSH 加载插件所需的文件。
 
-> **名称说明**：npm 上的 `dsh-git-graph` 是**另一个不相关的插件**（作者 `enoughpower`，0.1.x，带暂存与提交功能）。本项目只通过上面的 Release 成品包安装；这里的 `dsh-git-graph` 仅用作 DSH 组合包行 ID 和仓库内的包名。
+> **名称说明**：npm 上的 `dsh-git-graph`（无 scope）是**另一个不相关的插件**（作者 `enoughpower`，0.1.x，带暂存与提交功能），所以本项目发布在 `@whiteplusms/dsh-git-graph` 下。`dsh-git-graph` 仅用作 DSH 组合包行 ID。
 
 
 查看已安装的版本：
 
 ```powershell
-dsh plugin --profile web list dsh-git-graph
+dsh plugin --profile web list @whiteplusms/dsh-git-graph
 ```
 
 使用 `dsh web` 启动 DSH Web。如果已经装了旧版，用带版本号的地址升级，再重启原来的 DSH 实例。
@@ -181,7 +187,7 @@ dsh plugin --profile web remove dsh-git-graph
 
 **如何在 DeepSeek Harness Web 查看提交和文件 Diff？**
 
-为 DSH 0.2.2-rc.1 [安装插件](#安装与更新)，再从原生右侧栏打开 **dsh-git-graph**。两提交比较和完整历史原文的操作见[使用说明](#使用)。
+为 DSH 0.2.2-rc.1 及以上版本[安装插件](#安装与更新)，再从原生右侧栏打开 **dsh-git-graph**。两提交比较和完整历史原文的操作见[使用说明](#使用)。
 
 **为什么提示 `cannot resolve profile bundle "dsh-git-graph"`？**
 
@@ -220,6 +226,7 @@ dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releas
 ## 更多文档
 
 - [DSH 0.2.2-rc.1 验收记录](docs/DSH_0.2.2_RC1_TEST_REPORT.md)
+- [DSH 0.2.2-rc.5 兼容性验收](docs/DSH_0.2.2_RC5_TEST_REPORT.md)
 
 - [0.6.0 修复与验证记录](docs/ARCHITECTURE_FIX_REPORT_20261022.md)
 

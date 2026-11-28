@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://awesome-dsh-plugin.com"><img src="https://awesome-dsh-plugin.com/badge.svg" alt="Listed in Awesome DSH Plugin"></a>
   <a href="https://github.com/WhitePlusMS/dsh-git-graph/releases/latest"><img src="https://img.shields.io/github/v/release/WhitePlusMS/dsh-git-graph?display_name=tag" alt="Latest GitHub Release"></a>
-  <a href="package.json"><img src="https://img.shields.io/github/package-json/dependency-version/WhitePlusMS/dsh-git-graph/peer/%40deepseek-ai%2Fdsh-agent?label=DSH" alt="Declared DSH peer version"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.1%20%3C0.3.0-blue" alt="Supported DSH versions"></a>
   <a href="https://github.com/WhitePlusMS/dsh-git-graph/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhitePlusMS/dsh-git-graph/release.yml?branch=master&amp;label=build" alt="Build and test status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/WhitePlusMS/dsh-git-graph" alt="License"></a>
 </p>
@@ -25,7 +25,7 @@
 | Plugin name | `dsh-git-graph` (repository and DSH bundle row id) |
 | Repository | https://github.com/WhitePlusMS/dsh-git-graph |
 | Install source | GitHub Release archive (`dsh-git-graph.tgz`) or the Awesome DSH Plugin catalog |
-| Requires | DSH **0.2.2-rc.1**, Node.js **24.9+**, `dsh` CLI, pnpm, Git on the DSH Host |
+| Requires | DSH **0.2.2-rc.1 or newer** (`>=0.2.2-rc.1 <0.3.0`), Node.js **24.9+**, `dsh` CLI, pnpm, Git on the DSH Host |
 | Operations | Read-only — no stage, commit, push, pull, fetch, merge, or tag |
 | Languages and license | Chinese / English UI · MIT |
 
@@ -103,11 +103,17 @@ See the [0.6.0 release notes](CHANGELOG.md#060--2026-10-22) for fixes and upgrad
 
 ## Install or update
 
-Requires DSH **0.2.2-rc.1**, Node.js **24.9+**, the `dsh` CLI, pnpm for plugin installation, and Git installed on the DSH Host.
+Requires DSH **0.2.2-rc.1 or newer** (`engines.dsh: >=0.2.2-rc.1 <0.3.0`), Node.js **24.9+**, the `dsh` CLI, pnpm for plugin installation, and Git installed on the DSH Host.
 
-Install the latest prebuilt Release package through DSH's plugin page, the CLI, or [Awesome DSH Plugin](https://awesome-dsh-plugin.com/). The catalog lists **WhitePlusMS/dsh-git-graph**; use the Release archive URL below if its CLI menu offers a GitHub source install. For a fixed version, use the versioned asset on the [v0.7.1 release page](https://github.com/WhitePlusMS/dsh-git-graph/releases/tag/v0.7.1).
+Install the latest prebuilt Release package through DSH's plugin page, the CLI, or [Awesome DSH Plugin](https://awesome-dsh-plugin.com/). The catalog lists **WhitePlusMS/dsh-git-graph** and derives its download count from npm, so the npm route below is the one that keeps it counted. For a fixed version, use the versioned asset on the [v0.7.1 release page](https://github.com/WhitePlusMS/dsh-git-graph/releases/tag/v0.7.1).
 
-In DSH, open **Plugins → Add plugin**, paste this URL, install it, and choose **Enable now**:
+**npm (recommended)** — the package name is the install name, and updates are just a version bump:
+
+```powershell
+dsh plugin --profile web add @whiteplusms/dsh-git-graph
+```
+
+**Release archive** — without npm, open **Plugins → Add plugin** in DSH, paste this URL, install it, and choose **Enable now**:
 
 ```text
 https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
@@ -123,13 +129,13 @@ The archive includes the built `lib/` entry points. You do not need to clone thi
 
 The same archive URL works in the plugin page and the CLI. It tracks the latest Release and contains the files DSH needs to load the plugin.
 
-> **Name note.** The npm package named `dsh-git-graph` is a **different, unrelated plugin** (author `enoughpower`, version 0.1.x, with staging and commit features). This project is installed from the Release archive above; `dsh-git-graph` is used here only as the DSH bundle row id and the package name inside this repository.
+> **Name note.** The unscoped npm package `dsh-git-graph` is a **different, unrelated plugin** (author `enoughpower`, version 0.1.x, with staging and commit features), so this project publishes as `@whiteplusms/dsh-git-graph`. `dsh-git-graph` remains only the DSH bundle row id.
 
 
 Check the installed version:
 
 ```powershell
-dsh plugin --profile web list dsh-git-graph
+dsh plugin --profile web list @whiteplusms/dsh-git-graph
 ```
 
 Start DSH Web with `dsh web`. If you already have an older version, use the versioned URL to upgrade, then restart the same DSH instance.
@@ -181,7 +187,7 @@ Shortcuts apply while focus is inside Git Graph. Normal navigation keys do not i
 
 **How do I view commits and file diffs in DeepSeek Harness Web?**
 
-[Install the plugin](#install-or-update) for DSH 0.2.2-rc.1, then open **dsh-git-graph** from the native right sidebar. See [Usage](#usage) for two-commit comparisons and full historical source.
+[Install the plugin](#install-or-update) for DSH 0.2.2-rc.1 or newer, then open **dsh-git-graph** from the native right sidebar. See [Usage](#usage) for two-commit comparisons and full historical source.
 
 **Why does DSH report `cannot resolve profile bundle "dsh-git-graph"`?**
 
@@ -219,6 +225,7 @@ No. The plugin is read-only; refreshing the graph does not fetch remote changes 
 ## Documentation
 
 - [DSH 0.2.2-rc.1 validation](docs/DSH_0.2.2_RC1_TEST_REPORT.md)
+- [DSH 0.2.2-rc.5 compatibility check](docs/DSH_0.2.2_RC5_TEST_REPORT.md)
 
 - [0.6.0 fix and validation record](docs/ARCHITECTURE_FIX_REPORT_20261022.md)
 - [Feature comparison with vscode-git-graph](docs/FEATURE_GAP_VS_VSCODE.md)

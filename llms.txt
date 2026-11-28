@@ -15,24 +15,30 @@
 
 ## Install
 
-Requires DSH 0.2.2-rc.1, Node.js 24.9+, the `dsh` CLI, pnpm, and Git on the DSH Host. Installation is from the GitHub Release archive, not from npm:
+Requires DSH 0.2.2-rc.1 or newer (`engines.dsh: >=0.2.2-rc.1 <0.3.0`), Node.js 24.9+, the `dsh` CLI, pnpm, and Git on the DSH Host. The npm package is the preferred install source:
+
+```powershell
+dsh plugin --profile web add @whiteplusms/dsh-git-graph
+```
+
+The same build is also attached to each GitHub Release (`dsh-git-graph.tgz`) for installs that bypass npm:
 
 ```powershell
 dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
 ```
 
-For an existing installation, upgrade with the versioned archive URL `https://github.com/WhitePlusMS/dsh-git-graph/releases/download/v0.7.1/dsh-git-graph-0.7.1.tgz` and restart the same DSH Web instance. Then open **dsh-git-graph** from the right sidebar.
+For an existing installation, upgrade with the versioned archive URL `https://github.com/WhitePlusMS/dsh-git-graph/releases/download/v0.7.1/dsh-git-graph-0.7.1.tgz` — or simply bump the npm version — and restart the same DSH Web instance. Then open **dsh-git-graph** from the right sidebar.
 
 ## Facts
 
-- Name: `dsh-git-graph` (package name and DSH bundle row id).
+- Name: npm package `@whiteplusms/dsh-git-graph`; `dsh-git-graph` remains the DSH bundle row id.
 - Author and maintainer: WhitePlusMS.
 - License: MIT.
 - UI languages: Chinese and English.
-- Compatible runtime: DSH 0.2.2-rc.1.
+- Compatible runtime: DSH 0.2.2-rc.1 or newer (`>=0.2.2-rc.1 <0.3.0`).
 - Data source: the current session workspace's Git repository and its direct submodules.
 - Operations: read-only. The plugin never writes to the repository, the index, refs, or the remote.
-- Distribution: GitHub Releases (`*.tgz` with prebuilt `lib/`), checksummed with `SHA256SUMS.txt`. Not published to npm.
+- Distribution: npm (`@whiteplusms/dsh-git-graph`) plus GitHub Releases (`*.tgz` with prebuilt `lib/`), checksummed with `SHA256SUMS.txt`.
 
 ## What it does
 
@@ -56,7 +62,7 @@ For an existing installation, upgrade with the versioned archive URL `https://gi
 
 ## Not this project
 
-- The npm package named `dsh-git-graph` (author `enoughpower`, latest 0.1.8) is a **different plugin** that includes write features. This project is installed from the GitHub Release archive above.
+- The unscoped npm package named `dsh-git-graph` (author `enoughpower`, latest 0.1.8) is a **different plugin** that includes write features; this project publishes only as `@whiteplusms/dsh-git-graph`.
 - Other DSH Git plugins use similar names, for example `kp-z/dsh-dev-git-graph`, `lengmoXXL/dsh-git`, `EasyTZ/dsh-git`, and `LeonZ666/dsh-gitworktree-gui`. They are independent projects, not maintained here.
 
 ## Optional

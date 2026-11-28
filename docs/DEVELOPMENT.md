@@ -2,7 +2,7 @@
 
 [使用说明](../README.zh.md) · [English README](../README.md)
 
-本项目当前版本为 0.7.1，适配 DSH 0.2.2-rc.1，要求 Node.js 24.9 或更高版本。这里记录本地安装、构建、内部数据接口及验收依据。
+本项目当前版本为 0.7.1，适配 DSH 0.2.2-rc.1 及以上（`engines.dsh: >=0.2.2-rc.1 <0.3.0`），要求 Node.js 24.9 或更高版本。这里记录本地安装、构建、内部数据接口及验收依据。
 
 ## 本地安装与自定义 profile
 
@@ -72,7 +72,26 @@ pnpm run build
 
 同步 `package.json` 版本、源码、`lib/` 和 `CHANGELOG.md` 后，将以 `release:` 开头的发布提交合入 `master`，例如 `release: publish dsh-git-graph v0.7.1`。也可在 GitHub Actions 网页手动运行 `Package release`。
 
-`.github/workflows/release.yml` 先执行类型检查和测试，通过后运行 `pnpm pack`，成功后以本次提交创建对应版本标签与 Release，附带含 `lib/` 的版本化 `.tgz`、供市场跟随最新版本的固定名 `dsh-git-graph.tgz` 和 `SHA256SUMS.txt`；发布说明取自 `CHANGELOG.md` 的当前版本。普通提交不会发布，已发布版本不会被覆盖。检查 Actions 成功且附件可下载后，再用 README 中的地址安装。该过程不发布到 npm，也不自动完成市场目录收录。
+`.github/workflows/release.yml` 先执行类型检查和测试，通过后运行 `pnpm pack`，成功后以本次提交创建对应版本标签与 Release，附带含 `lib/` 的版本化 `.tgz`、供市场跟随最新版本的固定名 `dsh-git-graph.tgz` 和 `SHA256SUMS.txt`；发布说明取自 `CHANGELOG.md` 的当前版本。普通提交不会发布，已发布版本不会被覆盖。检查 Actions 成功且附件可下载后，再用 README 中的地址安装。该过程不自动完成市场目录收录。
+
+## 发布到 npm
+
+插件以 `@whiteplusms/dsh-git-graph` 发布到 npm。市场目录（`awesome-dsh-plugin`）用 npm 近 30 天下载量作为卡片上的 ↓ 数字，且只在该目录条目的 npm 映射能对上时显示；映射由目录 CI 依据仓库根 `package.json` 的 `name` 与 `repository` 归档关系判定，因此这两个字段不能各自漂移：
+
+- `name` 必须是本仓库实际发布的包名（**不要**用无 scope 的 `dsh-git-graph`，该名属于 `enoughpower` 的另一个插件）。
+- `repository.url` 必须指回 `https://github.com/WhitePlusMS/dsh-git-graph`，否则目录不会把该 npm 包映射到本条目，卡片只显示 ★。
+
+发布前在本机确认产物与包名一致：
+
+```powershell
+node scripts/build.mjs      # 客户端 bundle 的注册 id 由 package.json 的 name 派生
+npm pack --dry-run          # 确认 cordis.patch.yml、lib/、locale/ 都在包内，且体积远小于 1 MiB
+npm publish --access public # 首次发布；需要先 npm login
+```
+
+后续版本跟随 Release 一起发：把版本号同步到 `package.json`、`CHANGELOG.md` 与 `lib/`，在 `release.yml` 的 `package` 任务末尾由 CI 执行 `npm publish`（需要在仓库 Secrets 中配置 `NPM_TOKEN`）。npm 上已发布的版本号不可复用，重发前先提升版本号。
+
+## Git 数据与路径处理
 
 同版本重建可以手动运行 `Package release` 并选择 `rebuild`，也可用 `rebuild:` 开头的提交触发。GitHub 预发布标签为 `v<版本>-build.<提交前 12 位>`，包内版本保持原值。按该发布页的明确地址安装并重启 DSH。市场的 `latest/download` 链接继续指向正式版本。
 
