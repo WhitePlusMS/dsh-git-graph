@@ -184,6 +184,9 @@ export const css = {
   branchRowBadge: 'dsh-git-graph-branch-row-badge',
   branchRowActions: 'dsh-git-graph-branch-row-actions',
   branchSearch: 'dsh-git-graph-branch-search',
+  contextMenu: 'dsh-git-graph-context-menu',
+  contextMenuItem: 'dsh-git-graph-context-menu-item',
+  copyNotice: 'dsh-git-graph-copy-notice',
   findStrip: 'dsh-git-graph-find-strip',
   findStripInput: 'dsh-git-graph-find-strip-input',
 } as const
@@ -584,6 +587,65 @@ const CSS = `
 .dsh-git-graph-branch-row:focus-within .dsh-git-graph-branch-row-actions { opacity: 1; }
 /* Group captions are list items inside the scrolling branch list. */
 .dsh-git-graph-branch-list > .dsh-git-graph-sheet-group-title { display: block; padding: 10px 8px 2px; }
+
+/* ---- Branch commands: two flat buttons, placed at the trigger and kept on screen ---- */
+.dsh-git-graph-context-menu {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 168px;
+  max-width: min(260px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--git-graph-border);
+  border-radius: 7px;
+  background: var(--git-graph-layer);
+  box-shadow: 0 10px 24px color-mix(in srgb, #000 30%, transparent);
+  color: var(--git-graph-text);
+}
+.dsh-git-graph-context-menu-item {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dsh-git-graph-context-menu-item:hover,
+.dsh-git-graph-context-menu-item:focus-visible { background: var(--git-graph-hover); }
+.dsh-git-graph-copy-notice {
+  position: fixed;
+  z-index: 50;
+  box-sizing: border-box;
+  max-width: min(260px, calc(100vw - 16px));
+  padding: 5px 8px;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--git-graph-border);
+  border-radius: 6px;
+  background: var(--git-graph-layer);
+  box-shadow: 0 6px 16px color-mix(in srgb, #000 24%, transparent);
+  color: var(--git-graph-secondary);
+  font-size: 11px;
+  pointer-events: none;
+}
+.dsh-git-graph-copy-notice[data-copy-state='failed'] {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--git-graph-border));
+  color: var(--dsw-alias-state-error-primary);
+}
 
 /* ---- Find: a single strip, not a three-row block ---- */
 .dsh-git-graph-find-strip {

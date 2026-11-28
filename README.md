@@ -90,6 +90,7 @@ See the [0.6.0 release notes](CHANGELOG.md#060--2026-10-22) for fixes and upgrad
 
 - **History** — Commit topology, branches, tags, HEAD, search, and history filters.
 - **Branch navigation** — Search local/remote branches in the branch dropdown, focus one branch, and locate its latest commit without changing the working tree.
+- **Branch actions** — Right-click a graph branch label, commit-detail reference, or top-bar branch row for a read-only menu with **Focus and locate** and **Copy branch name**; the menu key / `Shift+F10` opens the same menu. Nothing is checked out or written.
 - **Submodules** — Switch between the main repository and its direct submodules from the repository dropdown.
 - **Commit details** — Inline details with author/committer dates, parents, references, signature status, and copying.
 - **References** — Every reference on a commit is shown; matching local/remote labels combine, chips wrap onto another line, and the row height follows. Two alternative layouts remain.
@@ -180,7 +181,8 @@ Use the profile you installed into, and restart it after removal.
 | --- | --- |
 | `Ctrl/Cmd+F` | Find within loaded results |
 | `Ctrl/Cmd+Shift+F` | Toggle display settings |
-| `Esc` | Close the repository, branch, filter, or settings dropdown first, then Find |
+| Right-click / menu key / `Shift+F10` on a branch | Open its read-only branch menu: Focus and locate, Copy branch name |
+| `Esc` | Close the branch context menu first, then the repository, branch, filter, or settings dropdown, then Find |
 | `↑` / `↓` | Select a commit when Find is closed and cleared |
 | `H` | Locate HEAD, or show an out-of-range hint |
 | `Enter` / `Space` on a row or node | Select that commit |
