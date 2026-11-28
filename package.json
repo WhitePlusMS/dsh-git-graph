@@ -1,6 +1,6 @@
 {
   "name": "@whiteplusms/dsh-git-graph",
-  "version": "0.8.0",
+  "version": "0.7.2",
   "description": "Read-only Git Graph sidebar for DeepSeek Harness, with direct submodule switching and file diffs",
   "icon": "./icon.svg",
   "type": "module",

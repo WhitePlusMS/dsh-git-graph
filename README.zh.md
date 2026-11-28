@@ -54,6 +54,12 @@ GIF 录制于 0.4.0，下方两提交 Diff 与完整原文截图来自 0.5.0，�
 
 </details>
 
+## 0.7.2 更新
+
+- 插件改为以 scoped 包名 `@whiteplusms/dsh-git-graph` 发布到 npm，可直接用 `dsh plugin --profile web add @whiteplusms/dsh-git-graph` 安装与升级；GitHub Release 成品包继续提供。无 scope 的 npm 包名 `dsh-git-graph` 属于另一个插件。
+- Loader 名称、Typert 命名空间与客户端 bundle id 跟随包名；组合包行 ID 仍为 `dsh-git-graph`，既有安装原地升级即可。
+- 修复 DSH 过滤继承环境变量 `GIT_CONFIG_KEY_n`、但保留 `GIT_CONFIG_COUNT` 时 Git 读取失败的问题。
+
 ## 0.7.1 更新
 
 - 成品包不再包含演示截图，减少下载体积；文档中的截图仍可在线查看。
@@ -105,7 +111,7 @@ GIF 录制于 0.4.0，下方两提交 Diff 与完整原文截图来自 0.5.0，�
 
 需要 **DSH 0.2.2-rc.1 及以上**（`engines.dsh: >=0.2.2-rc.1 <0.3.0`）、**Node.js 24.9 或更高版本**、可用的 `dsh` CLI、用于安装插件的 pnpm，以及 DSH Host 上已安装的 Git。
 
-可以通过 DSH 插件页、命令行或 [Awesome DSH Plugin 社区目录](https://awesome-dsh-plugin.com/)安装。社区目录中可搜索 **WhitePlusMS/dsh-git-graph**；目录按 npm 包统计下载量，因此推荐用下面的 npm 方式安装。需要固定版本时，从 [v0.7.1 发布页](https://github.com/WhitePlusMS/dsh-git-graph/releases/tag/v0.7.1)选用带版本号的附件。
+可以通过 DSH 插件页、命令行或 [Awesome DSH Plugin 社区目录](https://awesome-dsh-plugin.com/)安装。社区目录中可搜索 **WhitePlusMS/dsh-git-graph**；目录按 npm 包统计下载量，因此推荐用下面的 npm 方式安装。需要固定版本时，从 [v0.7.2 发布页](https://github.com/WhitePlusMS/dsh-git-graph/releases/tag/v0.7.2)选用带版本号的附件。
 
 **npm（推荐）**：插件发布在 npm 上，包名即安装名，升级只改版本号：
 
@@ -141,7 +147,7 @@ dsh plugin --profile web list @whiteplusms/dsh-git-graph
 使用 `dsh web` 启动 DSH Web。如果已经装了旧版，用带版本号的地址升级，再重启原来的 DSH 实例。
 
 ```powershell
-dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releases/download/v0.7.1/dsh-git-graph-0.7.1.tgz
+dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releases/download/v0.7.2/dsh-git-graph-0.7.2.tgz
 ```
 
 安装、启动和卸载使用同一个 profile。

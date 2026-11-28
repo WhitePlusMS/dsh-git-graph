@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.0 — 2026-11-28
+## 0.7.2 — 2026-11-28
 
 - 插件改为以 scoped 包名 `@whiteplusms/dsh-git-graph` 发布到 npm，可用 `dsh plugin --profile web add @whiteplusms/dsh-git-graph` 安装；GitHub Release 成品包继续提供。无 scope 的 `dsh-git-graph` 属于另一个插件，本项目不再使用该名字发布。
 - Loader 名称、Typert 命名空间和客户端 bundle id 改为跟随 `package.json` 的包名，`verify-package` 的身份断言继续成立。组合包行 ID 仍为 `dsh-git-graph`，既有安装升级后不受影响。
