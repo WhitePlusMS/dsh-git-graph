@@ -20,6 +20,7 @@ const cases: ReadonlyArray<{ method: string; request: unknown; result: unknown }
   { method: 'readWorkingTreeFile', request: { path: 'file' }, result: diff },
   { method: 'compare', request: { baseHash: other, targetHash: hash }, result: { baseHash: other, targetHash: hash, changes: [change] } },
   { method: 'metadata', request: {}, result: { tags: [], stashes: [] } },
+  { method: 'checkout', request: { ref: 'refs/heads/feature' }, result: { ref: 'refs/heads/feature', branch: 'feature', head: hash, alreadyCurrent: false } },
 ]
 
 function descriptor(list: readonly InvocationDescriptor[], method: string): InvocationDescriptor {
@@ -53,6 +54,25 @@ describe('Host / Client contract parity', () => {
       }
     })
   }
+
+  it('accepts only exact local branch refs at the checkout boundary', () => {
+    for (const list of [gitGraphHostDescriptors, gitGraphDescriptors]) {
+      const checkout = descriptor(list, 'checkout')
+      const codec = checkout.parameters.find(parameter => parameter.wire === 'request')?.codec
+      if (codec?.mode !== 'strict' || checkout.result.mode !== 'strict') throw new Error('Strict codecs required')
+      for (const ref of ['refs/heads/feature', 'refs/heads/release/2026', 'refs/heads/Head', 'refs/heads/name]',
+        'refs/heads/feature.LOCK', 'refs/heads/release./v1']) {
+        expect(() => codec.create().parse({ repository: null, input: { ref } })).not.toThrow()
+      }
+      for (const ref of ['main', 'refs/remotes/origin/main', 'refs/tags/v1', 'refs/heads/../main', 'refs/heads/a b', 'refs/heads/topic.lock', 'refs/heads/',
+        'refs/heads/-', 'refs/heads/@', 'refs/heads/HEAD']) {
+        expect(() => codec.create().parse({ repository: null, input: { ref } })).toThrow()
+      }
+      expect(() => codec.create().parse({ repository: null, input: { ref: 'refs/heads/feature', cwd: '/other' } })).toThrow()
+      expect(() => codec.create().parse({ repository: null, input: { ref: 'refs/heads/feature', command: 'switch' } })).toThrow()
+      expect(() => checkout.result.mode === 'strict' && checkout.result.create().parse({ ref: 'refs/heads/feature', branch: 'main', head: hash, alreadyCurrent: false })).toThrow()
+    }
+  })
 
   it('rejects incomplete snapshots and oversized filters on both faces', () => {
     for (const list of [gitGraphHostDescriptors, gitGraphDescriptors]) {

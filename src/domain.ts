@@ -228,6 +228,40 @@ export function branchRef(branch: Pick<GitGraphBranch, 'kind' | 'name'>): string
   return `refs/${branch.kind === 'local' ? 'heads' : 'remotes'}/${branch.name}`
 }
 
+/**
+ * Return the exact short name for a full local-branch ref, or null when the
+ * ref is not a syntactically valid name under refs/heads, or uses an
+ * option-like/ambiguous short name such as `-`, `@`, or exact uppercase `HEAD`. Git still
+ * verifies that the ref exists and is direct; this guard keeps the write request
+ * inside that namespace before any command or repository is selected.
+ */
+export function localBranchNameFromRef(ref: string): string | null {
+  if (!ref.startsWith('refs/heads/')) return null
+  const name = ref.slice('refs/heads/'.length)
+  if (name.length === 0 || name.startsWith('-') || name === '@' || name === 'HEAD'
+    || /[\u0000-\u0020\u007f~^:?*\[\\]/u.test(name)
+    || name.includes('//') || name.includes('..') || name.includes('@{')) return null
+  for (const component of name.split('/')) {
+    if (component.length === 0 || component.startsWith('.') || component.endsWith('.lock')) return null
+  }
+  return name
+}
+
+/** Request body for `gitGraph/checkout`: only an exact local branch ref. */
+export interface GitGraphCheckoutRequest {
+  readonly ref: string
+}
+
+/** Verified state after a local checkout; `alreadyCurrent` means no switch ran. */
+export interface GitGraphCheckoutResult {
+  readonly ref: string
+  /** Short local branch name, matching the ref suffix. */
+  readonly branch: string
+  /** Current full HEAD commit after verification. */
+  readonly head: string
+  readonly alreadyCurrent: boolean
+}
+
 /* ------------------------------------------------------------------ *
  * On-demand detail protocol DTOs (readCommit / readFile / compare).
  * These are loaded per request and never embedded in the graph snapshot.

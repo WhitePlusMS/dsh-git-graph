@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import type { GitGraphBranch, GitGraphCommit, GitGraphCommitDetails, GitGraphCompareRequest, GitGraphCompareResult, GitGraphDiffHunk, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphInput, GitGraphMetadata, GitGraphRepositories, GitGraphSignature, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphWorkingTree, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from './domain.js';
+import type { GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCompareRequest, GitGraphCompareResult, GitGraphDiffHunk, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphInput, GitGraphMetadata, GitGraphRepositories, GitGraphSignature, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphWorkingTree, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from './domain.js';
 import type { AvatarAuthor } from './avatars.js';
 /** Minimal execution identity shared by the tool and the independent view. */
 export interface GitGraphExecutionContext {
@@ -16,6 +16,17 @@ export declare class GitObjectMissingError extends GitGraphError {
 export declare class GitSubmoduleUnavailableError extends GitGraphError {
 }
 export declare class GitOutputLimitError extends GitGraphError {
+}
+/** Stable write-side categories, kept separate from Git's localized wording. */
+export type GitCheckoutFailure = 'not-repository' | 'invalid-target' | 'worktree-occupied' | 'conflict' | 'failed';
+/**
+ * A checkout rejection. Occupancy and target validity are decided by commands
+ * whose purpose is that check; Git's switch stderr is attached only as the
+ * human reason for a refused working-tree update.
+ */
+export declare class GitCheckoutError extends GitGraphError {
+    readonly category: GitCheckoutFailure;
+    constructor(category: GitCheckoutFailure, message: string, options?: ErrorOptions);
 }
 /** `git log -z --format` terminates fixed-width records with NUL. */
 export declare function parseGitLog(text: string): GitGraphCommit[];
@@ -89,6 +100,15 @@ export declare function repositoryRoot(ctx: Context, cwd: string, signal: AbortS
 export declare function loadRepositories(ctx: Context, cwd: string, signal: AbortSignal): Promise<GitGraphRepositories>;
 /** Resolve on every read so a removed or deinitialized module cannot reuse an old target. */
 export declare function resolveSubmodule(ctx: Context, cwd: string, path: string, signal: AbortSignal): Promise<string>;
+/** Resolve the real worktree identity used as the Host checkout guard key. */
+export declare function resolveCheckoutRoot(ctx: Context, cwd: string, signal: AbortSignal): Promise<string>;
+/**
+ * Switch to an existing local branch in one resolved worktree. The ref is
+ * revalidated inside the caller's guard, occupancy is checked before invoking
+ * switch, and every Git command is pinned to this root. Git remains the
+ * authority on whether tracked or untracked changes may be preserved.
+ */
+export declare function checkoutLocalBranch(ctx: Context, root: string, request: GitGraphCheckoutRequest, signal: AbortSignal): Promise<GitGraphCheckoutResult>;
 /** Read one version of a repo-relative file at a full commit hash. */
 export declare function loadFile(ctx: Context, cwd: string, request: GitGraphFileRequest, signal: AbortSignal): Promise<GitGraphFileContent>;
 /** Parse a `git diff` hunk header like `@@ -a,b +c,d @@` into base/new heads. */

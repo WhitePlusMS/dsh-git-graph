@@ -1,7 +1,7 @@
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { InvocationDescriptor, TypertSchema } from '@deepseek-ai/dsh-typert-protocol'
-import type { GitGraphBranch, GitGraphCommit, GitGraphDiffLine, GitGraphFileDiff, GitGraphQuery, GitGraphRef, GitGraphRepositories, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphRepoState, GitGraphSnapshot, GitGraphSort } from './domain.ts'
-import { COMMIT_HASH_PATTERN, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS } from './domain.ts'
+import type { GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphDiffLine, GitGraphFileDiff, GitGraphQuery, GitGraphRef, GitGraphRepositories, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphRepoState, GitGraphSnapshot, GitGraphSort } from './domain.ts'
+import { COMMIT_HASH_PATTERN, localBranchNameFromRef, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS } from './domain.ts'
 
 // Namespace for this package's Remote contributions. It equals the npm package
 // name: scripts/verify-package.mjs asserts TYPERT_REMOTE.package === manifest.name.
@@ -333,6 +333,30 @@ function parseCompareResult(value: unknown): import('./domain.ts').GitGraphCompa
   }
 }
 
+function parseCheckoutRequest(value: unknown): GitGraphCheckoutRequest {
+  const object = objectAt(value, '$')
+  rejectUnknown(object, ['ref'], '$')
+  const ref = stringAt(object.ref, '$.ref')
+  if (localBranchNameFromRef(ref) === null) fail('$.ref', 'a valid full refs/heads/... branch ref')
+  return { ref }
+}
+
+function parseCheckoutResult(value: unknown): GitGraphCheckoutResult {
+  const object = objectAt(value, '$')
+  rejectUnknown(object, ['ref', 'branch', 'head', 'alreadyCurrent'], '$')
+  const ref = stringAt(object.ref, '$.ref')
+  const name = localBranchNameFromRef(ref)
+  if (name === null) fail('$.ref', 'a valid full refs/heads/... branch ref')
+  const branch = stringAt(object.branch, '$.branch')
+  if (branch !== name) fail('$.branch', 'the short name of $.ref')
+  return {
+    ref,
+    branch,
+    head: hashStringAt(object.head, '$.head'),
+    alreadyCurrent: booleanAt(object.alreadyCurrent, '$.alreadyCurrent'),
+  }
+}
+
 export const gitGraphCommitRequestSchema: TypertSchema<import('./domain.ts').GitGraphCommitRequest> = { parse: parseCommitRequest }
 export const gitGraphCommitDetailsSchema: TypertSchema<import('./domain.ts').GitGraphCommitDetails> = { parse: parseCommitDetails }
 export const gitGraphFileRequestSchema: TypertSchema<import('./domain.ts').GitGraphFileRequest> = { parse: parseFileRequest }
@@ -343,6 +367,8 @@ export const gitGraphWorkingTreeChangesSchema: TypertSchema<import('./domain.ts'
 export const gitGraphWorkingTreeFileRequestSchema: TypertSchema<import('./domain.ts').GitGraphWorkingTreeFileRequest> = { parse: parseWorkingTreeFileRequest }
 export const gitGraphCompareRequestSchema: TypertSchema<import('./domain.ts').GitGraphCompareRequest> = { parse: parseCompareRequest }
 export const gitGraphCompareResultSchema: TypertSchema<import('./domain.ts').GitGraphCompareResult> = { parse: parseCompareResult }
+export const gitGraphCheckoutRequestSchema: TypertSchema<GitGraphCheckoutRequest> = { parse: parseCheckoutRequest }
+export const gitGraphCheckoutResultSchema: TypertSchema<GitGraphCheckoutResult> = { parse: parseCheckoutResult }
 
 /* ------------------------------------------------------------------ *
  * Repository metadata (tags + stashes) for the on-demand view.
@@ -591,6 +617,11 @@ export const gitGraphMetadataInvocation = createGitGraphInvocation({
   schemas: { input: repositoryScopeSchema, result: gitGraphMetadataSchema, sessionId: sessionIdSchema },
 })
 
+export const gitGraphCheckoutInvocation = createGitGraphInvocation({
+  method: 'checkout', inputSymbol: 'GitGraphCheckoutRequest', resultSymbol: 'GitGraphCheckoutResult',
+  schemas: { input: repositoryRequestSchema(gitGraphCheckoutRequestSchema), result: gitGraphCheckoutResultSchema, sessionId: sessionIdSchema },
+})
+
 export const gitGraphDescriptors = [
   gitGraphRepositoriesInvocation,
   createGitGraphInvocation({
@@ -605,4 +636,5 @@ export const gitGraphDescriptors = [
   gitGraphWorkingTreeFileInvocation,
   gitGraphCompareInvocation,
   gitGraphMetadataInvocation,
+  gitGraphCheckoutInvocation,
 ] as const

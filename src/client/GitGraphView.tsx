@@ -4,8 +4,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { GitGraphAvatar, GitGraphAvatarRequest, GitGraphAvatarResult } from '../domain.ts'
 import type { GitGraphRepositories } from '../domain.ts'
-import type { GitGraphBranch, GitGraphCommit, GitGraphCommitDetails, GitGraphCompareRequest, GitGraphCompareResult, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphRef, GitGraphSnapshot, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from '../domain.ts'
-import { branchRef, MAX_SEARCH_COMMITS } from '../domain.ts'
+import type { GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCompareRequest, GitGraphCompareResult, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphRef, GitGraphSnapshot, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from '../domain.ts'
+import { branchRef, localBranchNameFromRef, MAX_SEARCH_COMMITS } from '../domain.ts'
 import { layoutGraph, type GraphLayout } from './graph-layout.ts'
 import { loadDisplaySettings, saveDisplaySettings, DEFAULT_DISPLAY_SETTINGS, COLUMN_LIMITS, clampColumnWidth, type CommitColumn, type GitGraphDisplaySettings, type GraphDateFormat, type GraphLineStyle, type GraphPalette } from './settings.ts'
 import { commitDate, graphDisplayWidth, graphRowHeight, referenceLabels, visibleColumns } from './presentation.ts'
@@ -25,6 +25,7 @@ interface GitGraphReaders {
   readonly readWorkingTreeFile: (request: GitGraphWorkingTreeFileRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphFileDiff>>
   readonly compare: (request: GitGraphCompareRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphCompareResult>>
   readonly metadata: (signal: AbortSignal) => Promise<RemoteResult<GitGraphMetadata>>
+  readonly checkout: (request: GitGraphCheckoutRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphCheckoutResult>>
 }
 
 export interface GitGraphViewInjected {
@@ -72,10 +73,30 @@ interface CopyNotice {
   readonly name: string
   readonly point: FloatingPoint
 }
+interface BranchCheckoutActions {
+  readonly canCheckout: (branch: GitGraphBranch) => boolean
+  readonly checkout: (branch: GitGraphBranch) => void
+}
+interface CheckoutNotice {
+  readonly branch: string
+  readonly head: string
+  readonly alreadyCurrent: boolean
+}
+interface PendingCheckoutLocate {
+  readonly head: string
+  readonly ref: string
+  attempts: number
+}
+type SnapshotRead =
+  | { readonly kind: 'ok'; readonly sequence: number; readonly value: GitGraphSnapshot }
+  | { readonly kind: 'superseded' }
+  | { readonly kind: 'error'; readonly sequence: number }
 
 const BranchMenuContext = createContext<OpenBranchMenu | undefined>(undefined)
+const BranchCheckoutContext = createContext<BranchCheckoutActions | undefined>(undefined)
 const MENU_WIDTH = 192
 const MENU_HEIGHT = 76
+const MENU_HEIGHT_WITH_CHECKOUT = 112
 const FLOATING_MARGIN = 8
 
 /** Convert an event position into a small fixed menu that never leaves the viewport. */
@@ -154,10 +175,13 @@ function refMatches(commit: GitGraphCommit, filter: RefFilter): boolean {
 }
 
 /** One clipboard behavior for hashes, paths and refs, including denied access. */
-function CopyButton({ value, label, className = css.secondaryButton, children, hint, onContextMenu, onKeyDown }: {
+function CopyButton({ value, label, className = css.secondaryButton, children, hint, onContextMenu, onKeyDown, onDoubleClick, copy = true }: {
   readonly value: string; readonly label: string; readonly className?: string; readonly children?: ReactNode; readonly hint?: string
   readonly onContextMenu?: (event: ReactMouseEvent<HTMLButtonElement>) => void
   readonly onKeyDown?: (event: ReactKeyboardEvent<HTMLButtonElement>) => void
+  readonly onDoubleClick?: (event: ReactMouseEvent<HTMLButtonElement>) => void
+  /** Graph labels being switched by double-click keep copy in the context menu. */
+  readonly copy?: boolean
 }) {
   const t = useText()
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
@@ -168,9 +192,15 @@ function CopyButton({ value, label, className = css.secondaryButton, children, h
     return () => clearTimeout(timer)
   }, [state])
   return <button type="button" className={className} title={hint ?? `${label} · ${value}`} aria-label={label} data-copy-state={state}
-    onContextMenu={onContextMenu} onKeyDown={onKeyDown}
+    onContextMenu={onContextMenu} onKeyDown={onKeyDown} onDoubleClick={onDoubleClick}
     onClick={event => {
       event.stopPropagation()
+      if (!copy) {
+        // A double-click is a checkout gesture, not a clipboard gesture. Both
+        // preceding click events are stopped here so the commit row stays put.
+        event.preventDefault()
+        return
+      }
       void (async () => {
         try { await navigator.clipboard.writeText(value); setState('copied') }
         catch { setState('failed') }
@@ -179,28 +209,33 @@ function CopyButton({ value, label, className = css.secondaryButton, children, h
 }
 
 /**
- * A two-command branch menu. It is deliberately not a copy of the top-bar
- * dropdown: the source label can live in a wrapping row, so a fixed, measured
- * surface is clamped inside the viewport instead of inheriting row clipping.
+ * Branch actions for graph labels, details refs and list rows. It is
+ * deliberately not a copy of the top-bar dropdown: the source label can live in
+ * a wrapping row, so a fixed, measured surface is clamped inside the viewport
+ * instead of inheriting row clipping.
  */
-function BranchContextMenu({ menu, onFocus, onCopy, onClose }: {
+function BranchContextMenu({ menu, canCheckout, checkoutPending, onFocus, onCheckout, onCopy, onClose }: {
   readonly menu: BranchMenuState
+  readonly canCheckout: boolean
+  readonly checkoutPending: boolean
   readonly onFocus: () => void
+  readonly onCheckout: () => void
   readonly onCopy: () => Promise<void>
   readonly onClose: (restoreFocus: boolean) => void
 }) {
   const t = useText()
   const root = useRef<HTMLDivElement>(null)
   const firstItem = useRef<HTMLButtonElement>(null)
+  const estimatedHeight = canCheckout ? MENU_HEIGHT_WITH_CHECKOUT : MENU_HEIGHT
   const [position, setPosition] = useState(() => floatingPoint(
-    menu.point.x + 2, menu.point.y + 2, MENU_WIDTH, MENU_HEIGHT))
+    menu.point.x + 2, menu.point.y + 2, MENU_WIDTH, estimatedHeight))
 
   useLayoutEffect(() => {
     const box = root.current?.getBoundingClientRect()
     setPosition(floatingPoint(menu.point.x + 2, menu.point.y + 2,
       box?.width === undefined || box.width === 0 ? MENU_WIDTH : box.width,
-      box?.height === undefined || box.height === 0 ? MENU_HEIGHT : box.height))
-  }, [menu])
+      box?.height === undefined || box.height === 0 ? estimatedHeight : box.height))
+  }, [menu, estimatedHeight])
 
   useLayoutEffect(() => { firstItem.current?.focus() }, [])
 
@@ -276,6 +311,8 @@ function BranchContextMenu({ menu, onFocus, onCopy, onClose }: {
       style={{ left: position.left, top: position.top }} onKeyDown={onKeyDown}>
       <button ref={firstItem} type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
         data-branch-action="focus" onClick={onFocus}>{t('branch.focusAndLocate')}</button>
+      {canCheckout && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
+        data-branch-action="checkout" disabled={checkoutPending} onClick={onCheckout}>{checkoutPending ? t('branch.checkoutPendingShort') : t('branch.checkout')}</button>}
       <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
         data-branch-action="copy" onClick={() => {
           onClose(true)
@@ -290,22 +327,34 @@ function BranchContextMenu({ menu, onFocus, onCopy, onClose }: {
  * subject width for reference width, and each chip ellipsizes its own name when
  * the row is too narrow, so no reference is silently hidden.
  */
-function RefBadges({ refs, commitHash, currentBranch, remotes, combine }: {
+function RefBadges({ refs, commitHash, currentBranch, remotes, combine, checkoutOnDoubleClick = false }: {
   readonly refs: readonly GitGraphRef[]; readonly commitHash: string; readonly currentBranch?: string | null
   readonly remotes: readonly string[]; readonly combine: boolean
+  /** Only graph labels opt into the write gesture; details keep single-click copy. */
+  readonly checkoutOnDoubleClick?: boolean
 }) {
   const t = useText()
   const openBranchMenu = useContext(BranchMenuContext)
+  const checkoutActions = useContext(BranchCheckoutContext)
   const ordered = referenceLabels(refs, remotes, combine, currentBranch ?? null)
   return refs.length === 0 ? null : (
     <span className={css.refs} aria-label={t('refs.aria')}>
       {ordered.map(({ ref, remotes: joined }) => {
-        const branchHandlers = branchMenuHandlers(openBranchMenu, branchForRef(ref, commitHash, currentBranch ?? null))
+        const branch = branchForRef(ref, commitHash, currentBranch ?? null)
+        const branchHandlers = branchMenuHandlers(openBranchMenu, branch)
+        const checkoutTarget = checkoutOnDoubleClick && branch !== undefined && checkoutActions?.canCheckout(branch) === true
+          ? branch : undefined
         return (
           <span key={`${ref.kind}:${ref.name}`} className={css.ref} data-kind={ref.kind} data-combined={joined.length > 0} title={[ref.name, ...joined.map(remote => remote.name)].join('\n')}>
-            <CopyButton value={ref.name} label={t('refs.copy', { name: ref.name })} className={css.refCopy}
+            <CopyButton value={ref.name} label={checkoutTarget !== undefined ? t('branch.checkoutLabel', { name: ref.name }) : t('refs.copy', { name: ref.name })} className={css.refCopy}
+              copy={checkoutTarget === undefined}
+              {...(checkoutTarget === undefined ? {} : { onDoubleClick: (event: ReactMouseEvent<HTMLButtonElement>) => {
+                event.preventDefault()
+                event.stopPropagation()
+                checkoutActions?.checkout(checkoutTarget)
+              } })}
               {...(branchHandlers ?? {})}
-              hint={`${ref.kind === 'remote' ? t('refs.remoteHint') : ref.kind === 'head' ? t('toolbar.localBranches') : t('metadata.tags')} · ${ref.name}${ref.kind === 'head' && ref.name === currentBranch ? ` · ${t('refs.current')}` : ''}`}>
+              hint={`${ref.kind === 'remote' ? t('refs.remoteHint') : ref.kind === 'head' ? t('toolbar.localBranches') : t('metadata.tags')} · ${ref.name}${ref.kind === 'head' && ref.name === currentBranch ? ` · ${t('refs.current')}` : ''}${checkoutTarget !== undefined ? ` · ${t('branch.doubleClickCheckout')}` : ''}`}>
               <svg className={css.refIcon} viewBox="0 0 16 16" aria-hidden="true">
                 {ref.kind === 'tag' ? (
                   <>
@@ -510,7 +559,7 @@ function GraphReferenceLabels({ layout, metrics, remotes, currentBranch, combine
     height: metrics.total }} data-graph-reference-labels>
     {layout.nodes.map(node => <div key={node.commit.hash} className={css.graphRefRow} data-ref-commit={node.commit.hash}
       style={{ left: 30 + node.lane * 16, top: (metrics.rows[node.row] ?? metrics.workingTree)?.top ?? 0, height: (metrics.rows[node.row] ?? metrics.workingTree)?.height }}>
-      <RefBadges refs={node.commit.refs.filter(ref => ref.kind !== 'tag')} commitHash={node.commit.hash} remotes={remotes} combine={combine} currentBranch={currentBranch} />
+      <RefBadges refs={node.commit.refs.filter(ref => ref.kind !== 'tag')} commitHash={node.commit.hash} remotes={remotes} combine={combine} currentBranch={currentBranch} checkoutOnDoubleClick />
     </div>)}
   </div>
 }
@@ -541,7 +590,7 @@ function CommitRow({ commit, selected, tabbable, display, findActive, onSelect, 
           <Avatar email={commit.email} name={commit.author} avatar={avatar} />
         </span>
         <span className={css.commitBody}>
-          {display.referenceAlignment !== 'graph' && <RefBadges refs={display.referenceAlignment === 'normal' ? commit.refs : commit.refs.filter(ref => ref.kind !== 'tag')} commitHash={commit.hash} currentBranch={currentBranch} remotes={remotes} combine={display.combineReferences} />}
+          {display.referenceAlignment !== 'graph' && <RefBadges refs={display.referenceAlignment === 'normal' ? commit.refs : commit.refs.filter(ref => ref.kind !== 'tag')} commitHash={commit.hash} currentBranch={currentBranch} remotes={remotes} combine={display.combineReferences} checkoutOnDoubleClick />}
           <span className={findActive ? `${css.subject} ${css.findHighlight}` : css.subject} title={commit.subject}>{commit.subject || t('common.noSubject')}</span>
           {display.referenceAlignment !== 'normal' && <span className={css.tagsRight}><RefBadges refs={commit.refs.filter(ref => ref.kind === 'tag')} commitHash={commit.hash} currentBranch={currentBranch} remotes={remotes} combine={false} /></span>}
         </span>
@@ -1528,9 +1577,9 @@ function RepositoryMenu({ repositories, current, onSelect }: {
 }
 
 /**
- * Read-only branch navigation. Selecting a branch focuses exactly that branch
- * and jumps to its tip, so the graph answers "what is on this branch" without
- * ever running a write command or touching the working tree.
+ * Branch navigation stays read-only. Selecting a branch focuses exactly that
+ * branch and jumps to its tip; checkout is a separate explicit menu/double-click
+ * action and never runs from a normal row click.
  */
 function BranchMenu({ branches, focused, fallback, onSelect, onShowAll }: {
   readonly branches: readonly GitGraphBranch[]
@@ -1714,7 +1763,7 @@ interface RepositoryControls {
   readonly onRepository: (repository: string | null) => void
 }
 
-function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorkingTree, readWorkingTreeFile, compare, metadata, avatars: readAvatars,
+function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorkingTree, readWorkingTreeFile, compare, metadata, avatars: readAvatars, checkout,
   repository, repositories, listingError, refreshRepositories, restoreRepositoryFocus, onRepository }: GitGraphReaders & RepositoryControls) {
   const t = useText()
   const [snapshot, setSnapshot] = useState<GitGraphSnapshot | undefined>()
@@ -1737,6 +1786,10 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const [workingTreeError, setWorkingTreeError] = useState<string>()
   const [workingTreeFile, setWorkingTreeFile] = useState<string>()
   const [readRevision, setReadRevision] = useState(0)
+  const [checkoutPending, setCheckoutPending] = useState<string>()
+  const [checkoutError, setCheckoutError] = useState<string>()
+  const [checkoutReadFailed, setCheckoutReadFailed] = useState(false)
+  const [checkoutNotice, setCheckoutNotice] = useState<CheckoutNotice>()
   const [display, setDisplay] = useState<GitGraphDisplaySettings>(DEFAULT_DISPLAY_SETTINGS)
   const [sheet, setSheet] = useState<SheetKind>()
   // Exact branch focus: the graph shows one branch without any write command.
@@ -1768,6 +1821,12 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const querySequence = useRef(0)
   const queryController = useRef<AbortController>()
   const loadedPath = useRef<string>()
+  // The same ref is the synchronous submit lock and the cancellation owner.
+  const checkoutController = useRef<AbortController>()
+  const pendingCheckout = useRef<PendingCheckoutLocate>()
+  const refreshWaiter = useRef<((applied: boolean) => void)>()
+  const refFilterRef = useRef<RefFilter>('all')
+  refFilterRef.current = refFilter
   const authorAvatars = useAvatars(snapshot?.commits ?? NO_COMMITS, snapshot?.path, display.avatarSource,
     display.showAvatars && settingsRepo === snapshot?.path, readAvatars, readRevision)
   const findPattern = useMemo(() => {
@@ -1776,7 +1835,28 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   }, [findOpen, findRegex, findText, findCase])
   const findError = findPattern === null ? t('find.invalidRegex') : undefined
 
-  const load = useCallback(async (request: GitGraphQuery) => {
+  const finishRefresh = useCallback((applied: boolean) => {
+    const finish = refreshWaiter.current
+    refreshWaiter.current = undefined
+    finish?.(applied)
+  }, [])
+
+  const applySnapshot = useCallback((value: GitGraphSnapshot, preferredHash?: string) => {
+    const firstRead = loadedPath.current !== value.path
+    loadedPath.current = value.path
+    setSnapshot(value)
+    if (preferredHash !== undefined && value.commits.some(commit => commit.hash === preferredHash)) {
+      pendingScroll.current = preferredHash
+    }
+    // Undefined can mean the user is reading the working tree or has closed
+    // details. Refresh must preserve that choice, rather than open row one.
+    setSelectedHash(current => preferredHash !== undefined && value.commits.some(commit => commit.hash === preferredHash)
+      ? preferredHash
+      : value.commits.some(commit => commit.hash === current)
+        ? current : firstRead ? value.commits[0]?.hash : undefined)
+  }, [])
+
+  const readSnapshot = useCallback(async (request: GitGraphQuery): Promise<SnapshotRead> => {
     const sequence = ++querySequence.current
     queryController.current?.abort()
     const controller = new AbortController()
@@ -1785,21 +1865,107 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setError(undefined)
     try {
       const result = await read(request, controller.signal)
-      if (sequence !== querySequence.current) return
+      if (sequence !== querySequence.current) return { kind: 'superseded' }
       if (!result.ok) throw new Error(result.error.message)
-      const firstRead = loadedPath.current !== result.value.path
-      loadedPath.current = result.value.path
-      setSnapshot(result.value)
-      // Undefined can mean the user is reading the working tree or has closed
-      // details. Refresh must preserve that choice, rather than open row one.
-      setSelectedHash(current => result.value.commits.some(commit => commit.hash === current)
-        ? current : firstRead ? result.value.commits[0]?.hash : undefined)
+      return { kind: 'ok', sequence, value: result.value }
     } catch (cause: unknown) {
-      if (sequence === querySequence.current) setError(cause instanceof Error ? cause.message : String(cause))
+      if (sequence !== querySequence.current) return { kind: 'superseded' }
+      setError(cause instanceof Error ? cause.message : String(cause))
+      return { kind: 'error', sequence }
     } finally {
       if (sequence === querySequence.current) setLoading(false)
     }
   }, [read])
+
+  const load = useCallback(async (request: GitGraphQuery) => {
+    const outcome = await readSnapshot(request)
+    if (outcome.kind === 'superseded') return
+    // Applying or resolving a waiter happens in a later microtask than the
+    // read's own sequence check. Recheck here so a stale reply cannot replace a
+    // newer view or finish the wrong checkout refresh.
+    if (outcome.sequence !== querySequence.current) return
+    if (outcome.kind === 'error') {
+      // Keep a verified checkout target so a later successful refresh can still
+      // locate its HEAD. The old graph stays visibly stale instead of becoming
+      // a false success.
+      if (pendingCheckout.current !== undefined) setCheckoutReadFailed(true)
+      finishRefresh(false)
+      return
+    }
+    const pending = pendingCheckout.current
+    if (pending === undefined) {
+      applySnapshot(outcome.value)
+      finishRefresh(true)
+      return
+    }
+
+    // A checkout result is verified by the Host, but locating that HEAD still
+    // has to respect the user's current view. Retry only when a filter really
+    // hides it; sort, first-parent, include-all and display choices stay
+    // untouched.
+    const value = outcome.value
+    const locateHead = value.head ?? pending.head
+    const raw = value.commits.find(commit => commit.hash === locateHead)
+    const filtered = raw === undefined ? false : !refMatches(raw, refFilterRef.current)
+    if (raw !== undefined && !filtered) {
+      pendingCheckout.current = undefined
+      setCheckoutReadFailed(false)
+      applySnapshot(value, locateHead)
+      finishRefresh(true)
+      return
+    }
+    if (raw !== undefined) {
+      // The commit is already in the response; only the local ref-type filter
+      // hides it. Clear that display filter without issuing another query.
+      pendingCheckout.current = undefined
+      setRefFilter('all')
+      setCheckoutReadFailed(false)
+      applySnapshot(value, locateHead)
+      finishRefresh(true)
+      return
+    }
+    if (pending.attempts === 0) {
+      let queryChanged = false
+      if (focusedBranch !== undefined && focusedBranch !== pending.ref) {
+        setFocusedBranch(undefined)
+        queryChanged = true
+      }
+      if (branchGlob.length > 0) {
+        setBranchGlob('')
+        queryChanged = true
+      }
+      if (search.length > 0) {
+        setSearch('')
+        setSearchText('')
+        queryChanged = true
+      }
+      if (queryChanged) {
+        pending.attempts = 1
+        return
+      }
+    }
+    if (pending.attempts <= 1) {
+      // The cleared view may still omit HEAD on a broad page. One bounded retry
+      // targets exactly the checked-out branch; this must not flip the user's
+      // include-all preference.
+      if (focusedBranch !== pending.ref) {
+        setFocusedBranch(pending.ref)
+        pending.attempts = 2
+        return
+      }
+      if (maxCommits !== PAGE_SIZE) {
+        setMaxCommits(PAGE_SIZE)
+        pending.attempts = 2
+        return
+      }
+    }
+    // Keep the verified target after an unlocatable read. Refreshing retries the
+    // bounded locate instead of discarding the only durable checkout result.
+    setCheckoutReadFailed(true)
+    setNavigationHint(t('graph.headUnavailable'))
+    applySnapshot(value)
+    finishRefresh(false)
+  }, [applySnapshot, branchGlob, finishRefresh, focusedBranch, maxCommits, readSnapshot, search, t])
 
   const buildRequest = useCallback((max: number, emittedSearch: string): GitGraphQuery => {
     const globs = branchGlob.split(',').map(item => item.trim()).filter(item => item.length > 0)
@@ -1815,6 +1981,15 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   }, [branchGlob, firstParent, focusedBranch, includeAll, sort])
 
   const refresh = useCallback(() => setReadRevision(current => current + 1), [])
+  const waitForRefresh = useCallback(() => new Promise<boolean>(resolve => {
+    // A pre-checkout read may still be in flight. Invalidate and abort it
+    // before recording the waiter, so it cannot consume the new locate target.
+    querySequence.current += 1
+    queryController.current?.abort()
+    refreshWaiter.current?.(false)
+    refreshWaiter.current = resolve
+    refresh()
+  }), [refresh])
   const refreshAll = () => { refreshRepositories(); refresh() }
 
   useLayoutEffect(() => {
@@ -1825,7 +2000,20 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     void load(buildRequest(maxCommits, search))
   }, [load, buildRequest, maxCommits, search, readRevision])
 
-  useEffect(() => () => { querySequence.current += 1; queryController.current?.abort() }, [read])
+  useEffect(() => () => {
+    querySequence.current += 1
+    queryController.current?.abort()
+  }, [read])
+
+  // The page is keyed by session/repository, so this cleanup is the worktree
+  // teardown. A read-callback identity change must cancel only the old query and
+  // leave an in-flight checkout (and its visible pending state) intact.
+  useEffect(() => () => {
+    checkoutController.current?.abort()
+    checkoutController.current = undefined
+    pendingCheckout.current = undefined
+    finishRefresh(false)
+  }, [finishRefresh])
 
   // Load the uncommitted-changes list when the working-tree panel is opened.
   useEffect(() => {
@@ -1908,15 +2096,24 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setFocusedBranch(undefined)
     setMaxCommits(PAGE_SIZE)
   }
+  const resolveBranch = useCallback((candidate: GitGraphBranch): GitGraphBranch | undefined =>
+    snapshot?.branches.find(item => branchRef(item) === branchRef(candidate) && item.hash === candidate.hash), [snapshot])
+
+  const canCheckout = useCallback((candidate: GitGraphBranch): boolean => {
+    const branch = resolveBranch(candidate)
+    return branch !== undefined && branch.kind === 'local' && !branch.isCurrent
+      && localBranchNameFromRef(branchRef(branch)) !== null
+  }, [resolveBranch])
+
   const openBranchMenu = useCallback<OpenBranchMenu>((candidate, source, point, fallback) => {
     // Symbolic refs such as origin/HEAD can appear as graph labels but are not
     // branch rows. Only an exact ref and hash from snapshot.branches is operable.
-    const branch = snapshot?.branches.find(item => branchRef(item) === branchRef(candidate) && item.hash === candidate.hash)
+    const branch = resolveBranch(candidate)
     if (branch === undefined) return false
     menuFocus.current = undefined
     setBranchMenu({ branch, source, point, fallback: fallback?.() ?? branchTrigger.current ?? sectionRef.current })
     return true
-  }, [snapshot])
+  }, [resolveBranch])
   const closeBranchMenu = useCallback((restoreFocus: boolean) => {
     if (branchMenu === undefined) return
     if (restoreFocus) menuFocus.current = { source: branchMenu.source, fallback: branchMenu.fallback }
@@ -1939,6 +2136,59 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     }
     setCopyNotice({ state, name: target.branch.name, point: target.point })
   }
+
+  const runCheckout = useCallback((candidate: GitGraphBranch) => {
+    // This ref is set before the first await, so a double-click's two click
+    // events and its dblclick cannot submit more than one write request.
+    if (checkoutController.current !== undefined) return
+    const target = resolveBranch(candidate)
+    if (target === undefined || target.kind !== 'local' || target.isCurrent
+      || localBranchNameFromRef(branchRef(target)) === null) return
+    const controller = new AbortController()
+    checkoutController.current = controller
+    pendingCheckout.current = undefined
+    setCheckoutPending(target.name)
+    setCheckoutError(undefined)
+    setCheckoutReadFailed(false)
+    setCheckoutNotice(undefined)
+    setSheet(undefined)
+    void (async () => {
+      try {
+        const result = await checkout({ ref: branchRef(target) }, controller.signal)
+        if (controller.signal.aborted || checkoutController.current !== controller) return
+        if (!result.ok) throw result.error
+        pendingCheckout.current = { head: result.value.head, ref: result.value.ref, attempts: 0 }
+        const refreshed = await waitForRefresh()
+        if (controller.signal.aborted || checkoutController.current !== controller) return
+        if (refreshed) {
+          setCheckoutNotice({ branch: result.value.branch, head: result.value.head, alreadyCurrent: result.value.alreadyCurrent })
+        } else {
+          setCheckoutReadFailed(true)
+        }
+      } catch (cause: unknown) {
+        if (controller.signal.aborted || checkoutController.current !== controller) return
+        // A failed write still has an uncertain or rejected final state; always
+        // re-read it. The success notice is only set from a verified result.
+        pendingCheckout.current = undefined
+        setCheckoutError(cause instanceof Error ? cause.message : String(cause))
+        await waitForRefresh() // final-state reread; failure notice remains authoritative
+      } finally {
+        if (checkoutController.current === controller) {
+          checkoutController.current = undefined
+          setCheckoutPending(undefined)
+        }
+      }
+    })()
+  }, [checkout, resolveBranch, waitForRefresh])
+
+  const checkoutFromMenu = () => {
+    const target = branchMenu?.branch
+    if (target === undefined || checkoutPending !== undefined) return
+    closeBranchMenu(true)
+    runCheckout(target)
+  }
+
+  const checkoutActions = useMemo(() => ({ canCheckout, checkout: runCheckout }), [canCheckout, runCheckout])
 
   useEffect(() => {
     if (copyNotice === undefined) return undefined
@@ -2247,7 +2497,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
 
   return (
     <BranchMenuContext.Provider value={openBranchMenu}>
-    <section ref={sectionRef} tabIndex={0} aria-label={t('view.title')} aria-busy={loading} style={columnStyle} className={css.card} data-git-graph data-graph-style={display.graphStyle} data-ref-alignment={display.referenceAlignment} data-avatar-loading={authorAvatars.loading}>
+    <BranchCheckoutContext.Provider value={checkoutActions}>
+    <section ref={sectionRef} tabIndex={0} aria-label={t('view.title')} aria-busy={loading || checkoutPending !== undefined} style={columnStyle} className={css.card} data-git-graph data-graph-style={display.graphStyle} data-ref-alignment={display.referenceAlignment} data-avatar-loading={authorAvatars.loading} data-checkout-pending={checkoutPending}>
       {/* One line of orientation: which branch, whether the tree is dirty, where
           we are, and the two actions that are not about narrowing the graph. */}
       <header className={css.header}>
@@ -2353,6 +2604,13 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         {listingError !== undefined && <div className={css.error} role="status">{t('repository.error', { message: listingError })}
           <button type="button" className={css.secondaryButton} onClick={refreshRepositories}>{t('common.retry')}</button></div>}
         {error !== undefined && <div className={css.error} role="alert">{t('error.graph', { message: error })}<button type="button" className={css.secondaryButton} onClick={() => void refresh()} disabled={loading}>{t('common.retry')}</button></div>}
+        {checkoutError !== undefined && <div className={css.error} role="alert" data-checkout-feedback="failed">{t('branch.checkoutFailed', { message: checkoutError })}</div>}
+        {checkoutReadFailed && <div className={css.error} role="alert" data-checkout-feedback="read-failed">{t('branch.checkoutReadFailed')}</div>}
+        {checkoutPending !== undefined && <div className={css.hint} role="status" data-checkout-feedback="pending">{t('branch.checkoutPending', { name: checkoutPending })}</div>}
+        {checkoutNotice !== undefined && <div className={css.hint} role="status" data-checkout-feedback="success" data-checkout-ref={checkoutNotice.branch}>
+          {checkoutNotice.alreadyCurrent ? t('branch.checkoutAlready', { branch: checkoutNotice.branch })
+            : t('branch.checkoutSuccess', { branch: checkoutNotice.branch, head: shortHash(checkoutNotice.head) })}
+        </div>}
         {navigationHint !== undefined && <div className={css.hint} role="status">{navigationHint}<button type="button" className={css.linkButton} onClick={() => setNavigationHint(undefined)}>{t('common.close')}</button></div>}
         {display.showAvatars && authorAvatars.error !== undefined && <div className={css.hint} role="status">{t('avatar.error')}</div>}
         {refFilter !== 'all' && <div className={css.hint} role="status">{t('refs.filterHint')}</div>}
@@ -2411,7 +2669,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         {snapshot !== undefined && snapshot.state !== 'not-git' && <MetadataStrip readMetadata={metadata} readRevision={readRevision} />}
       </div>
       {branchMenu !== undefined && (
-        <BranchContextMenu menu={branchMenu} onFocus={focusBranchFromMenu} onCopy={copyBranchName} onClose={closeBranchMenu} />
+        <BranchContextMenu menu={branchMenu} canCheckout={canCheckout(branchMenu.branch)} checkoutPending={checkoutPending !== undefined}
+          onFocus={focusBranchFromMenu} onCheckout={checkoutFromMenu} onCopy={copyBranchName} onClose={closeBranchMenu} />
       )}
       {copyNotice !== undefined && (
         <span className={css.copyNotice} role="status" aria-live="polite" data-branch-copy-feedback data-copy-state={copyNotice.state}
@@ -2420,6 +2679,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         </span>
       )}
     </section>
+    </BranchCheckoutContext.Provider>
     </BranchMenuContext.Provider>
   )
 }

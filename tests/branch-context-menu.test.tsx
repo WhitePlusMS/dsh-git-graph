@@ -100,6 +100,7 @@ function harness(getSnapshot: () => GitGraphSnapshot): Harness {
       readWorkingTreeFile: unused,
       compare: unused,
       metadata: unused,
+      checkout: unused,
     }
     return { sessionId: 'session', t, repositories, forRepository: () => readers } as unknown as ViewProps
   }

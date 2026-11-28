@@ -137,5 +137,5 @@ export function apply(ctx: Context): void {
       ...args.path === undefined ? {} : { locations: [{ path: args.path, line: 1 }] },
     }),
   }))
-  console.info('[git-graph] Read-only Host service and tool registered')
+  console.info('[git-graph] Host service registered; model git_graph tool is read-only')
 }

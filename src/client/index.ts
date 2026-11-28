@@ -47,6 +47,7 @@ export function apply(ctx: Context): void {
           readWorkingTreeFile: async (input, signal) => (await remote(signal)).readWorkingTreeFile(sessionId, { repository, input }, signal),
           compare: async (input, signal) => (await remote(signal)).compare(sessionId, { repository, input }, signal),
           metadata: async signal => (await remote(signal)).metadata(sessionId, { repository }, signal),
+          checkout: async (input, signal) => (await remote(signal)).checkout(sessionId, { repository, input }, signal),
         }),
       }
     },

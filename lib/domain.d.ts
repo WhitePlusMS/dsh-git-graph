@@ -192,6 +192,27 @@ export declare const MAX_SEARCH_COMMITS: number;
 export declare const MAX_BRANCH_FILTER = 64;
 export declare const COMMIT_HASH_PATTERN: RegExp;
 export declare function branchRef(branch: Pick<GitGraphBranch, 'kind' | 'name'>): string;
+/**
+ * Return the exact short name for a full local-branch ref, or null when the
+ * ref is not a syntactically valid name under refs/heads, or uses an
+ * option-like/ambiguous short name such as `-`, `@`, or exact uppercase `HEAD`. Git still
+ * verifies that the ref exists and is direct; this guard keeps the write request
+ * inside that namespace before any command or repository is selected.
+ */
+export declare function localBranchNameFromRef(ref: string): string | null;
+/** Request body for `gitGraph/checkout`: only an exact local branch ref. */
+export interface GitGraphCheckoutRequest {
+    readonly ref: string;
+}
+/** Verified state after a local checkout; `alreadyCurrent` means no switch ran. */
+export interface GitGraphCheckoutResult {
+    readonly ref: string;
+    /** Short local branch name, matching the ref suffix. */
+    readonly branch: string;
+    /** Current full HEAD commit after verification. */
+    readonly head: string;
+    readonly alreadyCurrent: boolean;
+}
 /** Request body for `gitGraph/readCommit`. */
 export interface GitGraphCommitRequest {
     readonly hash: string;

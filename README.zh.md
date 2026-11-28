@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/readme-header.gif" width="100%" alt="dsh-git-graph — 为 DeepSeek Harness Web 提供只读 Git Graph">
+  <img src="https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/readme-header.gif" width="100%" alt="dsh-git-graph — 为 DeepSeek Harness Web 提供 Git Graph">
 </p>
 
 <p align="center">
@@ -16,7 +16,7 @@
 
 # dsh-git-graph
 
-[dsh-git-graph](https://github.com/WhitePlusMS/dsh-git-graph) 是 **WhitePlusMS** 开发的 **DeepSeek Harness（DSH）Web** 只读 Git 可视化插件，位于原生右侧栏。直接浏览工作区的提交历史、分支和文件变更，无需 API Key 或发送对话消息。
+[dsh-git-graph](https://github.com/WhitePlusMS/dsh-git-graph) 是 **WhitePlusMS** 开发的 **DeepSeek Harness（DSH）Web** Git 可视化插件，位于原生右侧栏。直接浏览工作区的提交历史、分支和文件变更，无需 API Key 或发送对话消息。侧栏也可在你明确选择时检出已有本地分支；所有图谱/文件读取和模型侧 `git_graph` 工具仍只读。
 
 **基本信息**
 
@@ -26,7 +26,7 @@
 | 仓库 | https://github.com/WhitePlusMS/dsh-git-graph |
 | 安装来源 | GitHub Release 成品包（`dsh-git-graph.tgz`）或 Awesome DSH Plugin 社区目录 |
 | 依赖 | DSH **0.2.2-rc.1 及以上**（`>=0.2.2-rc.1 <0.3.0`）、Node.js **24.9+**、`dsh` CLI、pnpm、DSH Host 上的 Git |
-| 操作性质 | 只读：不暂存、不提交、不推送、不拉取、不 Fetch、不合并、不打标签 |
+| 操作性质 | 图谱读取和模型侧 `git_graph` 只读；侧栏支持显式检出已有本地分支。不暂存、不提交、不推送、不拉取、不 Fetch、不合并、不打标签 |
 | 语言与许可 | 中 / 英界面 · MIT |
 
 <p align="center">
@@ -90,7 +90,7 @@ GIF 录制于 0.4.0，下方两提交 Diff 与完整原文截图来自 0.5.0，�
 
 - **提交历史**：提交拓扑、分支、Tag、HEAD，以及提交搜索和历史筛选。
 - **分支查看**：点标题栏的分支名打开分支面板，本地 / 远端分组，可搜索名字，选中即只显示该分支的提交并定位到它的最新提交；只读，不切换工作区。
-- **分支操作**：右键图上分支标签、提交详情引用或顶栏分支行可打开只读菜单，选择「聚焦并定位」或「复制分支名」；菜单键 / `Shift+F10` 也打开同一菜单，不执行检出或任何 Git 写入。
+- **分支操作**：右键图上分支标签、提交详情引用或顶栏分支行，可选择「聚焦并定位」「检出分支」或「复制分支名」；菜单键 / `Shift+F10` 也打开同一菜单。检出项只出现在真实、非当前的本地分支上。双击图上非当前本地标签会走同一检出流程，复制仍保留在右键菜单；远端引用、Tag、符号 alias 和当前分支都不会触发写入。
 - **子模块**：从顶栏仓库菜单切换主仓库和直接子模块，查看各自的提交历史。
 - **提交详情**：行内展示作者与提交者日期、父提交、引用、签名状态和复制操作。
 - **引用显示**：同一提交上的引用全部展示，同名本地 / 远端分支可合并；放不下时换行、行高自适应，另有两种引用布局可选。
@@ -181,7 +181,8 @@ dsh plugin --profile web remove dsh-git-graph
 | --- | --- |
 | `Ctrl/Cmd+F` | 在已加载结果中查找 |
 | `Ctrl/Cmd+Shift+F` | 切换显示设置 |
-| 分支上的右键 / 菜单键 / `Shift+F10` | 打开只读分支菜单：聚焦并定位、复制分支名 |
+| 分支上的右键 / 菜单键 / `Shift+F10` | 打开分支菜单：聚焦并定位、可检出时显示检出分支、复制分支名 |
+| 双击图上非当前本地标签 | 检出该精确本地分支；复制仍保留在分支菜单 |
 | `Esc` | 先关闭分支上下文菜单，再关闭仓库、分支、筛选或设置菜单，最后关闭查找条 |
 | `↑` / `↓` | 关闭并清空查找后，选择提交 |
 | `H` | 定位 HEAD，超出范围则提示 |
@@ -214,7 +215,7 @@ dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releas
 
 **它和其他 DSH Git 插件是同一个吗？**
 
-不是。`kp-z/dsh-dev-git-graph`、`lengmoXXL/dsh-git`、`EasyTZ/dsh-git`、`LeonZ666/dsh-gitworktree-gui` 等都是各自独立维护的项目。本项目是原生右侧栏的只读 Git Graph，只从本仓库的 Release 安装。
+不是。`kp-z/dsh-dev-git-graph`、`lengmoXXL/dsh-git`、`EasyTZ/dsh-git`、`LeonZ666/dsh-gitworktree-gui` 等都是各自独立维护的项目。本项目是原生右侧栏的 Git Graph，只从本仓库的 Release 安装。
 
 **需要 API Key 或发送对话消息吗？**
 
@@ -222,12 +223,13 @@ dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releas
 
 **插件会提交、合并、推送、拉取或 Fetch 吗？**
 
-不会。插件只读，刷新图谱不会 Fetch 远端变更，也不会修改仓库。
+不会。侧栏只在你明确选择时检出已有本地分支，并交由 Git 保护本地已跟踪、未跟踪和已忽略文件，以及其他 worktree 的占用。插件不能暂存、提交、合并、Rebase、Reset、推送、拉取、Fetch、创建分支、Stash 或打标签；模型侧 `git_graph` 工具仍只读，刷新也不会 Fetch 远端变更。
 
 ## 使用范围
 
+- 检出仅限侧栏中明确选择的已有本地分支，不自动 Stash、不丢弃改动、不拉取、不自动创建分支，也不写远端引用。Git 会拒绝其他 worktree 已占用的分支，以及覆盖已跟踪、未跟踪或已忽略文件的操作，界面会展示拒绝原因。模型侧 `git_graph` 工具保持只读。
 - 初始加载 100 条提交，手动加载最多 500 条；搜索最多扫描 2000 条，仍有更早历史未扫描时会明确提示；查找仅针对已加载结果。引用类型筛选只显示直接带对应标签的提交。
-- 分支面板只做只读导航：选中分支等于把它变成查询范围并定位到它的最新提交。插件不执行 `checkout`、`merge`、`rebase`、`cherry-pick`、`reset`、`fetch`、`pull`、`push`，也不会改写暂存区或引用。
+- 分支面板本身仍是只读导航：选中分支等于把它变成查询范围并定位到它的最新提交。只有右键菜单的「检出分支」或图上非当前本地标签双击会调用 `git switch`，且仅限已有本地分支；远端引用、Tag、符号 alias 和当前分支不触发写入。检出会按 Git 语义同步 HEAD、工作区和索引。插件不执行 `merge`、`rebase`、`cherry-pick`、`reset`、`fetch`、`pull`、`push`，不提供独立暂存命令，也不改写远端引用。
 - 历史文件查看器提供统一 Diff 和完整文本，单文件读取上限为 1 MiB。二进制和超限文件会显示状态，不会将截断文本当作完整内容；重命名、新增和删除按实际存在的版本及对应路径读取。
 - 尚无左右 Diff、语法高亮、Tag 签名验证或 Stash Diff；Tag / Stash 条目提供摘要和复制。
 

@@ -10,6 +10,8 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SubprocessHandle, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import type {
   GitGraphBranch,
+  GitGraphCheckoutRequest,
+  GitGraphCheckoutResult,
   GitGraphCommit,
   GitGraphCommitDetails,
   GitGraphCompareRequest,
@@ -34,7 +36,7 @@ import type {
   GitGraphWorkingTreeChanges,
   GitGraphWorkingTreeFileRequest,
 } from './domain.ts'
-import { branchRef, COMMIT_HASH_PATTERN, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_SEARCH_COMMITS } from './domain.ts'
+import { branchRef, COMMIT_HASH_PATTERN, localBranchNameFromRef, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_SEARCH_COMMITS } from './domain.ts'
 import type { AvatarAuthor } from './avatars.ts'
 
 const LOG_FORMAT = '%H%x00%P%x00%aN%x00%aE%x00%aI%x00%cI%x00%s%x00%D'
@@ -43,6 +45,32 @@ const STDERR_MAX_BYTES = 64 * 1024
 const GRACE_MS = 3_000
 const DIFF_OPTIONS = ['--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '--find-renames'] as const
 const PATCH_OPTIONS = ['--unified=3', '--output-indicator-new=+', '--output-indicator-old=-', '--output-indicator-context= '] as const
+
+/**
+ * Ambient Git repository variables would redirect reads and writes away from
+ * the session worktree. A tombstone removes the inherited value while keeping
+ * the explicit, non-repository settings that follow in the spawn environment.
+ */
+const GIT_LOCAL_ENV: NodeJS.ProcessEnv = {
+  GIT_ALTERNATE_OBJECT_DIRECTORIES: undefined,
+  GIT_CEILING_DIRECTORIES: undefined,
+  GIT_COMMON_DIR: undefined,
+  GIT_CONFIG: undefined,
+  GIT_CONFIG_PARAMETERS: undefined,
+  GIT_DIR: undefined,
+  GIT_DISCOVERY_ACROSS_FILESYSTEM: undefined,
+  GIT_GRAFT_FILE: undefined,
+  GIT_IMPLICIT_WORK_TREE: undefined,
+  GIT_INDEX_FILE: undefined,
+  GIT_NAMESPACE: undefined,
+  GIT_NO_REPLACE_OBJECTS: undefined,
+  GIT_OBJECT_DIRECTORY: undefined,
+  GIT_PREFIX: undefined,
+  GIT_QUARANTINE_PATH: undefined,
+  GIT_REPLACE_REF_BASE: undefined,
+  GIT_SHALLOW_FILE: undefined,
+  GIT_WORK_TREE: undefined,
+}
 
 /** Minimal execution identity shared by the tool and the independent view. */
 export interface GitGraphExecutionContext {
@@ -61,6 +89,24 @@ export class GitGraphError extends Error {
 export class GitObjectMissingError extends GitGraphError {}
 export class GitSubmoduleUnavailableError extends GitGraphError {}
 export class GitOutputLimitError extends GitGraphError {}
+
+/** Stable write-side categories, kept separate from Git's localized wording. */
+export type GitCheckoutFailure = 'not-repository' | 'invalid-target' | 'worktree-occupied' | 'conflict' | 'failed'
+
+/**
+ * A checkout rejection. Occupancy and target validity are decided by commands
+ * whose purpose is that check; Git's switch stderr is attached only as the
+ * human reason for a refused working-tree update.
+ */
+export class GitCheckoutError extends GitGraphError {
+  readonly category: GitCheckoutFailure
+
+  constructor(category: GitCheckoutFailure, message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'GitCheckoutError'
+    this.category = category
+  }
+}
 
 interface GitCommandResult<T = string> {
   readonly exitCode: number | null
@@ -97,7 +143,7 @@ async function runGit<T>(
         '-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false', '-c', 'diff.suppressBlankEmpty=false', ...args],
       cwd,
       // DSH strips inherited GIT_CONFIG_KEY_n entries, so ignore their surviving count.
-      env: { GIT_CONFIG_COUNT: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', LC_ALL: 'C' },
+      env: { ...GIT_LOCAL_ENV, GIT_CONFIG_COUNT: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', LC_ALL: 'C' },
       stdio: {
         stdin: 'ignore',
         stdout: readStdout === undefined ? { maxBytes: OUTPUT_MAX_BYTES } : 'pipe',
@@ -854,6 +900,96 @@ export async function resolveSubmodule(ctx: Context, cwd: string, path: string, 
     if (target !== null) return target
   }
   throw new GitSubmoduleUnavailableError('所选子模块不可用，请刷新仓库列表')
+}
+
+/** Resolve the real worktree identity used as the Host checkout guard key. */
+export async function resolveCheckoutRoot(ctx: Context, cwd: string, signal: AbortSignal): Promise<string> {
+  try {
+    return await realpath(await repositoryRoot(ctx, cwd, signal))
+  } catch (error: unknown) {
+    if (isNotGitRepositoryError(error)
+      || (error instanceof GitGraphError && /cannot change to|not a working tree/iu.test(error.message))) {
+      throw new GitCheckoutError('not-repository', '当前工作目录不是 Git 仓库，无法检出分支', { cause: error })
+    }
+    throw error
+  }
+}
+
+function currentBranchRef(result: GitCommandResult): string | null {
+  return result.exitCode === 0 && result.stdout.trim().length > 0 ? result.stdout.trim() : null
+}
+
+/** Pin checkout commands to the already-resolved worktree, including submodule gitfiles. */
+function checkoutGit(ctx: Context, root: string, args: readonly string[], signal: AbortSignal,
+  allowedExitCodes?: readonly number[]): Promise<GitCommandResult> {
+  return runGit(ctx, root, [`--git-dir=${resolve(root, '.git')}`, `--work-tree=${root}`, ...args], signal, allowedExitCodes)
+}
+
+/**
+ * Switch to an existing local branch in one resolved worktree. The ref is
+ * revalidated inside the caller's guard, occupancy is checked before invoking
+ * switch, and every Git command is pinned to this root. Git remains the
+ * authority on whether tracked or untracked changes may be preserved.
+ */
+export async function checkoutLocalBranch(
+  ctx: Context,
+  root: string,
+  request: GitGraphCheckoutRequest,
+  signal: AbortSignal,
+): Promise<GitGraphCheckoutResult> {
+  const branch = localBranchNameFromRef(request.ref)
+  if (branch === null) {
+    throw new GitCheckoutError('invalid-target', '只能检出完整的 refs/heads/... 本地分支引用')
+  }
+  // BRANCH_FORMAT/parseBranches exclude symbolic refs and retain the exact full
+  // ref. A plain show-ref would accept a symbolic refs/heads alias that `switch`
+  // can write before its recursive target makes the post-check look wrong.
+  const listed = await checkoutGit(ctx, root, ['for-each-ref', `--format=${BRANCH_FORMAT}`, 'refs/heads'], signal)
+  const target = parseBranches(listed.stdout, null).find(candidate =>
+    candidate.kind === 'local' && candidate.name === branch && branchRef(candidate) === request.ref)
+  if (target === undefined) {
+    throw new GitCheckoutError('invalid-target', `本地分支不存在、为符号引用或已失效：${request.ref}`)
+  }
+
+  const current = currentBranchRef(await checkoutGit(ctx, root, ['symbolic-ref', '--quiet', 'HEAD'], signal, [0, 1]))
+  if (current === request.ref) {
+    const head = (await checkoutGit(ctx, root, ['rev-parse', '--verify', 'HEAD'], signal)).stdout.trim()
+    return { ref: request.ref, branch, head, alreadyCurrent: true }
+  }
+
+  // `switch` would also refuse this, but a dedicated worktree query yields a
+  // stable category without matching Git's language for an expected state.
+  const worktrees = (await checkoutGit(ctx, root, ['worktree', 'list', '--porcelain'], signal)).stdout
+  if (worktrees.split(/\r?\n/u).some(line => line.trim() === `branch ${request.ref}`)) {
+    throw new GitCheckoutError('worktree-occupied', `分支 ${branch} 已在另一个 Git worktree 中检出`)
+  }
+
+  try {
+    await checkoutGit(ctx, root, ['switch', '--no-guess', '--no-recurse-submodules', '--no-overwrite-ignore', '--', branch], signal)
+  } catch (error: unknown) {
+    if (error instanceof GitGraphError) {
+      const reason = error.message
+      if (/already used by worktree|is already checked out at/iu.test(reason)) {
+        throw new GitCheckoutError('worktree-occupied', `分支 ${branch} 已在另一个 Git worktree 中检出`, { cause: error })
+      }
+      if (/would be overwritten|untracked working tree files|Please commit your changes|Please move or remove/iu.test(reason)) {
+        throw new GitCheckoutError('conflict', `Git 拒绝检出 ${branch}，以保护本地已跟踪或未跟踪改动：${reason}`, { cause: error })
+      }
+      if (/not a valid branch name|invalid reference/iu.test(reason)) {
+        throw new GitCheckoutError('invalid-target', `本地分支已失效：${request.ref}`, { cause: error })
+      }
+      throw new GitCheckoutError('failed', `检出分支 ${branch} 失败：${reason}`, { cause: error })
+    }
+    throw new GitCheckoutError('failed', `检出分支 ${branch} 失败：${String(error)}`, { cause: error })
+  }
+
+  // Report the state Git actually produced, not the requested branch name.
+  const verifiedRef = currentBranchRef(await checkoutGit(ctx, root, ['symbolic-ref', '--quiet', 'HEAD'], signal, [0, 1]))
+  const head = (await checkoutGit(ctx, root, ['rev-parse', '--verify', 'HEAD'], signal)).stdout.trim()
+  if (verifiedRef !== request.ref) {
+    throw new GitCheckoutError('failed', `Git 未将 HEAD 切换到 ${request.ref}`)
+  }
+  return { ref: request.ref, branch, head, alreadyCurrent: false }
 }
 
 /**

@@ -1,19 +1,29 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
-import type { GitGraphAvatarRequest, GitGraphAvatarResult, GitGraphCommitDetails, GitGraphCommitRequest, GitGraphCompareRequest, GitGraphCompareResult, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphSnapshot, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest, GitGraphRepositories, GitGraphRepositoryRequest, GitGraphRepositoryScope } from './domain.js';
+import type { GitGraphAvatarRequest, GitGraphAvatarResult, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommitDetails, GitGraphCommitRequest, GitGraphCompareRequest, GitGraphCompareResult, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphSnapshot, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest, GitGraphRepositories, GitGraphRepositoryRequest, GitGraphRepositoryScope } from './domain.js';
 declare module '@deepseek-ai/dsh-typert-protocol' {
     interface RemoteErrorDetailsMap {
         'gitGraph/missing-object': Record<string, never>;
         'gitGraph/output-limit': Record<string, never>;
         'gitGraph/submodule-unavailable': Record<string, never>;
         'gitGraph/timeout': Record<string, never>;
+        'gitGraph/workspace-unavailable': Record<string, never>;
+        'gitGraph/not-repository': Record<string, never>;
+        'gitGraph/invalid-checkout-target': Record<string, never>;
+        'gitGraph/checkout-conflict': Record<string, never>;
+        'gitGraph/worktree-occupied': Record<string, never>;
+        'gitGraph/checkout-busy': Record<string, never>;
+        'gitGraph/checkout-failed': Record<string, never>;
     }
 }
-/** Read-only Host service for the session-bound right-sidebar Git Graph page. */
+/** Host service for the session-bound graph reads and explicit local checkout. */
 export declare class GitGraphRemoteService extends TypertRemoteService {
     private readonly hostContext;
     private readonly avatarStore;
+    private readonly log;
+    /** One write per real worktree; an identical in-flight request is shared. */
+    private readonly checkouts;
     constructor(ctx: Context);
     private target;
     private git;
@@ -27,4 +37,11 @@ export declare class GitGraphRemoteService extends TypertRemoteService {
     readWorkingTreeFile(agent: Agent, request: GitGraphRepositoryRequest<GitGraphWorkingTreeFileRequest>, signal: AbortSignal): Promise<GitGraphFileDiff>;
     compare(agent: Agent, request: GitGraphRepositoryRequest<GitGraphCompareRequest>, signal: AbortSignal): Promise<GitGraphCompareResult>;
     metadata(agent: Agent, request: GitGraphRepositoryScope, signal: AbortSignal): Promise<GitGraphMetadata>;
+    /** Map one write failure without parsing raw paths, stderr or environment. */
+    private checkoutFailure;
+    /**
+     * Check out one exact local branch. Root resolution is repeated per request
+     * so the guard and the Git command refer to the same real worktree.
+     */
+    checkout(agent: Agent, request: GitGraphRepositoryRequest<GitGraphCheckoutRequest>, signal: AbortSignal): Promise<GitGraphCheckoutResult>;
 }

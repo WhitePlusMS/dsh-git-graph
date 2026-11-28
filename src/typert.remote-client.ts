@@ -3,6 +3,8 @@ import type { RemoteResult, TypertRemoteContribution } from '@deepseek-ai/dsh-ty
 import type {
   GitGraphAvatarRequest,
   GitGraphAvatarResult,
+  GitGraphCheckoutRequest,
+  GitGraphCheckoutResult,
   GitGraphCompareRequest,
   GitGraphCompareResult,
   GitGraphCommitDetails,
@@ -21,6 +23,7 @@ import type {
   GitGraphRepositoryScope,
 } from './domain.ts'
 import {
+  gitGraphCheckoutInvocation,
   gitGraphCompareInvocation,
   gitGraphDescriptors,
   gitGraphFileDiffInvocation,
@@ -44,6 +47,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     readWorkingTreeFile: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphWorkingTreeFileRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphFileDiff>>
     compare: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCompareRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCompareResult>>
     metadata: (agentId: SessionId, request: GitGraphRepositoryScope, signal?: AbortSignal) => Promise<RemoteResult<GitGraphMetadata>>
+    checkout: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCheckoutResult>>
   }
 
   interface TypertRemoteMap {
@@ -57,6 +61,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'gitGraph/readWorkingTreeFile': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphWorkingTreeFileRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphFileDiff>>
     'gitGraph/compare': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCompareRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCompareResult>>
     'gitGraph/metadata': (agentId: SessionId, request: GitGraphRepositoryScope, signal?: AbortSignal) => Promise<RemoteResult<GitGraphMetadata>>
+    'gitGraph/checkout': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCheckoutResult>>
   }
 
   interface TypertRemoteNamespaceMap {
@@ -74,6 +79,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'agent:gitGraph/readWorkingTreeFile': (request: GitGraphRepositoryRequest<GitGraphWorkingTreeFileRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphFileDiff>>
     'agent:gitGraph/compare': (request: GitGraphRepositoryRequest<GitGraphCompareRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCompareResult>>
     'agent:gitGraph/metadata': (request: GitGraphRepositoryScope, signal?: AbortSignal) => Promise<RemoteResult<GitGraphMetadata>>
+    'agent:gitGraph/checkout': (request: GitGraphRepositoryRequest<GitGraphCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCheckoutResult>>
   }
 }
 
@@ -91,6 +97,7 @@ export {
   gitGraphWorkingTreeFileInvocation,
   gitGraphCompareInvocation,
   gitGraphMetadataInvocation,
+  gitGraphCheckoutInvocation,
 }
 
 export default TYPERT_REMOTE

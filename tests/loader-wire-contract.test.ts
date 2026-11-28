@@ -17,7 +17,7 @@ import { gitGraphDescriptors } from '../src/typert.shared.ts'
 /**
  * Real-output wire contract.
  *
- * `tests/wire-contracts.test.ts` validates all ten methods through the real
+ * `tests/wire-contracts.test.ts` validates every method through the real
  * codecs, but its payloads are written by hand to mirror the schema — so they
  * agree with the codec by construction. A loader that emits an undeclared key,
  * or a legitimately different shape (`additions: null` from a binary numstat

@@ -4,6 +4,8 @@ import { RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protoc
 import type {
   GitGraphAvatarRequest,
   GitGraphAvatarResult,
+  GitGraphCheckoutRequest,
+  GitGraphCheckoutResult,
   GitGraphCommitDetails,
   GitGraphCommitRequest,
   GitGraphCompareRequest,
@@ -21,7 +23,7 @@ import type {
   GitGraphRepositoryRequest,
   GitGraphRepositoryScope,
 } from './domain.ts'
-import { GitObjectMissingError, GitOutputLimitError, GitSubmoduleUnavailableError, loadAvatarAuthors, loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadMetadata, loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, resolveSubmodule } from './git.ts'
+import { checkoutLocalBranch, GitCheckoutError, GitObjectMissingError, GitOutputLimitError, GitSubmoduleUnavailableError, loadAvatarAuthors, loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadMetadata, loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, resolveCheckoutRoot, resolveSubmodule } from './git.ts'
 import { AvatarStore } from './avatars.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -30,6 +32,13 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'gitGraph/output-limit': Record<string, never>
     'gitGraph/submodule-unavailable': Record<string, never>
     'gitGraph/timeout': Record<string, never>
+    'gitGraph/workspace-unavailable': Record<string, never>
+    'gitGraph/not-repository': Record<string, never>
+    'gitGraph/invalid-checkout-target': Record<string, never>
+    'gitGraph/checkout-conflict': Record<string, never>
+    'gitGraph/worktree-occupied': Record<string, never>
+    'gitGraph/checkout-busy': Record<string, never>
+    'gitGraph/checkout-failed': Record<string, never>
   }
 }
 
@@ -38,14 +47,40 @@ function workspaceOf(agent: Agent): string {
   return agent.session.header.cwd || process.cwd()
 }
 
-/** Read-only Host service for the session-bound right-sidebar Git Graph page. */
+/** The write path never substitutes the Host process directory for a session. */
+function checkoutWorkspaceOf(agent: Agent): string {
+  const cwd = agent.session.header.cwd
+  if (typeof cwd !== 'string' || cwd.trim().length === 0) {
+    throw new RemoteError('gitGraph/workspace-unavailable', '当前会话没有工作目录，无法检出分支', {})
+  }
+  return cwd
+}
+
+interface ActiveCheckout {
+  readonly ref: string
+  readonly work: Promise<GitGraphCheckoutResult>
+}
+
+const CHECKOUT_ERROR_CODES = {
+  'not-repository': 'gitGraph/not-repository',
+  'invalid-target': 'gitGraph/invalid-checkout-target',
+  'worktree-occupied': 'gitGraph/worktree-occupied',
+  'conflict': 'gitGraph/checkout-conflict',
+  'failed': 'gitGraph/checkout-failed',
+} as const
+
+/** Host service for the session-bound graph reads and explicit local checkout. */
 export class GitGraphRemoteService extends TypertRemoteService {
   private readonly hostContext: Context
   private readonly avatarStore = new AvatarStore()
+  private readonly log: ReturnType<Context['logger']>
+  /** One write per real worktree; an identical in-flight request is shared. */
+  private readonly checkouts = new Map<string, ActiveCheckout>()
 
   constructor(ctx: Context) {
     super(ctx, 'gitGraph')
     this.hostContext = ctx
+    this.log = ctx.logger('git-graph')
   }
 
   private target(agent: Agent, request: GitGraphRepositoryScope, signal: AbortSignal): string | Promise<string> {
@@ -106,5 +141,73 @@ export class GitGraphRemoteService extends TypertRemoteService {
 
   async metadata(agent: Agent, request: GitGraphRepositoryScope, signal: AbortSignal): Promise<GitGraphMetadata> {
     return this.git(signal, async operation => loadMetadata(this.hostContext, await this.target(agent, request, operation), operation))
+  }
+
+  /** Map one write failure without parsing raw paths, stderr or environment. */
+  private checkoutFailure(error: unknown, signal: AbortSignal, timeout: AbortSignal): never {
+    if (signal.aborted) {
+      this.log.info('checkout cancelled')
+      signal.throwIfAborted()
+      throw signal.reason
+    }
+    if (timeout.aborted) {
+      this.log.warn('checkout rejected: timeout')
+      throw new RemoteError('gitGraph/timeout', 'Git 检出超时，最终状态未知，请刷新确认', {}, { cause: error })
+    }
+    if (error instanceof RemoteError) {
+      this.log.warn('checkout rejected: %s', error.code)
+      throw error
+    }
+    if (error instanceof GitCheckoutError) {
+      this.log.warn('checkout rejected: %s', error.category)
+      throw new RemoteError(CHECKOUT_ERROR_CODES[error.category], error.message, {}, { cause: error })
+    }
+    if (error instanceof GitSubmoduleUnavailableError) {
+      this.log.warn('checkout rejected: submodule-unavailable')
+      throw new RemoteError('gitGraph/submodule-unavailable', error.message, {}, { cause: error })
+    }
+    this.log.warn('checkout rejected: failed')
+    const message = error instanceof Error ? error.message : String(error)
+    throw new RemoteError('gitGraph/checkout-failed', message, {}, { cause: error })
+  }
+
+  /**
+   * Check out one exact local branch. Root resolution is repeated per request
+   * so the guard and the Git command refer to the same real worktree.
+   */
+  async checkout(agent: Agent, request: GitGraphRepositoryRequest<GitGraphCheckoutRequest>, signal: AbortSignal): Promise<GitGraphCheckoutResult> {
+    const timeout = AbortSignal.timeout(30_000)
+    const operation = AbortSignal.any([signal, timeout])
+    this.log.info('checkout requested: %s', request.input.ref)
+    try {
+      const cwd = checkoutWorkspaceOf(agent)
+      const targetPath = request.repository === null ? cwd : await resolveSubmodule(this.hostContext, cwd, request.repository, operation)
+      const root = await resolveCheckoutRoot(this.hostContext, targetPath, operation)
+      // A module that loses its gitfile between discovery and root resolution
+      // must not fall through to the superproject. The selected submodule root
+      // has already been resolved, so any different root is a stale target.
+      if (request.repository !== null && root !== targetPath) {
+        throw new GitSubmoduleUnavailableError('所选子模块已不可用，请刷新仓库列表')
+      }
+      const active = this.checkouts.get(root)
+      if (active !== undefined) {
+        if (active.ref === request.input.ref) {
+          this.log.debug('checkout duplicate joined: %s', request.input.ref)
+          return await active.work
+        }
+        throw new RemoteError('gitGraph/checkout-busy', '该仓库已有另一个分支检出正在进行，请稍后重试', {})
+      }
+      const work = checkoutLocalBranch(this.hostContext, root, request.input, operation)
+      this.checkouts.set(root, { ref: request.input.ref, work })
+      try {
+        const result = await work
+        this.log.info('checkout result: %s (%s)', result.ref, result.alreadyCurrent ? 'already-current' : 'switched')
+        return result
+      } finally {
+        if (this.checkouts.get(root)?.work === work) this.checkouts.delete(root)
+      }
+    } catch (error: unknown) {
+      this.checkoutFailure(error, signal, timeout)
+    }
   }
 }

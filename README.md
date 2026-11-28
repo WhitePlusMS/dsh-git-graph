@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/readme-header.gif" width="100%" alt="dsh-git-graph — read-only Git Graph for DeepSeek Harness Web">
+  <img src="https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/readme-header.gif" width="100%" alt="dsh-git-graph — Git Graph for DeepSeek Harness Web">
 </p>
 
 <p align="center">
@@ -16,7 +16,7 @@
 
 # dsh-git-graph
 
-[dsh-git-graph](https://github.com/WhitePlusMS/dsh-git-graph) by **WhitePlusMS** is a read-only Git visualization plugin for the native right sidebar of **DeepSeek Harness (DSH) Web**. Browse your workspace's commit history, branches, and file changes without an API key or conversation message.
+[dsh-git-graph](https://github.com/WhitePlusMS/dsh-git-graph) by **WhitePlusMS** is a Git visualization plugin for the native right sidebar of **DeepSeek Harness (DSH) Web**. Browse your workspace's commit history, branches, and file changes without an API key or conversation message. The sidebar can also check out an existing local branch when you explicitly choose it; all graph/file reads and the model-facing `git_graph` tool remain read-only.
 
 **Quick facts**
 
@@ -26,7 +26,7 @@
 | Repository | https://github.com/WhitePlusMS/dsh-git-graph |
 | Install source | GitHub Release archive (`dsh-git-graph.tgz`) or the Awesome DSH Plugin catalog |
 | Requires | DSH **0.2.2-rc.1 or newer** (`>=0.2.2-rc.1 <0.3.0`), Node.js **24.9+**, `dsh` CLI, pnpm, Git on the DSH Host |
-| Operations | Read-only — no stage, commit, push, pull, fetch, merge, or tag |
+| Operations | Read-only graph plus explicit sidebar checkout of existing local branches; the model-facing `git_graph` tool is read-only. No stage, commit, push, pull, fetch, merge, or tag |
 | Languages and license | Chinese / English UI · MIT |
 
 <p align="center">
@@ -90,7 +90,7 @@ See the [0.6.0 release notes](CHANGELOG.md#060--2026-10-22) for fixes and upgrad
 
 - **History** — Commit topology, branches, tags, HEAD, search, and history filters.
 - **Branch navigation** — Search local/remote branches in the branch dropdown, focus one branch, and locate its latest commit without changing the working tree.
-- **Branch actions** — Right-click a graph branch label, commit-detail reference, or top-bar branch row for a read-only menu with **Focus and locate** and **Copy branch name**; the menu key / `Shift+F10` opens the same menu. Nothing is checked out or written.
+- **Branch actions** — Right-click a graph branch label, commit-detail reference, or top-bar branch row for **Focus and locate**, **Check out branch**, and **Copy branch name**; the menu key / `Shift+F10` opens the same menu. Checkout appears only for an exact non-current local branch. Double-clicking a non-current local graph label runs the same checkout, with copy kept in the context menu. Remote refs, tags, symbolic aliases, and the current branch never trigger a write.
 - **Submodules** — Switch between the main repository and its direct submodules from the repository dropdown.
 - **Commit details** — Inline details with author/committer dates, parents, references, signature status, and copying.
 - **References** — Every reference on a commit is shown; matching local/remote labels combine, chips wrap onto another line, and the row height follows. Two alternative layouts remain.
@@ -181,7 +181,8 @@ Use the profile you installed into, and restart it after removal.
 | --- | --- |
 | `Ctrl/Cmd+F` | Find within loaded results |
 | `Ctrl/Cmd+Shift+F` | Toggle display settings |
-| Right-click / menu key / `Shift+F10` on a branch | Open its read-only branch menu: Focus and locate, Copy branch name |
+| Right-click / menu key / `Shift+F10` on a branch | Open its branch menu: Focus and locate, Check out branch when eligible, Copy branch name |
+| Double-click a non-current local graph label | Check out that exact local branch; copy remains in the branch menu |
 | `Esc` | Close the branch context menu first, then the repository, branch, filter, or settings dropdown, then Find |
 | `↑` / `↓` | Select a commit when Find is closed and cleared |
 | `H` | Locate HEAD, or show an out-of-range hint |
@@ -214,7 +215,7 @@ No. The npm package with this name belongs to a different project by another aut
 
 **Is this the same as other DSH Git plugins?**
 
-No. Plugins such as `kp-z/dsh-dev-git-graph`, `lengmoXXL/dsh-git`, `EasyTZ/dsh-git`, and `LeonZ666/dsh-gitworktree-gui` are independent projects. This one is a read-only Git Graph for the native right sidebar, installed only from this repository's Releases.
+No. Plugins such as `kp-z/dsh-dev-git-graph`, `lengmoXXL/dsh-git`, `EasyTZ/dsh-git`, and `LeonZ666/dsh-gitworktree-gui` are independent projects. This one is a Git Graph for the native right sidebar, installed only from this repository's Releases.
 
 **Do I need an API key or a conversation message?**
 
@@ -222,10 +223,11 @@ No. Git Graph reads the current workspace's local Git data directly.
 
 **Can Git Graph commit, merge, push, pull, or fetch?**
 
-No. The plugin is read-only; refreshing the graph does not fetch remote changes or modify the repository.
+No. The sidebar can check out an existing local branch that you explicitly select, using Git's own protection for tracked or untracked changes, ignored files, and other worktrees. It cannot stage, commit, merge, rebase, reset, push, pull, fetch, create a branch, stash, or tag. The model-facing `git_graph` tool remains read-only, and refreshing never fetches remote changes.
 
 ## Scope
 
+- Checkout is limited to existing local branches explicitly selected in the sidebar. It does not stash, discard, pull, create a branch, or write a remote ref. Git refuses a branch occupied by another worktree and any overwrite of tracked or untracked changes or ignored files; those refusals are reported. The model-facing `git_graph` tool stays read-only.
 - Initially loads 100 commits, with manual loading up to 500. Search scans up to 2,000 commits and shows a warning when earlier history remains unscanned; Find searches loaded results. Reference-type filters show commits directly carrying the selected kind of label.
 - Historical file viewers provide unified diffs and full text up to 1 MiB per file. Binary and oversized files show their status; text is not truncated and presented as complete. Renamed, added, and deleted files use the available version and corresponding path.
 - Side-by-side diffs, syntax highlighting, tag signature verification, and stash diffs are not available. Tag/stash entries provide summaries and copying.

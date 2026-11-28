@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { COMMIT_HASH_PATTERN, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS } from './domain.ts'
+import { COMMIT_HASH_PATTERN, localBranchNameFromRef, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS } from './domain.ts'
 import { createGitGraphInvocation, TYPERT_PACKAGE, validFileText } from './typert.shared.ts'
 
 /** Host-only zod codecs required by dsh-typert-loader for RPC registration. */
@@ -163,6 +163,17 @@ const hostMetadataSchema = z.object({
   stashes: z.array(hostStashSchema),
 }).strict()
 
+/** The write boundary accepts one exact local ref, never a path or remote ref. */
+const hostCheckoutRequestSchema = z.object({
+  ref: z.string().refine(ref => localBranchNameFromRef(ref) !== null),
+}).strict()
+const hostCheckoutResultSchema = z.object({
+  ref: z.string(),
+  branch: z.string(),
+  head: z.string().regex(COMMIT_HASH_PATTERN),
+  alreadyCurrent: z.boolean(),
+}).strict().refine(value => localBranchNameFromRef(value.ref) === value.branch)
+
 const hostEmptyInputSchema = z.object({}).strict()
 const repository = z.string().nullable()
 const hostRepositoryScopeSchema = z.object({ repository }).strict()
@@ -233,6 +244,10 @@ export const gitGraphHostDescriptors = [
   createGitGraphInvocation({
     method: 'metadata', inputSymbol: 'GitGraphRepositoryScope', resultSymbol: 'GitGraphMetadata',
     schemas: { input: hostRepositoryScopeSchema, result: hostMetadataSchema, sessionId: z.string() },
+  }),
+  createGitGraphInvocation({
+    method: 'checkout', inputSymbol: 'GitGraphCheckoutRequest', resultSymbol: 'GitGraphCheckoutResult',
+    schemas: { input: repositoryRequestSchema(hostCheckoutRequestSchema), result: hostCheckoutResultSchema, sessionId: z.string() },
   }),
 ] as const
 
