@@ -3,7 +3,9 @@ import type { InvocationDescriptor, TypertSchema } from '@deepseek-ai/dsh-typert
 import type { GitGraphBranch, GitGraphCommit, GitGraphDiffLine, GitGraphFileDiff, GitGraphQuery, GitGraphRef, GitGraphRepositories, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphRepoState, GitGraphSnapshot, GitGraphSort } from './domain.ts'
 import { COMMIT_HASH_PATTERN, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS } from './domain.ts'
 
-export const TYPERT_PACKAGE = 'dsh-git-graph'
+// Namespace for this package's Remote contributions. It equals the npm package
+// name: scripts/verify-package.mjs asserts TYPERT_REMOTE.package === manifest.name.
+export const TYPERT_PACKAGE = '@whiteplusms/dsh-git-graph'
 const SESSION_ID_TYPE = '@deepseek-ai/dsh-session/types#SessionId'
 
 type WireObject = Record<string, unknown>

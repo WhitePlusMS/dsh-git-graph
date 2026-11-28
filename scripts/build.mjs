@@ -15,7 +15,10 @@ const ROOT = resolve(import.meta.dirname, '..')
 const SRC = resolve(ROOT, 'src')
 const LIB = resolve(ROOT, 'lib')
 const CLIENT_ENTRY = resolve(SRC, 'client', 'index.ts')
-const CLIENT_ID = 'dsh-git-graph'
+// The client bundle id must equal the package name: dsh-client-modules resolves
+// each boot row by that exact string and reports "loaded without registering"
+// when the registered id differs.
+const CLIENT_ID = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')).name
 
 const outputs = new Map()
 

@@ -53,10 +53,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - name: Setup Node
+        uses: actions/setup-node@v7
         with:
           node-version: '24.22.1'
           package-manager-cache: false
+          registry-url: 'https://registry.npmjs.org'
       - name: Install dependencies
         run: |
           npm install --global pnpm@11.22.0
@@ -94,3 +96,18 @@ jobs:
           test "$latest_tag" = "v${package_version}"
           curl --fail --location --retry 5 --retry-delay 3 --retry-all-errors --output market-download.tgz "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/dsh-git-graph.tgz"
           cmp dsh-git-graph.tgz market-download.tgz
+      # 市场卡片的下载量取自 npm，故正式版同时发到 npm。同版本已存在时跳过，
+      # 让 rebuild 预发布和重跑保持幂等；没有配置 NPM_TOKEN 时整步跳过，不阻塞 Release。
+      - name: Publish to npm
+        if: env.NODE_AUTH_TOKEN != ''
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          package_version="$(node --input-type=module -e 'import fs from "node:fs"; console.log(JSON.parse(fs.readFileSync("package.json", "utf8")).version)')"
+          package_name="$(node --input-type=module -e 'import fs from "node:fs"; console.log(JSON.parse(fs.readFileSync("package.json", "utf8")).name)')"
+          if npm view "${package_name}@${package_version}" version >/dev/null 2>&1; then
+            echo "${package_name}@${package_version} is already on npm; nothing to publish."
+            exit 0
+          fi
+          # prepack 会重建 lib/，客户端 bundle 的注册 id 跟随 package.json 的 name。
+          npm publish --access public

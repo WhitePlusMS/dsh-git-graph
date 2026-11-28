@@ -3,4 +3,4 @@
 # dependency-ordered by services rather than list position.
 - insert:
     - id: dsh-git-graph
-      name: 'dsh-git-graph'
+      name: '@whiteplusms/dsh-git-graph'

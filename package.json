@@ -1,5 +1,5 @@
 {
-  "name": "dsh-git-graph",
+  "name": "@whiteplusms/dsh-git-graph",
   "version": "0.7.1",
   "description": "Read-only Git Graph sidebar for DeepSeek Harness, with direct submodule switching and file diffs",
   "icon": "./icon.svg",
@@ -12,6 +12,10 @@
     "url": "git+https://github.com/WhitePlusMS/dsh-git-graph.git"
   },
   "homepage": "https://github.com/WhitePlusMS/dsh-git-graph#readme",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "bugs": {
     "url": "https://github.com/WhitePlusMS/dsh-git-graph/issues"
   },
@@ -28,7 +32,7 @@
     "read-only"
   ],
   "engines": {
-    "dsh": "0.2.2-rc.1",
+    "dsh": ">=0.2.2-rc.1 <0.3.0",
     "node": ">=24.9.0"
   },
   "exports": {

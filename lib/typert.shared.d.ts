@@ -1,6 +1,6 @@
 import type { InvocationDescriptor, TypertSchema } from '@deepseek-ai/dsh-typert-protocol';
 import type { GitGraphFileDiff, GitGraphQuery, GitGraphRepositories, GitGraphSnapshot } from './domain.js';
-export declare const TYPERT_PACKAGE = "dsh-git-graph";
+export declare const TYPERT_PACKAGE = "@whiteplusms/dsh-git-graph";
 /** Strict wire schemas intentionally use only the Typert `.parse()` contract. */
 export declare const gitGraphQuerySchema: TypertSchema<GitGraphQuery>;
 export declare const gitGraphSnapshotSchema: TypertSchema<GitGraphSnapshot>;
