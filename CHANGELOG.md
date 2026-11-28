@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.8.0 — 2026-11-28
+
+- 插件改为以 scoped 包名 `@whiteplusms/dsh-git-graph` 发布到 npm，可用 `dsh plugin --profile web add @whiteplusms/dsh-git-graph` 安装；GitHub Release 成品包继续提供。无 scope 的 `dsh-git-graph` 属于另一个插件，本项目不再使用该名字发布。
+- Loader 名称、Typert 命名空间和客户端 bundle id 改为跟随 `package.json` 的包名，`verify-package` 的身份断言继续成立。组合包行 ID 仍为 `dsh-git-graph`，既有安装升级后不受影响。
+- 正式发布时由 CI 同步发布 npm；未配置 `NPM_TOKEN` 或该版本已存在时自动跳过，不影响 GitHub Release。
+- 修复 DSH 过滤继承环境变量 `GIT_CONFIG_KEY_n`、但保留 `GIT_CONFIG_COUNT` 时 Git 读取失败的问题，并补充回归测试。
+- 兼容范围明确为 DSH `>=0.2.2-rc.1 <0.3.0`，更新后重启 DSH。
+
+验证：TypeScript、85 项自动测试、构建与打包校验通过；实际安装的 DSH 0.2.2-rc.5 中验证侧栏图谱、子模块切换与文件 Diff。
+
+### English
+
+- Publish to npm as the scoped package `@whiteplusms/dsh-git-graph`, installable with `dsh plugin --profile web add @whiteplusms/dsh-git-graph`; the GitHub Release archive stays available. The unscoped `dsh-git-graph` name belongs to another plugin and is no longer used for publishing.
+- The Loader name, Typert namespace and client bundle id now follow the `package.json` name, keeping the `verify-package` identity assertions valid. The bundle row id remains `dsh-git-graph`, so existing installations upgrade in place.
+- CI publishes to npm on a release, skipping automatically when `NPM_TOKEN` is absent or the version already exists, so the GitHub Release is never blocked.
+- Fix Git reads failing when DSH filters inherited `GIT_CONFIG_KEY_n` variables while keeping `GIT_CONFIG_COUNT`, with a regression test.
+- Declare the supported range as DSH `>=0.2.2-rc.1 <0.3.0`; restart DSH after updating.
+
+Verified by TypeScript, 85 automated tests, and build plus archive checks; graph rendering, submodule switching and file diffs checked with a real DSH 0.2.2-rc.5 installation.
+
 ## 0.7.1 — 2026-11-15
 
 - 安装包移除演示图片，保留插件运行文件与文档；文档图片改为在线地址，降低慢网络下下载超时的风险。
