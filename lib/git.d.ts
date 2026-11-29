@@ -27,6 +27,16 @@ export declare function parseGitStatus(text: string): {
 };
 /** Pure parser for the branch listing, exported so it can be tested alone. */
 export declare function parseBranches(stdout: string, currentBranch: string | null): GitGraphBranch[];
+/**
+ * Pin every branch label to the tip recorded in the same snapshot.
+ *
+ * The log runs against fixed commit ids, so a ref may have moved after the
+ * branch listing. Keeping Git's decoration for that ref would then put the
+ * branch name on a commit other than the listed tip, or duplicate it. Tags and
+ * symbolic remote aliases are not in `branches` and keep their native
+ * decoration.
+ */
+export declare function pinBranchTips(commits: readonly GitGraphCommit[], branches: readonly GitGraphBranch[], head: string | null): GitGraphCommit[];
 /** Load the bounded graph snapshot used by the model result and Client renderer. */
 export declare function loadGitGraph(ctx: Context, input: GitGraphInput, exec: GitGraphExecutionContext): Promise<GitGraphSnapshot>;
 /** Parse an empty-or-status signature string ("", or G/U/X/Y/R/E/B) into a signature. */

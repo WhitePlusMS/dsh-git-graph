@@ -90,6 +90,7 @@ See the [0.6.0 release notes](CHANGELOG.md#060--2026-10-22) for fixes and upgrad
 
 - **History** — Commit topology, branches, tags, HEAD, search, and history filters.
 - **Branch navigation** — Search local/remote branches in the branch dropdown, focus one branch, and locate its latest commit without changing the working tree.
+- **Branch actions** — Right-click a branch label or row (or press Menu/Shift+F10) for **Focus and locate** and **Copy branch name**. The same menu serves graph labels, combined remote chips, commit details and the top-bar list. Tags and symbolic aliases keep the browser menu.
 - **Submodules** — Switch between the main repository and its direct submodules from the repository dropdown.
 - **Commit details** — Inline details with author/committer dates, parents, references, signature status, and copying.
 - **References** — Every reference on a commit is shown; matching local/remote labels combine, chips wrap onto another line, and the row height follows. Two alternative layouts remain.
@@ -160,7 +161,8 @@ For a custom profile, local `.tgz` installation, or source builds, see the [deve
 2. Select **dsh-git-graph** from the sidebar's start page.
 3. If the workspace has direct submodules, select the repository name in the top bar and choose one to browse its history. Select the main repository from the same menu to return.
 4. Select a commit for inline details, or a file for its diff. Select **Uncommitted Changes** to inspect working-tree changes.
-5. Choose **Compare commit…** and a base commit, then select a changed file. In a historical file viewer, switch between **Diff** and **Full source**, and choose the old or new version.
+5. Right-click a branch label or top-bar branch row (or press Menu/Shift+F10) for **Focus and locate** or **Copy branch name**. Tags and symbolic aliases keep the browser context menu.
+6. Choose **Compare commit…** and a base commit, then select a changed file. In a historical file viewer, switch between **Diff** and **Full source**, and choose the old or new version.
 
 Use **Settings** to adjust the display. Settings are saved separately for each repository.
 
@@ -180,7 +182,10 @@ Use the profile you installed into, and restart it after removal.
 | --- | --- |
 | `Ctrl/Cmd+F` | Find within loaded results |
 | `Ctrl/Cmd+Shift+F` | Toggle display settings |
-| `Esc` | Close the repository, branch, filter, or settings dropdown first, then Find |
+| `Esc` | Close the branch action menu first, then the repository, branch, filter, or settings dropdown, then Find |
+| `Menu` / `Shift+F10` | Open the branch action menu from a focused branch label or row |
+| `↑` / `↓` / `Home` / `End` | Move within an open branch action menu |
+| `Tab` / `Shift+Tab` | Leave the branch action menu in that direction |
 | `↑` / `↓` | Select a commit when Find is closed and cleared |
 | `H` | Locate HEAD, or show an out-of-range hint |
 | `Enter` / `Space` on a row or node | Select that commit |
@@ -225,6 +230,7 @@ No. The plugin is read-only; refreshing the graph does not fetch remote changes 
 ## Scope
 
 - Initially loads 100 commits, with manual loading up to 500. Search scans up to 2,000 commits and shows a warning when earlier history remains unscanned; Find searches loaded results. Reference-type filters show commits directly carrying the selected kind of label.
+- Branch actions are read-only. **Focus and locate** narrows the graph to the exact branch tip and clears only filters that hide it; **Copy branch name** writes to the clipboard. Neither action checks out, fetches, or modifies a ref.
 - Historical file viewers provide unified diffs and full text up to 1 MiB per file. Binary and oversized files show their status; text is not truncated and presented as complete. Renamed, added, and deleted files use the available version and corresponding path.
 - Side-by-side diffs, syntax highlighting, tag signature verification, and stash diffs are not available. Tag/stash entries provide summaries and copying.
 

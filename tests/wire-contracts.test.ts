@@ -11,7 +11,7 @@ const diff = { hash, path: 'file', oldPath: 'file', status: 'T', binary: false, 
 const snapshot = { path: '/repo', state: 'ready', branch: 'main', head: hash, remotes: [], branches: [{ name: 'main', kind: 'local', hash, isCurrent: true }], workingTree: { changed: true, summary: 'changed' }, commits: [], hasMore: false, searchTruncated: true }
 const cases: ReadonlyArray<{ method: string; request: unknown; result: unknown }> = [
   { method: 'repositories', request: {}, result: { main: '/repo', submodules: [{ path: 'packages/子模块 lib', available: true }, { path: 'tools/simulator', available: false }] } },
-  { method: 'read', request: { branches: ['refs/heads/main'], glob: ['ram[!a]'] }, result: snapshot },
+  { method: 'read', request: { branches: ['refs/heads/main'], glob: ['ram[!a]'], locate: true }, result: snapshot },
   { method: 'avatars', request: { hashes: [hash], source: 'auto' }, result: { avatars: [{ email: 'a@example.com', provider: 'host', image: 'data:image/png;base64,AAAA', unavailable: false }] } },
   { method: 'readCommit', request: { hash }, result: { hash, parents: [], author: 'A', authorEmail: 'a@example.com', committer: 'A', committerEmail: 'a@example.com', timestamps: { authorDate: '', committerDate: '' }, signature: null, body: '', fileChanges: [change] } },
   { method: 'readFile', request: { hash, path: 'file' }, result: { hash, path: 'file', kind: 'text', text: '中文\n', size: 7, truncated: false } },
@@ -61,6 +61,7 @@ describe('Host / Client contract parity', () => {
       if (codec?.mode !== 'strict' || read.result.mode !== 'strict') throw new Error('Strict codecs required')
       for (const key of ['glob', 'branches']) expect(() => codec.create().parse({ repository: null, input: { [key]: Array(MAX_BRANCH_FILTER + 1).fill('main') } })).toThrow()
       expect(() => codec.create().parse({ repository: null, input: { path: '/other' } })).toThrow()
+      for (const locate of [false, 'true', 1]) expect(() => codec.create().parse({ repository: null, input: { locate } })).toThrow()
       for (const key of ['branches', 'searchTruncated']) {
         const incomplete: Record<string, unknown> = { ...snapshot }
         delete incomplete[key]

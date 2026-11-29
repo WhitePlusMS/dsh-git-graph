@@ -183,6 +183,8 @@ export const css = {
   branchRowMeta: 'dsh-git-graph-branch-row-meta',
   branchRowBadge: 'dsh-git-graph-branch-row-badge',
   branchRowActions: 'dsh-git-graph-branch-row-actions',
+  branchContextMenu: 'dsh-git-graph-branch-context-menu',
+  branchMenuItem: 'dsh-git-graph-branch-menu-item',
   branchSearch: 'dsh-git-graph-branch-search',
   findStrip: 'dsh-git-graph-find-strip',
   findStripInput: 'dsh-git-graph-find-strip-input',
@@ -582,6 +584,41 @@ const CSS = `
 .dsh-git-graph-branch-row-actions { display: flex; flex: none; gap: 4px; opacity: 0; }
 .dsh-git-graph-branch-row:hover .dsh-git-graph-branch-row-actions,
 .dsh-git-graph-branch-row:focus-within .dsh-git-graph-branch-row-actions { opacity: 1; }
+/* Branch actions live in a native top-layer popover, so a narrow pane cannot
+   clip them and no portal stacking context can cover them. */
+.dsh-git-graph-branch-context-menu {
+  position: fixed;
+  inset: auto;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  min-width: 168px;
+  max-width: calc(100vw - 16px);
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--git-graph-border, var(--dsw-alias-border-l2, #4a4a4a));
+  border-radius: 8px;
+  background: var(--git-graph-layer, var(--dsw-alias-bg-layer-1, #1f1f1f));
+  color: var(--git-graph-text, var(--dsw-alias-label-primary, #f2f2f2));
+  box-shadow: 0 8px 24px color-mix(in srgb, #000 34%, transparent);
+  font-size: 12px;
+}
+.dsh-git-graph-branch-menu-item {
+  display: block;
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dsh-git-graph-branch-menu-item:hover,
+.dsh-git-graph-branch-menu-item:focus-visible { background: color-mix(in srgb, var(--dsw-alias-link, #4c9aff) 20%, transparent); outline: none; }
 /* Group captions are list items inside the scrolling branch list. */
 .dsh-git-graph-branch-list > .dsh-git-graph-sheet-group-title { display: block; padding: 10px 8px 2px; }
 

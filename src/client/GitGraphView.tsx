@@ -1,4 +1,4 @@
-import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
@@ -44,6 +44,34 @@ const NO_COMMITS: readonly GitGraphCommit[] = []
 /** Share the slot-owned translator with the nested detail and diff panels. */
 export const TextContext = createContext<GitGraphTranslate | undefined>(undefined)
 
+/** Branch chips resolve their full ref against the snapshot's non-symbolic list. */
+interface BranchActions {
+  readonly branches: readonly GitGraphBranch[]
+  readonly open: (branch: GitGraphBranch, anchor: HTMLElement) => void
+}
+
+const BranchActionsContext = createContext<BranchActions | undefined>(undefined)
+
+function fullRefOf(ref: GitGraphRef): string | undefined {
+  return ref.kind === 'tag' ? undefined
+    : ref.kind === 'head' ? `refs/heads/${ref.name}`
+      : `refs/remotes/${ref.name}`
+}
+
+function branchForRef(branches: readonly GitGraphBranch[], ref: GitGraphRef): GitGraphBranch | undefined {
+  const full = fullRefOf(ref)
+  return full === undefined ? undefined : branches.find(branch => branchRef(branch) === full)
+}
+
+function queryKey(request: GitGraphQuery): string {
+  return JSON.stringify(request)
+}
+
+interface LoadOptions {
+  /** Generation of an exact-branch action; stale replies must not paint. */
+  readonly locate?: number
+}
+
 function useText(): GitGraphTranslate {
   const t = useContext(TextContext)
   if (t === undefined) throw new Error('Git Graph locale provider is missing')
@@ -72,8 +100,9 @@ function refMatches(commit: GitGraphCommit, filter: RefFilter): boolean {
 }
 
 /** One clipboard behavior for hashes, paths and refs, including denied access. */
-function CopyButton({ value, label, className = css.secondaryButton, children, hint }: {
+function CopyButton({ value, label, className = css.secondaryButton, children, hint, branch, onBranchMenu }: {
   readonly value: string; readonly label: string; readonly className?: string; readonly children?: ReactNode; readonly hint?: string
+  readonly branch?: GitGraphBranch | undefined; readonly onBranchMenu?: ((branch: GitGraphBranch, anchor: HTMLElement) => void) | undefined
 }) {
   const t = useText()
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
@@ -83,7 +112,24 @@ function CopyButton({ value, label, className = css.secondaryButton, children, h
     const timer = setTimeout(() => setState('idle'), 2500)
     return () => clearTimeout(timer)
   }, [state])
+  const openMenu = branch === undefined || onBranchMenu === undefined
+    ? undefined
+    : (anchor: HTMLElement) => onBranchMenu(branch, anchor)
+  const onContextMenu = openMenu === undefined ? undefined : (event: ReactMouseEvent<HTMLButtonElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+    openMenu(event.currentTarget)
+  }
+  const onMenuKey = openMenu === undefined ? undefined : (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+    event.preventDefault()
+    event.stopPropagation()
+    openMenu(event.currentTarget)
+  }
   return <button type="button" className={className} title={hint ?? `${label} · ${value}`} aria-label={label} data-copy-state={state}
+    data-branch-ref={branch === undefined ? undefined : branchRef(branch)}
+    aria-haspopup={openMenu === undefined ? undefined : 'menu'}
+    onContextMenu={onContextMenu} onKeyDown={onMenuKey}
     onClick={event => {
       event.stopPropagation()
       void (async () => {
@@ -103,12 +149,16 @@ function RefBadges({ refs, currentBranch, remotes, combine }: {
   readonly remotes: readonly string[]; readonly combine: boolean
 }) {
   const t = useText()
+  const actions = useContext(BranchActionsContext)
   const ordered = referenceLabels(refs, remotes, combine, currentBranch ?? null)
   return refs.length === 0 ? null : (
     <span className={css.refs} aria-label={t('refs.aria')}>
-      {ordered.map(({ ref, remotes: joined }) => (
+      {ordered.map(({ ref, remotes: joined }) => {
+        const branch = branchForRef(actions?.branches ?? [], ref)
+        return (
         <span key={`${ref.kind}:${ref.name}`} className={css.ref} data-kind={ref.kind} data-combined={joined.length > 0} title={[ref.name, ...joined.map(remote => remote.name)].join('\n')}>
           <CopyButton value={ref.name} label={t('refs.copy', { name: ref.name })} className={css.refCopy}
+            branch={branch} onBranchMenu={actions?.open}
             hint={`${ref.kind === 'remote' ? t('refs.remoteHint') : ref.kind === 'head' ? t('toolbar.localBranches') : t('metadata.tags')} · ${ref.name}${ref.kind === 'head' && ref.name === currentBranch ? ` · ${t('refs.current')}` : ''}`}>
           <svg className={css.refIcon} viewBox="0 0 16 16" aria-hidden="true">
             {ref.kind === 'tag' ? (
@@ -128,10 +178,15 @@ function RefBadges({ refs, currentBranch, remotes, combine }: {
           <span className={css.refName}>{ref.name}</span>
           {ref.kind === 'head' && ref.name === currentBranch && <span className={css.currentBranch}>{t('refs.current')}</span>}
           </CopyButton>
-          {joined.map(remote => <CopyButton key={remote.name} value={remote.name} label={t('refs.copy', { name: remote.name })} className={css.remoteJoined}
-            hint={`${t('refs.remoteHint')} · ${remote.name}`}>{remote.name.slice(0, -ref.name.length - 1)}</CopyButton>)}
+          {joined.map(remote => {
+            const remoteBranch = branchForRef(actions?.branches ?? [], remote)
+            return <CopyButton key={remote.name} value={remote.name} label={t('refs.copy', { name: remote.name })} className={css.remoteJoined}
+              branch={remoteBranch} onBranchMenu={actions?.open}
+              hint={`${t('refs.remoteHint')} · ${remote.name}`}>{remote.name.slice(0, -ref.name.length - 1)}</CopyButton>
+          })}
         </span>
-      ))}
+        )
+      })}
     </span>
   )
 }
@@ -1326,16 +1381,142 @@ function RepositoryMenu({ repositories, current, onSelect }: {
   </Dropdown>
 }
 
+interface BranchPopoverState {
+  readonly branch: GitGraphBranch
+  readonly anchor: HTMLElement
+}
+
+/**
+ * The only branch action surface. It floats in the top layer so a narrow
+ * sidebar cannot clip it; graph labels, details and the branch list all open
+ * this same menu. Keyboard focus starts on the first action.
+ */
+function BranchPopover({ branch, anchor, onFocusBranch, onCopy, onClose }: BranchPopoverState & {
+  readonly onFocusBranch: () => void
+  readonly onCopy: () => void
+  readonly onClose: (restoreFocus: boolean) => void
+}) {
+  const t = useText()
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    const menu = menuRef.current
+    if (menu === null) return undefined
+    const place = () => {
+      const rect = anchor.getBoundingClientRect()
+      const width = menu.offsetWidth
+      const height = menu.offsetHeight
+      const margin = 8
+      const viewportWidth = document.documentElement.clientWidth || window.innerWidth
+      const viewportHeight = document.documentElement.clientHeight || window.innerHeight
+      const left = Math.min(Math.max(margin, rect.left), Math.max(margin, viewportWidth - width - margin))
+      const below = rect.bottom + 4
+      const above = rect.top - height - 4
+      const top = below + height <= viewportHeight - margin ? below : Math.max(margin, above)
+      menu.style.left = `${left}px`
+      menu.style.top = `${top}px`
+    }
+    menu.setAttribute('popover', 'manual')
+    try { menu.showPopover?.() } catch { /* jsdom and older browsers use fixed CSS */ }
+    place()
+    menu.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus()
+    window.addEventListener('resize', place)
+    document.addEventListener('scroll', place, true)
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(place)
+    observer?.observe(anchor)
+    observer?.observe(menu)
+    return () => {
+      window.removeEventListener('resize', place)
+      document.removeEventListener('scroll', place, true)
+      observer?.disconnect()
+      try { if (menu.matches(':popover-open')) menu.hidePopover?.() } catch { /* already closed */ }
+    }
+  }, [anchor, branch])
+
+  useEffect(() => {
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target
+      if (!(target instanceof Node)) return
+      if (menuRef.current?.contains(target) === true) return
+      // Let a trigger's own click run; it may copy or open a different menu.
+      onClose(false)
+    }
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      onClose(true)
+    }
+    document.addEventListener('mousedown', onPointerDown, true)
+    document.addEventListener('keydown', onEscape, true)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown, true)
+      document.removeEventListener('keydown', onEscape, true)
+    }
+  }, [onClose])
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    // Tab leaves the menu in its native direction. Continue from the trigger,
+    // not from a menu that is about to be removed, so focus lands on the next
+    // reference/row exactly as it would without the popover.
+    if (event.key === 'Tab') {
+      event.preventDefault()
+      event.stopPropagation()
+      const menu = event.currentTarget
+      const focusable = [...document.querySelectorAll<HTMLElement>(
+        'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+      )].filter(element => !menu.contains(element) && element.getClientRects().length > 0)
+      const index = focusable.indexOf(anchor)
+      const next = focusable[index + (event.shiftKey ? -1 : 1)]
+      onClose(false)
+      if (next !== undefined) next.focus()
+      return
+    }
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+    if (items.length === 0) return
+    const current = items.findIndex(item => item === document.activeElement)
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      event.stopPropagation()
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      items[(current + step + items.length) % items.length]?.focus()
+      return
+    }
+    if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault()
+      event.stopPropagation()
+      items[event.key === 'Home' ? 0 : items.length - 1]?.focus()
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      onClose(true)
+    }
+  }
+
+  return (
+    <div ref={menuRef} role="menu" aria-label={t('branch.menu.aria', { name: branch.name })}
+      className={css.branchContextMenu} data-branch-menu data-branch-ref={branchRef(branch)} onKeyDown={onKeyDown}>
+      <button type="button" role="menuitem" className={css.branchMenuItem} data-menu-action="focus"
+        onClick={() => onFocusBranch()}><span>{t('branch.menu.focus')}</span></button>
+      <button type="button" role="menuitem" className={css.branchMenuItem} data-menu-action="copy"
+        onClick={() => onCopy()}><span>{t('branch.menu.copy')}</span></button>
+    </div>
+  )
+}
+
 /**
  * Read-only branch navigation. Selecting a branch focuses exactly that branch
  * and jumps to its tip, so the graph answers "what is on this branch" without
  * ever running a write command or touching the working tree.
  */
-function BranchMenu({ branches, focused, onSelect, onShowAll }: {
+function BranchMenu({ branches, focused, onSelect, onShowAll, onMenu }: {
   readonly branches: readonly GitGraphBranch[]
   readonly focused: string | undefined
   readonly onSelect: (branch: GitGraphBranch) => void
   readonly onShowAll: () => void
+  readonly onMenu: (branch: GitGraphBranch, anchor: HTMLElement) => void
 }) {
   const t = useText()
   const [query, setQuery] = useState('')
@@ -1348,9 +1529,22 @@ function BranchMenu({ branches, focused, onSelect, onShowAll }: {
       <button
         type="button"
         data-current={branch.isCurrent}
+        data-branch-ref={branchRef(branch)}
         title={t('branch.jump', { name: branch.name })}
         className={branchRef(branch) === focused ? `${css.branchRow} ${css.branchRowActive}` : css.branchRow}
+        aria-haspopup="menu"
         onClick={() => onSelect(branch)}
+        onContextMenu={event => {
+          event.preventDefault()
+          event.stopPropagation()
+          onMenu(branch, event.currentTarget)
+        }}
+        onKeyDown={event => {
+          if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+          event.preventDefault()
+          event.stopPropagation()
+          onMenu(branch, event.currentTarget)
+        }}
       >
         <span className={css.branchRowName}>{branch.name}</span>
         {branch.isCurrent && <span className={css.branchRowBadge}>{t('branch.current')}</span>}
@@ -1537,17 +1731,27 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const [sheet, setSheet] = useState<SheetKind>()
   // Exact branch focus: the graph shows one branch without any write command.
   const [focusedBranch, setFocusedBranch] = useState<string>()
+  const [branchMenu, setBranchMenu] = useState<BranchPopoverState>()
   const [findOpen, setFindOpen] = useState(false)
   const [findText, setFindText] = useState('')
   const [findCase, setFindCase] = useState(false)
   const [findRegex, setFindRegex] = useState(false)
   const [findIndex, setFindIndex] = useState(0)
+  const [findNavigation, setFindNavigation] = useState(0)
   const [hoveredHash, setHoveredHash] = useState<string>()
   const [navigationHint, setNavigationHint] = useState<string>()
   const sectionRef = useRef<HTMLElement>(null)
   const repositoryTrigger = useRef<HTMLButtonElement>(null)
   const sheetTrigger = useRef<HTMLButtonElement>()
   const pendingScroll = useRef<string>()
+  const pendingRowFocus = useRef<string>()
+  const searchTimer = useRef<ReturnType<typeof setTimeout>>()
+  const copySequence = useRef(0)
+  const locateSequence = useRef(0)
+  const queryLocate = useRef<number>()
+  const protectLocateSelection = useRef(false)
+  const skipQuery = useRef<string>()
+  const mounted = useRef(true)
   const panelRef = useRef<HTMLDivElement>(null)
   const [settingsRepo, setSettingsRepo] = useState<string>()
   // Rows are measured, not assumed to be one line tall: a commit with many
@@ -1568,43 +1772,99 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   }, [findOpen, findRegex, findText, findCase])
   const findError = findPattern === null ? t('find.invalidRegex') : undefined
 
-  const load = useCallback(async (request: GitGraphQuery) => {
-    const sequence = ++querySequence.current
-    queryController.current?.abort()
-    const controller = new AbortController()
-    queryController.current = controller
-    setLoading(true)
-    setError(undefined)
-    try {
-      const result = await read(request, controller.signal)
-      if (sequence !== querySequence.current) return
-      if (!result.ok) throw new Error(result.error.message)
-      const firstRead = loadedPath.current !== result.value.path
-      loadedPath.current = result.value.path
-      setSnapshot(result.value)
-      // Undefined can mean the user is reading the working tree or has closed
-      // details. Refresh must preserve that choice, rather than open row one.
-      setSelectedHash(current => result.value.commits.some(commit => commit.hash === current)
-        ? current : firstRead ? result.value.commits[0]?.hash : undefined)
-    } catch (cause: unknown) {
-      if (sequence === querySequence.current) setError(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      if (sequence === querySequence.current) setLoading(false)
-    }
-  }, [read])
-
-  const buildRequest = useCallback((max: number, emittedSearch: string): GitGraphQuery => {
-    const globs = branchGlob.split(',').map(item => item.trim()).filter(item => item.length > 0)
+  const createRequest = useCallback((max: number, emittedSearch: string, focus: string | undefined, globText: string, locate = false): GitGraphQuery => {
+    const globs = globText.split(',').map(item => item.trim()).filter(item => item.length > 0)
     return {
       maxCommits: max,
       ...(includeAll === true ? {} : { all: false }),
       ...(firstParent === true ? { firstParent: true } : {}),
       ...(globs.length > 0 ? { glob: globs } : {}),
-      ...(focusedBranch === undefined ? {} : { branches: [focusedBranch] }),
+      ...(focus === undefined ? {} : { branches: [focus] }),
+      ...(locate ? { locate: true as const } : {}),
       ...(emittedSearch.length > 0 ? { search: emittedSearch } : {}),
       sort,
     }
-  }, [branchGlob, firstParent, focusedBranch, includeAll, sort])
+  }, [firstParent, includeAll, sort])
+
+  const load = useCallback(async (request: GitGraphQuery, options: LoadOptions = {}) => {
+    if (options.locate === undefined) protectLocateSelection.current = false
+    const sequence = ++querySequence.current
+    queryController.current?.abort()
+    const controller = new AbortController()
+    queryController.current = controller
+    queryLocate.current = options.locate
+    setLoading(true)
+    setError(undefined)
+    try {
+      const result = await read(request, controller.signal)
+      if (sequence !== querySequence.current) return
+      if (options.locate !== undefined && options.locate !== locateSequence.current) return
+      if (!result.ok) throw new Error(result.error.message)
+      const next = result.value
+      if (options.locate !== undefined) {
+        const focus = next.focus
+        // The branch may have disappeared while the menu was open. Keep the
+        // previous graph and selection instead of presenting an empty filter as
+        // a successful locate.
+        if (focus === undefined || focus.tip === null || focus.ref !== request.branches?.[0]) {
+          setNavigationHint(t('branch.missing'))
+          return
+        }
+        // Keep the exact text the user typed when Git confirms a pattern still
+        // selects the branch. Only a pattern that cannot show this tip is
+        // removed, so spacing and comma formatting survive.
+        const globText = focus.glob.length > 0 ? branchGlob : ''
+        const effective = createRequest(PAGE_SIZE, focus.search, focus.ref, globText)
+        const stateChanges = focusedBranch !== focus.ref || search !== focus.search
+          || branchGlob !== globText || maxCommits !== PAGE_SIZE
+        // The Host already returned the filtered history for this effective
+        // query. Applying the cleared filters must not start a second read.
+        if (stateChanges) skipQuery.current = queryKey(effective)
+        if (searchTimer.current !== undefined) {
+          clearTimeout(searchTimer.current)
+          searchTimer.current = undefined
+        }
+        loadedPath.current = next.path
+        protectLocateSelection.current = true
+        setSnapshot(next)
+        setFocusedBranch(focus.ref)
+        setSearch(focus.search)
+        setSearchText(focus.search)
+        setBranchGlob(globText)
+        setMaxCommits(PAGE_SIZE)
+        setRefFilter(current => {
+          const tip = next.commits.find(commit => commit.hash === focus.tip)
+          return tip !== undefined && refMatches(tip, current) ? current : 'all'
+        })
+        setViewingFile(undefined)
+        setCompareTarget(undefined)
+        setShowWorkingTree(false)
+        setWorkingTreeFile(undefined)
+        setSelectedHash(focus.tip)
+        pendingScroll.current = focus.tip
+        pendingRowFocus.current = focus.tip
+        setNavigationHint(undefined)
+        return
+      }
+      const firstRead = loadedPath.current !== next.path
+      loadedPath.current = next.path
+      setSnapshot(next)
+      // Undefined can mean the user is reading the working tree or has closed
+      // details. Refresh must preserve that choice, rather than open row one.
+      setSelectedHash(current => next.commits.some(commit => commit.hash === current)
+        ? current : firstRead ? next.commits[0]?.hash : undefined)
+    } catch (cause: unknown) {
+      if (sequence === querySequence.current
+        && (options.locate === undefined || options.locate === locateSequence.current)) {
+        setError(cause instanceof Error ? cause.message : String(cause))
+      }
+    } finally {
+      if (sequence === querySequence.current) {
+        queryLocate.current = undefined
+        setLoading(false)
+      }
+    }
+  }, [read, createRequest, focusedBranch, search, branchGlob, maxCommits, t])
 
   const refresh = useCallback(() => setReadRevision(current => current + 1), [])
   const refreshAll = () => { refreshRepositories(); refresh() }
@@ -1614,8 +1874,22 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   }, [restoreRepositoryFocus])
 
   useEffect(() => {
-    void load(buildRequest(maxCommits, search))
-  }, [load, buildRequest, maxCommits, search, readRevision])
+    const request = createRequest(maxCommits, search, focusedBranch, branchGlob)
+    const key = queryKey(request)
+    if (skipQuery.current !== undefined) {
+      if (skipQuery.current === key) {
+        skipQuery.current = undefined
+        return
+      }
+      skipQuery.current = undefined
+    }
+    void load(request)
+  }, [load, createRequest, maxCommits, search, focusedBranch, branchGlob, readRevision])
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   useEffect(() => () => { querySequence.current += 1; queryController.current?.abort() }, [read])
 
@@ -1641,10 +1915,15 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     const next = searchText.trim()
     if (next === search) return undefined
     const timer = setTimeout(() => {
+      searchTimer.current = undefined
       setSearch(next)
       setMaxCommits(PAGE_SIZE)
     }, 350)
-    return () => clearTimeout(timer)
+    searchTimer.current = timer
+    return () => {
+      clearTimeout(timer)
+      if (searchTimer.current === timer) searchTimer.current = undefined
+    }
   }, [searchText, search])
 
   const visibleCommits = useMemo(() => {
@@ -1658,6 +1937,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   // Only one inline expansion is open at a time (like vscode-git-graph):
   // either the working-tree panel or a commit's details view.
   const selectCommit = (hash: string) => {
+    invalidateLocate()
     if (hash === selectedHash) {
       setSelectedHash(undefined)
       return
@@ -1669,17 +1949,112 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setSelectedHash(hash)
   }
   const toggleWorkingTree = () => {
+    invalidateLocate()
     setViewingFile(undefined)
     setCompareTarget(undefined)
     setSelectedHash(undefined)
     setShowWorkingTree(current => !current)
   }
 
+  /** A pending locate belongs to one menu action and one repo snapshot only. */
+  const invalidateLocate = useCallback(() => {
+    locateSequence.current += 1
+    pendingRowFocus.current = undefined
+    // Only a pending locate is owned by the context-menu generation. Opening a
+    // menu must not abort an independent ordinary refresh.
+    if (queryLocate.current !== undefined) {
+      queryLocate.current = undefined
+      queryController.current?.abort()
+    }
+  }, [])
+
+  /**
+   * A user edit to the visible query invalidates the in-flight graph read now,
+   * not when the debounce later starts the replacement. The rendered snapshot
+   * therefore stays put through the debounce window.
+   */
+  const cancelGraphRead = useCallback(() => {
+    invalidateLocate()
+    querySequence.current += 1
+    queryController.current?.abort()
+    queryController.current = undefined
+    queryLocate.current = undefined
+    setLoading(false)
+  }, [invalidateLocate])
+
+  const closeBranchMenu = useCallback((restoreFocus = false) => {
+    const anchor = branchMenu?.anchor
+    setBranchMenu(undefined)
+    if (!restoreFocus) return
+    requestAnimationFrame(() => {
+      if (anchor?.isConnected === true) anchor.focus()
+      else sectionRef.current?.focus()
+    })
+  }, [branchMenu])
+
+  const openBranchMenu = useCallback((branch: GitGraphBranch, anchor: HTMLElement) => {
+    // Opening another menu retires only the previous locate; a normal refresh
+    // keeps ownership of the graph and may still update it under the menu.
+    invalidateLocate()
+    copySequence.current += 1
+    setBranchMenu({ branch, anchor })
+  }, [invalidateLocate])
+
+  // A menu whose trigger vanished owns no useful surface. Return focus to the
+  // graph rather than to a detached element.
+  useLayoutEffect(() => {
+    if (branchMenu === undefined) return
+    const connected = branchMenu.anchor.isConnected
+    const stillListed = snapshot?.branches.some(branch => branchRef(branch) === branchRef(branchMenu.branch)) === true
+    if (connected && stillListed) return
+    setBranchMenu(undefined)
+    requestAnimationFrame(() => sectionRef.current?.focus())
+  })
+
+  const locateBranch = useCallback((branch: GitGraphBranch) => {
+    cancelGraphRead()
+    const generation = locateSequence.current
+    // A pending debounce for older text must not abort this exact read.
+    if (searchTimer.current !== undefined) {
+      clearTimeout(searchTimer.current)
+      searchTimer.current = undefined
+    }
+    setBranchMenu(undefined)
+    setSheet(undefined)
+    const request = createRequest(PAGE_SIZE, search, branchRef(branch), branchGlob, true)
+    void load(request, { locate: generation })
+  }, [branchGlob, cancelGraphRead, createRequest, load, search])
+
+  const copyBranchName = useCallback((branch: GitGraphBranch) => {
+    const sequence = ++copySequence.current
+    const anchor = branchMenu?.anchor
+    setBranchMenu(undefined)
+    // The menu action returns focus synchronously, before the clipboard
+    // promise settles. A later copy, new menu or repository switch therefore
+    // cannot move focus from an older reply.
+    if (anchor?.isConnected === true) anchor.focus()
+    else sectionRef.current?.focus()
+    void (async () => {
+      try {
+        await navigator.clipboard.writeText(branch.name)
+      } catch {
+        return
+      }
+      // Nothing after the await is allowed to focus or replace state.
+      if (sequence !== copySequence.current || !mounted.current) return
+    })()
+  }, [branchMenu])
+
   // Focusing a branch is a read-only navigation: it narrows the query to that
   // exact branch and selects its tip. Nothing is checked out or written.
   const selectBranch = (branch: GitGraphBranch) => {
     // Choosing the branch that is already focused changes no state, so nothing
     // would reload; treat the click as an explicit refresh instead of a no-op.
+    cancelGraphRead()
+    if (searchTimer.current !== undefined) {
+      clearTimeout(searchTimer.current)
+      searchTimer.current = undefined
+    }
     const ref = branchRef(branch)
     const alreadyFocused = ref === focusedBranch
     setFocusedBranch(ref)
@@ -1691,12 +2066,14 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setViewingFile(undefined)
     setCompareTarget(undefined)
     setShowWorkingTree(false)
+    setBranchMenu(undefined)
     pendingScroll.current = branch.hash
     setSelectedHash(branch.hash)
     setSheet(undefined)
     if (alreadyFocused && branchGlob === '' && search === '' && maxCommits === PAGE_SIZE) refresh()
   }
   const clearBranchFocus = () => {
+    cancelGraphRead()
     setFocusedBranch(undefined)
     setMaxCommits(PAGE_SIZE)
   }
@@ -1792,6 +2169,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   }, [layout, workingTreeChanged, rowHeight, selectedHash, showWorkingTree, display, viewingFile, compareTarget, workingTreeFile])
 
   const loadMore = () => {
+    cancelGraphRead()
     const nextMax = Math.min(MAX_COMMITS, maxCommits + PAGE_SIZE)
     setMaxCommits(nextMax)
   }
@@ -1832,6 +2210,10 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     if (target.top < top) panel.scrollTop += target.top - top
     else if (target.bottom > bounds.bottom) panel.scrollTop += target.bottom - bounds.bottom
     pendingScroll.current = undefined
+    if (pendingRowFocus.current === selectedHash) {
+      pendingRowFocus.current = undefined
+      row.focus({ preventScroll: true })
+    }
   }, [selectedHash, visibleCommits])
 
   const findMatches = useMemo(() => {
@@ -1852,12 +2234,25 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
 
   useEffect(() => {
     const target = findMatches[findIndex]
+    if (protectLocateSelection.current) {
+      // The exact locate owns the selected tip. A shrinking result may first
+      // leave findIndex out of range; keep the protection through that render
+      // so the subsequent clamp does not select the remaining match either.
+      if (target === undefined) return
+      protectLocateSelection.current = false
+      return
+    }
     if (target !== undefined) setSelectedHash(target.hash)
-  }, [findMatches, findIndex])
+  }, [findMatches, findIndex, findNavigation])
 
   const findStep = (delta: number) => {
     const count = findMatches.length
     if (count === 0) return
+    // An explicit step is a new user action and always wins, even when there is
+    // only one match and findIndex itself does not change.
+    protectLocateSelection.current = false
+    invalidateLocate()
+    setFindNavigation(current => current + 1)
     setFindIndex(current => (current + delta + count) % count)
   }
 
@@ -1916,7 +2311,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     if (sheet === undefined) return undefined
     const onPointerDown = (event: MouseEvent) => {
       const target = event.target
-      if (target instanceof Element && target.closest('[data-git-graph-dropdown], [data-git-graph-dropdown-trigger], [aria-haspopup="dialog"]') !== null) return
+      if (target instanceof Element && target.closest('[data-git-graph-dropdown], [data-git-graph-dropdown-trigger], [data-branch-menu], [aria-haspopup="dialog"]') !== null) return
       setSheet(undefined)
     }
     document.addEventListener('mousedown', onPointerDown, true)
@@ -1965,6 +2360,10 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   </>
 
   const branches = snapshot?.branches
+  const branchActions = useMemo<BranchActions>(() => ({
+    branches: branches ?? [],
+    open: openBranchMenu,
+  }), [branches, openBranchMenu])
   const canSwitchRepository = repositories?.main != null && repositories.submodules.length > 0
   const repositoryLabel = canSwitchRepository ? repositoryName(repository ?? repositories.main ?? '') : ''
   const statusLabel = snapshot === undefined ? t('status.loadingWorkspace')
@@ -1972,6 +2371,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       : snapshot.workingTree.changed ? t('status.dirty') : t('status.clean')
 
   return (
+    <BranchActionsContext.Provider value={branchActions}>
     <section ref={sectionRef} tabIndex={0} aria-label={t('view.title')} aria-busy={loading} style={columnStyle} className={css.card} data-git-graph data-graph-style={display.graphStyle} data-ref-alignment={display.referenceAlignment} data-avatar-loading={authorAvatars.loading}>
       {/* One line of orientation: which branch, whether the tree is dirty, where
           we are, and the two actions that are not about narrowing the graph. */}
@@ -2018,16 +2418,16 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           }} />
         )}
         {sheet === 'branch' && branches !== undefined && (
-          <BranchMenu branches={branches} focused={focusedBranch} onSelect={selectBranch} onShowAll={clearBranchFocus} />
+          <BranchMenu branches={branches} focused={focusedBranch} onSelect={selectBranch} onShowAll={clearBranchFocus} onMenu={openBranchMenu} />
         )}
         {sheet === 'filter' && (
           <FilterMenu refFilter={refFilter} sort={sort} includeAll={includeAll} firstParent={firstParent} branchGlob={branchGlob}
-            onRefFilter={setRefFilter}
-            onSort={value => { setSort(value); setMaxCommits(PAGE_SIZE) }}
-            onIncludeAll={value => { setIncludeAll(value); setMaxCommits(PAGE_SIZE) }}
-            onFirstParent={value => { setFirstParent(value); setMaxCommits(PAGE_SIZE) }}
-            onBranchGlob={value => { setBranchGlob(value); setMaxCommits(PAGE_SIZE) }}
-            onReset={() => { setRefFilter('all'); setSort('date'); setIncludeAll(true); setFirstParent(false); setBranchGlob(''); setMaxCommits(PAGE_SIZE) }}
+            onRefFilter={value => { cancelGraphRead(); setRefFilter(value) }}
+            onSort={value => { cancelGraphRead(); setSort(value); setMaxCommits(PAGE_SIZE) }}
+            onIncludeAll={value => { cancelGraphRead(); setIncludeAll(value); setMaxCommits(PAGE_SIZE) }}
+            onFirstParent={value => { cancelGraphRead(); setFirstParent(value); setMaxCommits(PAGE_SIZE) }}
+            onBranchGlob={value => { cancelGraphRead(); setBranchGlob(value); setMaxCommits(PAGE_SIZE) }}
+            onReset={() => { cancelGraphRead(); setRefFilter('all'); setSort('date'); setIncludeAll(true); setFirstParent(false); setBranchGlob(''); setMaxCommits(PAGE_SIZE) }}
             onClose={() => setSheet(undefined)} />
         )}
         {sheet === 'settings' && (
@@ -2045,7 +2445,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       </header>
 
       <div className={css.toolbar} role="toolbar" aria-label={t('toolbar.aria')}>
-        <input className={css.search} type="search" value={searchText} onChange={event => setSearchText(event.target.value)} placeholder={t('toolbar.searchPlaceholder')} aria-label={t('toolbar.search')} />
+        <input className={css.search} type="search" value={searchText} onChange={event => { cancelGraphRead(); setSearchText(event.target.value) }} placeholder={t('toolbar.searchPlaceholder')} aria-label={t('toolbar.search')} />
         <button type="button" className={css.iconButton} onClick={() => setFindOpen(current => !current)} aria-pressed={findOpen} title={t('toolbar.find')} aria-label={t('toolbar.find')}><SearchGlyph /></button>
         <button type="button" className={css.filterButton} data-git-graph-dropdown-trigger onClick={event => { sheetTrigger.current = event.currentTarget; setSheet(current => current === 'filter' ? undefined : 'filter') }} aria-expanded={sheet === 'filter'} aria-haspopup="dialog" title={t('filter.title')}>
           <FunnelGlyph />
@@ -2063,10 +2463,19 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
 
       {findOpen && (
         <div className={css.findStrip}>
-          <input className={css.findStripInput} type="search" value={findText} onChange={event => { setFindText(event.target.value); setFindIndex(0) }} placeholder={t('find.placeholder')} autoFocus aria-label={t('find.aria')} />
-          <button type="button" className={css.iconButton} aria-pressed={findCase} title={t('find.case')} aria-label={t('find.case')} onClick={() => setFindCase(current => !current)}>Aa</button>
-          <button type="button" className={css.iconButton} aria-pressed={findRegex} title={t('find.regex')} aria-label={t('find.regex')} onClick={() => { setFindRegex(current => !current); setFindIndex(0) }}>.*</button>
-          <FindBar count={findMatches.length} index={findMatches.length === 0 ? 0 : findIndex} onPrev={() => findStep(-1)} onNext={() => findStep(1)} onClear={() => { setFindText(''); setFindIndex(0) }} />
+          <input className={css.findStripInput} type="search" value={findText} onChange={event => {
+            protectLocateSelection.current = false
+            invalidateLocate()
+            setFindText(event.target.value)
+            setFindIndex(0)
+            setFindNavigation(current => current + 1)
+          }} placeholder={t('find.placeholder')} autoFocus aria-label={t('find.aria')} />
+          <button type="button" className={css.iconButton} aria-pressed={findCase} title={t('find.case')} aria-label={t('find.case')}
+            onClick={() => { protectLocateSelection.current = false; invalidateLocate(); setFindCase(current => !current); setFindIndex(0); setFindNavigation(current => current + 1) }}>Aa</button>
+          <button type="button" className={css.iconButton} aria-pressed={findRegex} title={t('find.regex')} aria-label={t('find.regex')}
+            onClick={() => { protectLocateSelection.current = false; invalidateLocate(); setFindRegex(current => !current); setFindIndex(0); setFindNavigation(current => current + 1) }}>.*</button>
+          <FindBar count={findMatches.length} index={findMatches.length === 0 ? 0 : findIndex} onPrev={() => findStep(-1)} onNext={() => findStep(1)}
+            onClear={() => { protectLocateSelection.current = false; setFindText(''); setFindIndex(0) }} />
         </div>
       )}
       {findOpen && findError !== undefined && <div className={css.error} role="alert">{findError}</div>}
@@ -2135,5 +2544,12 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         {snapshot !== undefined && snapshot.state !== 'not-git' && <MetadataStrip readMetadata={metadata} readRevision={readRevision} />}
       </div>
     </section>
+    {branchMenu !== undefined && (
+      <BranchPopover branch={branchMenu.branch} anchor={branchMenu.anchor}
+        onFocusBranch={() => locateBranch(branchMenu.branch)}
+        onCopy={() => copyBranchName(branchMenu.branch)}
+        onClose={closeBranchMenu} />
+    )}
+    </BranchActionsContext.Provider>
   )
 }

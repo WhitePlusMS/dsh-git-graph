@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- **分支右键只读操作**：图内本地 / 远端分支、合并标签的每个远端小标、提交详情引用和顶栏分支行共用「聚焦并定位」「复制分支名」菜单。Tag 和真正的符号别名保留浏览器右键；直接指向提交的 `other/HEAD`、`other/topic/HEAD` 仍按真实分支处理。
+- 菜单支持方向键、Home/End、Menu / Shift+F10、Esc、Tab、外部点击、窄栏和触发项消失；顶栏展开时按 Esc 先关闭菜单并回到原分支行，再按 Esc 关闭分支列表。复制会先关闭菜单并恢复触发项焦点，再等待剪贴板；旧回包不会覆盖新菜单、新仓库或新一次复制。
+- 精确定位以 Host 同一快照的固定 tip 为准，只清除挡住该 tip 的搜索、glob 和引用类型筛选。普通 exact 分支查询不再携带定位意图，保留搜索和原返回形状；glob 的第二次清单只确认成员关系，历史和标签仍使用首次清单的 tip。分支列表与 `git log` 使用同一个解析后的提交 Hash，移动中的 ref 不会把真实分支标签落到旧快照之外；Tag 与符号别名保持原有装饰。
+- 定位等待期间的旧回包、显式恢复筛选、切换仓库和新菜单都不会替换当前图、抢焦点或重复读取。查找保持打开和高亮，查询回包重算结果时不抢回精确定位的选中 tip，显式「下一项」仍能选回匹配。
+
+验证：TypeScript、全量单元测试、构建与打包检查通过；真实 DSH Web + 无头 Chrome 定向覆盖基线交互、键盘/复制、精确定位与详情、窄栏关闭、非分支/子模块、慢复制与活动 tip、`git-tip-race` 和 `stale-menu-race`。
+
+### English
+
+- **Read-only branch context menu**: local/remote graph labels, every remote chip in a combined label, commit-detail references and top-bar branch rows share **Focus and locate** and **Copy branch name**. Tags and true symbolic aliases keep the browser context menu; direct `other/HEAD` and `other/topic/HEAD` refs remain real branches.
+- Keyboard navigation covers arrows, Home/End, Menu/Shift+F10, Escape and Tab, plus outside clicks, narrow panes and disappearing triggers. With the top-bar branch list open, Escape first closes the action menu back to its row, then closes the list. Copy closes the menu and restores trigger focus before awaiting the clipboard; stale replies cannot replace a newer menu, repository, or copy.
+- Exact locate uses the pinned tip from one Host snapshot and clears only search, glob and reference-kind filters that hide that tip. Ordinary exact-branch queries no longer carry the locate intent, so they keep their search and normal result shape; a second glob listing only confirms membership while history and labels stay on the first listing's tips. Branch listing and `git log` use the same resolved commit hash, so a moving ref cannot place its real branch label outside the recorded snapshot; tags and symbolic aliases keep their native decoration.
+- Pending replies, restored filters, repository switches and newer menus cannot replace the current graph, steal focus or start duplicate reads. Find stays open and highlighted without taking the located tip back when results recompute, while an explicit **Next** still selects the match.
+
+Verified with TypeScript, the full unit suite, build/package checks, and targeted real DSH Web + headless Chrome cases for baseline gestures, keyboard/copy, exact focus and details, narrow dismissal, non-branches/submodules, slow copy/live tip, `git-tip-race` and `stale-menu-race`.
+
 ## 0.7.2 — 2026-11-28
 
 - 插件改为以 scoped 包名 `@whiteplusms/dsh-git-graph` 发布到 npm，可用 `dsh plugin --profile web add @whiteplusms/dsh-git-graph` 安装；GitHub Release 成品包继续提供。无 scope 的 `dsh-git-graph` 属于另一个插件，本项目不再使用该名字发布。
