@@ -134,7 +134,8 @@ export class GitGraphRemoteService extends TypertRemoteService {
   }
 
   async readCommit(agent: Agent, request: GitGraphRepositoryRequest<GitGraphCommitRequest>, signal: AbortSignal): Promise<GitGraphCommitDetails> {
-    return this.git(signal, async operation => loadCommitDetails(this.hostContext, await this.target(agent, request, operation), request.input.hash, operation))
+    return this.git(signal, async operation => loadCommitDetails(this.hostContext, await this.target(agent, request, operation),
+      request.input.hash, operation, request.input.relationsOnly === true))
   }
 
   async readFile(agent: Agent, request: GitGraphRepositoryRequest<GitGraphFileRequest>, signal: AbortSignal): Promise<GitGraphFileContent> {

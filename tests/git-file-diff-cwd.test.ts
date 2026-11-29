@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { loadFile, loadFileDiff, loadWorkingTreeFile } from '../src/git.ts'
+import { WORKTREE_HASH } from '../src/domain.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 
@@ -101,6 +102,12 @@ describe('file diff paths from a subdirectory working directory', () => {
   it('reads an untracked file from a subdirectory working directory', async () => {
     const diff = await loadWorkingTreeFile(ctx, sub, { path: UNTRACKED }, signal)
     expect(diff.hunks.flatMap(hunk => hunk.lines).filter(line => line.type === 'added')).toHaveLength(2)
+  })
+
+  it('previews an actual worktree file without exposing Git metadata', async () => {
+    const file = await loadFile(ctx, sub, { hash: WORKTREE_HASH, path: UNTRACKED }, signal)
+    expect(file.text).toContain('export const a = 1')
+    await expect(loadFile(ctx, sub, { hash: WORKTREE_HASH, path: '.git/config' }, signal)).rejects.toThrow('.git 元数据')
   })
 
   it('renders a commit file diff from a subdirectory working directory', async () => {

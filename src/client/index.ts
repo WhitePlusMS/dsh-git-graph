@@ -1,5 +1,6 @@
 /** Browser half: a session-bound Git Graph page in the native right sidebar. */
 import type { Context } from '@deepseek-ai/cordis'
+import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-api-gateway/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -10,7 +11,13 @@ import { GitGraphView, type GitGraphViewInjected } from './GitGraphView.tsx'
 import { installGitGraphStyles } from './styles.ts'
 import { en, NS, zh } from './locales.ts'
 
-export const inject = ['remote', 'slots', 'locale', 'sidebarRightTabs']
+export const inject = ['remote', 'remote.session', 'slots', 'locale', 'sidebarRightTabs']
+
+/** Narrow structural view of the already-installed Session Remote. */
+interface SessionPathRemote {
+  readonly canOpenWorkspacePath: () => Promise<RemoteResult<boolean>>
+  readonly openWorkspacePath: (request: { readonly path: string }, signal?: AbortSignal) => Promise<RemoteResult<unknown>>
+}
 
 export function apply(ctx: Context): void {
   ctx.effect(installGitGraphStyles)
@@ -35,8 +42,19 @@ export function apply(ctx: Context): void {
         signal.throwIfAborted()
         return ctx.get('remote.gitGraph') as typeof ctx.remote.gitGraph
       }
+      const sessionRemote = () => ctx.get('remote.session') as SessionPathRemote
       return {
         repositories: async signal => (await remote(signal)).repositories(sessionId, {}, signal),
+        canOpenWorkspacePath: async signal => {
+          signal.throwIfAborted()
+          const result = await sessionRemote().canOpenWorkspacePath()
+          signal.throwIfAborted()
+          return result
+        },
+        openWorkspacePath: async (path, signal) => {
+          signal.throwIfAborted()
+          return sessionRemote().openWorkspacePath({ path }, signal)
+        },
         forRepository: repository => ({
           avatars: async (input, signal) => (await remote(signal)).avatars(sessionId, { repository, input }, signal),
           read: async (input, signal) => (await remote(signal)).read(sessionId, { repository, input }, signal),

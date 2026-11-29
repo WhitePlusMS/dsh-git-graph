@@ -207,6 +207,22 @@ export const css = {
   copyNotice: 'dsh-git-graph-copy-notice',
   findStrip: 'dsh-git-graph-find-strip',
   findStripInput: 'dsh-git-graph-find-strip-input',
+  tagDetails: 'dsh-git-graph-tag-details',
+  stashDetails: 'dsh-git-graph-stash-details',
+  stashSection: 'dsh-git-graph-stash-section',
+  reachability: 'dsh-git-graph-reachability',
+  diffLayoutToggle: 'dsh-git-graph-diff-layout-toggle',
+  diffSplit: 'dsh-git-graph-diff-split',
+  diffPane: 'dsh-git-graph-diff-pane',
+  dimmed: 'dsh-git-graph-dimmed',
+  fileMenu: 'dsh-git-graph-file-menu',
+  historyStatus: 'dsh-git-graph-history-status',
+  locateInput: 'dsh-git-graph-locate-input',
+  columnQuick: 'dsh-git-graph-column-quick',
+  syntaxComment: 'dsh-git-graph-syntax-comment',
+  syntaxString: 'dsh-git-graph-syntax-string',
+  syntaxNumber: 'dsh-git-graph-syntax-number',
+  syntaxKeyword: 'dsh-git-graph-syntax-keyword',
 } as const
 
 const STYLE_ID = 'dsh-git-graph-styles'
@@ -1460,6 +1476,30 @@ const CSS = `
   /* The filter entry keeps its label only while there is room for one. */
   .dsh-git-graph-filter-button > .dsh-git-graph-filter-label { display: none; }
 }
+/* Phase 5–6 surfaces: tag/stash detail, reachability, file menu and split diff. */
+.dsh-git-graph-tag-details,
+.dsh-git-graph-stash-details {
+  margin: 8px; padding: 10px; border: 1px solid var(--git-graph-border);
+  border-radius: 7px; background: var(--git-graph-layer); min-width: 0;
+}
+.dsh-git-graph-stash-section { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--git-graph-border); }
+.dsh-git-graph-reachability {
+  position: fixed; z-index: 40; max-width: min(360px, 80vw); padding: 7px 9px;
+  border: 1px solid var(--git-graph-border); border-radius: 6px;
+  background: var(--git-graph-layer); box-shadow: 0 5px 18px color-mix(in srgb, #000 28%, transparent);
+  color: var(--git-graph-secondary); pointer-events: none; font-size: 11px;
+}
+.dsh-git-graph-diff-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1px; background: var(--git-graph-border); }
+.dsh-git-graph-diff-pane { min-width: 0; overflow: auto; background: var(--git-graph-bg); }
+.dsh-git-graph-dimmed { opacity: .42; }
+.dsh-git-graph-file-menu { z-index: 50; }
+.dsh-git-graph-history-status { padding: 7px 12px; color: var(--git-graph-tertiary); text-align: center; font-size: 11px; }
+.dsh-git-graph-syntax-comment { color: var(--git-graph-tertiary); font-style: italic; }
+.dsh-git-graph-syntax-string { color: var(--dsw-alias-state-success-primary, #2b8a3e); }
+.dsh-git-graph-syntax-number { color: var(--dsw-alias-state-warn-primary, #a15c00); }
+.dsh-git-graph-syntax-keyword { color: var(--dsw-alias-link, #0969da); font-weight: 600; }
+.dsh-git-graph-column-quick { margin-left: 3px; border: 0; background: transparent; color: var(--git-graph-tertiary); padding: 0 2px; }
+.dsh-git-graph-locate-input { min-width: 140px; }
 `
 
 /** Install the graph-only stylesheet and return its unload disposer. */

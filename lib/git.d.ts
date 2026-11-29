@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import type { GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCompareRequest, GitGraphCompareResult, GitGraphDiffHunk, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphInput, GitGraphMetadata, GitGraphRepositories, GitGraphSignature, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTree, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from './domain.js';
+import type { GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphDiffHunk, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphInput, GitGraphMetadata, GitGraphRepositories, GitGraphSignature, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTree, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from './domain.js';
 import type { AvatarAuthor } from './avatars.js';
 /** Minimal execution identity shared by the tool and the independent view. */
 export interface GitGraphExecutionContext {
@@ -40,7 +40,7 @@ export declare class GitTrackingCheckoutError extends GitGraphError {
     constructor(category: GitTrackingCheckoutFailure, message: string, options?: ErrorOptions);
 }
 /** `git log -z --format` terminates fixed-width records with NUL. */
-export declare function parseGitLog(text: string): GitGraphCommit[];
+export declare function parseGitLog(text: string, withBody?: boolean): GitGraphCommit[];
 /** Parse `git status --porcelain=v1 -b` without interpreting file contents. */
 export declare function parseGitStatus(text: string): {
     branch: string | null;
@@ -89,11 +89,27 @@ export declare function mergeFileChanges(nameStatus: ReadonlyArray<{
  * Load the full details of one commit: `git show --quiet` for the header +
  * `diff-tree --name-status/--numstat` against its first parent (or root).
  */
-export declare function loadCommitDetails(ctx: Context, cwd: string, hash: string, signal: AbortSignal): Promise<GitGraphCommitDetails>;
+export declare function loadCommitDetails(ctx: Context, cwd: string, hash: string, signal: AbortSignal, relationsOnly?: boolean): Promise<GitGraphCommitDetails>;
 /** Parse `git reflog refs/stash --format=<fmt>` into stash entries. */
 export declare function parseStashReflog(text: string): GitGraphStash[];
 /** Load all stashes (`git reflog refs/stash`). */
 export declare function loadStashes(ctx: Context, cwd: string, signal: AbortSignal): Promise<GitGraphStash[]>;
+/**
+ * Resolve one exact commit through Git itself. This is the single batch source
+ * for both hover reachability and exact-hash location: branches/tags use one
+ * `for-each-ref --contains`, HEAD one ancestry query, and children/stash
+ * containment one bounded topology walk. The UI never infers absence from an
+ * unloaded page.
+ */
+export declare function inspectCommit(ctx: Context, cwd: string, request: {
+    readonly hash: string;
+}, signal: AbortSignal): Promise<GitGraphCommitInspection>;
+/**
+ * Parse `git verify-tag --raw` status without treating "a signature exists" as
+ * trustworthy. Trust comes only from an explicit full/ultimate GPG trust line;
+ * good-but-unvalidated signatures remain `U`.
+ */
+export declare function parseTagVerification(output: string, verified: boolean): GitGraphSignature;
 /** Load all tags and their details in one bounded subprocess capture. */
 export declare function loadTags(ctx: Context, cwd: string, signal: AbortSignal): Promise<GitGraphTag[]>;
 /** Parse `git status -s --porcelain -z` into modified/deleted/untracked inventories. */
@@ -158,8 +174,6 @@ export declare function parseFileDiff(text: string): GitGraphDiffHunk[];
  * first parent (empty tree for a root commit).
  */
 export declare function loadFileDiff(ctx: Context, cwd: string, request: GitGraphFileDiffRequest, signal: AbortSignal): Promise<GitGraphFileDiff>;
-/** The sentinel hash used for the non-committed working-tree side of a diff. */
-export declare const WORKTREE_HASH = "WORKTREE";
 export declare function loadWorkingTreeChanges(ctx: Context, cwd: string, signal: AbortSignal): Promise<GitGraphWorkingTreeChanges>;
 /**
  * Diff one file in the working tree against HEAD (or the empty tree for an

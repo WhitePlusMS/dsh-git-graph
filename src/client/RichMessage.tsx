@@ -6,13 +6,26 @@ export interface MessageToken {
   readonly value: string
 }
 
+/** A deliberately small, inert emoji shortcode map (no HTML is ever parsed). */
+const EMOJI: Readonly<Record<string, string>> = {
+  rocket: '🚀', sparkles: '✨', tada: '🎉', fire: '🔥', bug: '🐛', warning: '⚠️',
+  white_check_mark: '✅', heavy_check_mark: '✔️', x: '❌', memo: '📝', package: '📦',
+  lock: '🔒', key: '🔑', wrench: '🔧', hammer: '🔨', eyes: '👀', heart: '❤️',
+  '+1': '👍', '-1': '👎', smile: '😄', thinking: '🤔', zap: '⚡',
+}
+
+export function expandEmoji(text: string): string {
+  return text.replace(/:([a-z0-9_+-]+):/gu, (raw, name: string) => EMOJI[name.toLocaleLowerCase()] ?? raw)
+}
+
 /** A bounded inline subset: the source is always text, never executable HTML. */
 export function messageTokens(text: string): MessageToken[] {
+  const source = expandEmoji(text)
   const tokens: MessageToken[] = []
   const pattern = /\\[\\*_`]|`([^`\n]+)`|\*\*([^\n]+?)\*\*|__([^\n]+?)__|\*([^*\n]+?)\*|(?<![\p{L}\p{N}])_([^_\n]+?)_(?![\p{L}\p{N}])|https?:\/\/[^\s<>`]+/gu
   let start = 0
-  for (const match of text.matchAll(pattern)) {
-    if (match.index > start) tokens.push({ kind: 'text', value: text.slice(start, match.index) })
+  for (const match of source.matchAll(pattern)) {
+    if (match.index > start) tokens.push({ kind: 'text', value: source.slice(start, match.index) })
     const raw = match[0]
     if (raw.startsWith('\\')) tokens.push({ kind: 'text', value: raw.slice(1) })
     else if (match[1] !== undefined) tokens.push({ kind: 'code', value: match[1] })
@@ -29,7 +42,7 @@ export function messageTokens(text: string): MessageToken[] {
     }
     start = match.index + raw.length
   }
-  if (start < text.length) tokens.push({ kind: 'text', value: text.slice(start) })
+  if (start < source.length) tokens.push({ kind: 'text', value: source.slice(start) })
   return tokens
 }
 
@@ -45,5 +58,5 @@ function inlineMessage(text: string, depth = 0): ReactNode {
 }
 
 export function RichMessage({ text, formatted }: { readonly text: string; readonly formatted: boolean }) {
-  return <div className={css.detailBody} data-rich-message={formatted}>{formatted ? inlineMessage(text) : text}</div>
+  return <div className={css.detailBody} data-rich-message={formatted}>{formatted ? inlineMessage(text) : expandEmoji(text)}</div>
 }

@@ -117,6 +117,9 @@ export declare const GRAPH_OUTPUT_SCHEMA: {
                         readonly type: "string";
                         readonly required: true;
                     };
+                    readonly body: {
+                        readonly type: "string";
+                    };
                     readonly refs: {
                         readonly type: "array";
                         readonly required: true;
@@ -127,7 +130,7 @@ export declare const GRAPH_OUTPUT_SCHEMA: {
                                 readonly kind: {
                                     readonly type: "string";
                                     readonly required: true;
-                                    readonly enum: readonly ["head", "remote", "tag"];
+                                    readonly enum: readonly ["head", "remote", "tag", "stash"];
                                 };
                                 readonly name: {
                                     readonly type: "string";

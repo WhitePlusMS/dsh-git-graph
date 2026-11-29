@@ -1,7 +1,7 @@
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { InvocationDescriptor, TypertSchema } from '@deepseek-ai/dsh-typert-protocol'
 import type { GitGraphBranch, GitGraphBranchFocus, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphDiffLine, GitGraphFileDiff, GitGraphQuery, GitGraphRef, GitGraphRepositories, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphRepoState, GitGraphSnapshot, GitGraphSort, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.ts'
-import { COMMIT_HASH_PATTERN, localBranchNameFromRef, localBranchRefFromName, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, remoteTrackingNameFromRef } from './domain.ts'
+import { COMMIT_HASH_PATTERN, localBranchNameFromRef, localBranchRefFromName, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, remoteTrackingNameFromRef, WORKTREE_HASH } from './domain.ts'
 
 // Namespace for this package's Remote contributions. It equals the npm package
 // name: scripts/verify-package.mjs asserts TYPERT_REMOTE.package === manifest.name.
@@ -55,8 +55,8 @@ function arrayAt(value: unknown, path: string): readonly unknown[] {
 
 function refKindAt(value: unknown, path: string): GitGraphRef['kind'] {
   const kind = stringAt(value, path)
-  if (kind === 'head' || kind === 'remote' || kind === 'tag') return kind
-  fail(path, 'head, remote, or tag')
+  if (kind === 'head' || kind === 'remote' || kind === 'tag' || kind === 'stash') return kind
+  fail(path, 'head, remote, tag, or stash')
 }
 
 function parseRef(value: unknown, path: string): GitGraphRef {
@@ -70,7 +70,7 @@ function parseRef(value: unknown, path: string): GitGraphRef {
 
 function parseCommit(value: unknown, path: string): GitGraphCommit {
   const object = objectAt(value, path)
-  rejectUnknown(object, ['hash', 'parents', 'author', 'email', 'date', 'committerDate', 'subject', 'refs', 'isHead'], path)
+  rejectUnknown(object, ['hash', 'parents', 'author', 'email', 'date', 'committerDate', 'subject', 'body', 'refs', 'isHead'], path)
   return {
     hash: stringAt(object.hash, `${path}.hash`),
     parents: arrayAt(object.parents, `${path}.parents`).map((parent, index) => stringAt(parent, `${path}.parents[${index}]`)),
@@ -79,6 +79,7 @@ function parseCommit(value: unknown, path: string): GitGraphCommit {
     date: stringAt(object.date, `${path}.date`),
     committerDate: stringAt(object.committerDate, `${path}.committerDate`),
     subject: stringAt(object.subject, `${path}.subject`),
+    ...(Object.hasOwn(object, 'body') ? { body: stringAt(object.body, `${path}.body`) } : {}),
     refs: arrayAt(object.refs, `${path}.refs`).map((ref, index) => parseRef(ref, `${path}.refs[${index}]`)),
     isHead: booleanAt(object.isHead, `${path}.isHead`),
   }
@@ -86,8 +87,8 @@ function parseCommit(value: unknown, path: string): GitGraphCommit {
 
 function parseInput(value: unknown): GitGraphQuery {
   const object = objectAt(value, '$')
-  rejectUnknown(object, ['maxCommits', 'all', 'firstParent', 'glob', 'branches', 'locate', 'search', 'sort'], '$')
-  const result: { maxCommits?: number; all?: boolean; firstParent?: boolean; glob?: string[]; branches?: string[]; locate?: true; search?: string; sort?: GitGraphSort } = {}
+  rejectUnknown(object, ['maxCommits', 'all', 'firstParent', 'glob', 'branches', 'locate', 'search', 'reflog', 'sort'], '$')
+  const result: { maxCommits?: number; all?: boolean; firstParent?: boolean; glob?: string[]; branches?: string[]; locate?: true; search?: string; reflog?: boolean; sort?: GitGraphSort } = {}
   if (Object.hasOwn(object, 'maxCommits')) result.maxCommits = integerAt(object.maxCommits, '$.maxCommits', 1, MAX_COMMITS)
   if (Object.hasOwn(object, 'all')) result.all = booleanAt(object.all, '$.all')
   if (Object.hasOwn(object, 'firstParent')) result.firstParent = booleanAt(object.firstParent, '$.firstParent')
@@ -105,6 +106,7 @@ function parseInput(value: unknown): GitGraphQuery {
     result.locate = true
   }
   if (Object.hasOwn(object, 'search')) result.search = stringAt(object.search, '$.search')
+  if (Object.hasOwn(object, 'reflog')) result.reflog = booleanAt(object.reflog, '$.reflog')
   if (Object.hasOwn(object, 'sort')) {
     const sort = stringAt(object.sort, '$.sort')
     if (sort !== 'date' && sort !== 'author-date' && sort !== 'topological') fail('$.sort', 'date, author-date, or topological')
@@ -222,7 +224,7 @@ function parseSignature(value: unknown, path: string): import('./domain.ts').Git
 
 function parseCommitDetails(value: unknown): import('./domain.ts').GitGraphCommitDetails {
   const object = objectAt(value, '$')
-  rejectUnknown(object, ['hash', 'parents', 'author', 'authorEmail', 'committer', 'committerEmail', 'timestamps', 'signature', 'body', 'fileChanges'], '$')
+  rejectUnknown(object, ['hash', 'parents', 'author', 'authorEmail', 'committer', 'committerEmail', 'timestamps', 'signature', 'body', 'fileChanges', 'inspection'], '$')
   const timestamps = objectAt(object.timestamps, '$.timestamps')
   rejectUnknown(timestamps, ['authorDate', 'committerDate'], '$.timestamps')
   return {
@@ -239,19 +241,25 @@ function parseCommitDetails(value: unknown): import('./domain.ts').GitGraphCommi
     signature: parseSignature(object.signature, '$.signature'),
     body: stringAt(object.body, '$.body'),
     fileChanges: arrayAt(object.fileChanges, '$.fileChanges').map((entry, index) => parseFileChange(entry, `$.fileChanges[${index}]`)),
+    ...(Object.hasOwn(object, 'inspection') ? { inspection: parseInspection(object.inspection) } : {}),
   }
 }
 
 function parseCommitRequest(value: unknown): import('./domain.ts').GitGraphCommitRequest {
   const object = objectAt(value, '$')
-  rejectUnknown(object, ['hash'], '$')
-  return { hash: hashStringAt(object.hash, '$.hash') }
+  rejectUnknown(object, ['hash', 'relationsOnly'], '$')
+  return {
+    hash: hashStringAt(object.hash, '$.hash'),
+    ...(object.relationsOnly === undefined ? {} : { relationsOnly: booleanAt(object.relationsOnly, '$.relationsOnly') }),
+  }
 }
 
 function parseFileRequest(value: unknown): import('./domain.ts').GitGraphFileRequest {
   const object = objectAt(value, '$')
   rejectUnknown(object, ['hash', 'path'], '$')
-  return { hash: hashStringAt(object.hash, '$.hash'), path: stringAt(object.path, '$.path') }
+  const hash = stringAt(object.hash, '$.hash')
+  if (hash !== WORKTREE_HASH && !COMMIT_HASH_PATTERN.test(hash)) fail('$.hash', 'a full 40- or 64-character commit hash or WORKTREE')
+  return { hash, path: stringAt(object.path, '$.path') }
 }
 
 /** File diffs accept an explicit base; blob reads remain hash/path-only. */
@@ -268,7 +276,11 @@ function parseFileDiffRequest(value: unknown): import('./domain.ts').GitGraphFil
 function parseCompareRequest(value: unknown): import('./domain.ts').GitGraphCompareRequest {
   const object = objectAt(value, '$')
   rejectUnknown(object, ['baseHash', 'targetHash'], '$')
-  return { baseHash: hashStringAt(object.baseHash, '$.baseHash'), targetHash: hashStringAt(object.targetHash, '$.targetHash') }
+  const targetHash = stringAt(object.targetHash, '$.targetHash')
+  if (targetHash !== WORKTREE_HASH && !COMMIT_HASH_PATTERN.test(targetHash)) {
+    fail('$.targetHash', 'a full commit hash or WORKTREE')
+  }
+  return { baseHash: hashStringAt(object.baseHash, '$.baseHash'), targetHash }
 }
 
 function parseFileContent(value: unknown): import('./domain.ts').GitGraphFileContent {
@@ -335,8 +347,35 @@ function parseWorkingTreeChanges(value: unknown): import('./domain.ts').GitGraph
 
 function parseWorkingTreeFileRequest(value: unknown): import('./domain.ts').GitGraphWorkingTreeFileRequest {
   const object = objectAt(value, '$')
-  rejectUnknown(object, ['path'], '$')
-  return { path: stringAt(object.path, '$.path') }
+  rejectUnknown(object, ['path', 'baseHash', 'oldPath'], '$')
+  return {
+    path: stringAt(object.path, '$.path'),
+    ...(object.baseHash === undefined ? {} : { baseHash: hashStringAt(object.baseHash, '$.baseHash') }),
+    ...(object.oldPath === undefined ? {} : { oldPath: stringAt(object.oldPath, '$.oldPath') }),
+  }
+}
+
+function stringListAt(value: unknown, path: string): string[] {
+  return arrayAt(value, path).map((entry, index) => stringAt(entry, `${path}[${index}]`))
+}
+
+function parseInspection(value: unknown): import('./domain.ts').GitGraphCommitInspection {
+  const object = objectAt(value, '$')
+  rejectUnknown(object, ['hash', 'commit', 'rows', 'parents', 'children', 'head', 'branches', 'tags', 'stashes', 'shallow', 'complete', 'unreachable'], '$')
+  return {
+    hash: stringAt(object.hash, '$.hash'),
+    commit: parseCommit(object.commit, '$.commit'),
+    rows: arrayAt(object.rows, '$.rows').map((entry, index) => parseCommit(entry, `$.rows[${index}]`)),
+    parents: stringListAt(object.parents, '$.parents'),
+    children: stringListAt(object.children, '$.children'),
+    head: booleanAt(object.head, '$.head'),
+    branches: stringListAt(object.branches, '$.branches'),
+    tags: stringListAt(object.tags, '$.tags'),
+    stashes: stringListAt(object.stashes, '$.stashes'),
+    shallow: booleanAt(object.shallow, '$.shallow'),
+    complete: booleanAt(object.complete, '$.complete'),
+    unreachable: booleanAt(object.unreachable, '$.unreachable'),
+  }
 }
 
 function parseCompareResult(value: unknown): import('./domain.ts').GitGraphCompareResult {
@@ -432,9 +471,11 @@ export const gitGraphTrackingCheckoutResultSchema: TypertSchema<GitGraphTracking
 function parseTagDetails(value: unknown, path: string): import('./domain.ts').GitGraphTagDetails | null {
   if (value === null) return null
   const object = objectAt(value, path)
-  rejectUnknown(object, ['objectHash', 'tagger', 'taggerEmail', 'taggerDate', 'message', 'signature'], path)
+  rejectUnknown(object, ['objectHash', 'targetHash', 'targetType', 'tagger', 'taggerEmail', 'taggerDate', 'message', 'signature'], path)
   return {
     objectHash: stringAt(object.objectHash, `${path}.objectHash`),
+    ...(Object.hasOwn(object, 'targetHash') ? { targetHash: stringAt(object.targetHash, `${path}.targetHash`) } : {}),
+    ...(Object.hasOwn(object, 'targetType') ? { targetType: stringAt(object.targetType, `${path}.targetType`) } : {}),
     tagger: stringAt(object.tagger, `${path}.tagger`),
     taggerEmail: stringAt(object.taggerEmail, `${path}.taggerEmail`),
     taggerDate: stringAt(object.taggerDate, `${path}.taggerDate`),
@@ -445,11 +486,13 @@ function parseTagDetails(value: unknown, path: string): import('./domain.ts').Gi
 
 function parseTag(value: unknown, path: string): import('./domain.ts').GitGraphTag {
   const object = objectAt(value, path)
-  rejectUnknown(object, ['name', 'annotated', 'detail'], path)
+  rejectUnknown(object, ['name', 'annotated', 'targetHash', 'targetType', 'detail'], path)
   const annotated = booleanAt(object.annotated, `${path}.annotated`)
   return {
     name: stringAt(object.name, `${path}.name`),
     annotated,
+    ...(Object.hasOwn(object, 'targetHash') ? { targetHash: stringAt(object.targetHash, `${path}.targetHash`) } : {}),
+    ...(Object.hasOwn(object, 'targetType') ? { targetType: stringAt(object.targetType, `${path}.targetType`) } : {}),
     detail: annotated ? parseTagDetails(object.detail, `${path}.detail`) : null,
   }
 }

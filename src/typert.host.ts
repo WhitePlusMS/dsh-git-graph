@@ -1,10 +1,10 @@
 import { z } from 'zod'
-import { COMMIT_HASH_PATTERN, localBranchNameFromRef, localBranchRefFromName, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, remoteTrackingNameFromRef } from './domain.ts'
+import { COMMIT_HASH_PATTERN, localBranchNameFromRef, localBranchRefFromName, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, remoteTrackingNameFromRef, WORKTREE_HASH } from './domain.ts'
 import { createGitGraphInvocation, TYPERT_PACKAGE, validFileText } from './typert.shared.ts'
 
 /** Host-only zod codecs required by dsh-typert-loader for RPC registration. */
 const hostRefSchema = z.object({
-  kind: z.enum(['head', 'remote', 'tag']),
+  kind: z.enum(['head', 'remote', 'tag', 'stash']),
   name: z.string(),
 }).strict()
 
@@ -16,6 +16,7 @@ const hostCommitSchema = z.object({
   date: z.string(),
   committerDate: z.string(),
   subject: z.string(),
+  body: z.string().optional(),
   refs: z.array(hostRefSchema),
   isHead: z.boolean(),
 }).strict()
@@ -39,6 +40,7 @@ const hostQuerySchema = z.object({
   // Only the explicit context-menu action sends the strict locate intent.
   locate: z.literal(true).optional(),
   search: z.string().optional(),
+  reflog: z.boolean().optional(),
   sort: z.enum(['date', 'author-date', 'topological']).optional(),
 }).strict()
 
@@ -67,6 +69,8 @@ const hostSnapshotSchema = z.object({
 }).strict()
 
 const hashSchema = z.string().regex(COMMIT_HASH_PATTERN)
+const fileHashSchema = z.union([hashSchema, z.literal(WORKTREE_HASH)])
+const compareTargetSchema = z.union([hashSchema, z.literal(WORKTREE_HASH)])
 const nullableIntSchema = z.number().int().min(0).nullable()
 
 const hostFileChangeSchema = z.object({
@@ -83,7 +87,7 @@ const hostSignatureSchema = z.object({
   signer: z.string().nullable(),
 }).strict()
 
-const hostCommitRequestSchema = z.object({ hash: hashSchema }).strict()
+const hostCommitRequestSchema = z.object({ hash: hashSchema, relationsOnly: z.boolean().optional() }).strict()
 const hostCommitDetailsSchema = z.object({
   hash: z.string(),
   parents: z.array(z.string()),
@@ -98,9 +102,10 @@ const hostCommitDetailsSchema = z.object({
   signature: hostSignatureSchema.nullable(),
   body: z.string(),
   fileChanges: z.array(hostFileChangeSchema),
+  inspection: z.lazy(() => hostInspectionSchema).optional(),
 }).strict()
 
-const hostFileRequestSchema = z.object({ hash: hashSchema, path: z.string() }).strict()
+const hostFileRequestSchema = z.object({ hash: fileHashSchema, path: z.string() }).strict()
 const hostFileDiffRequestSchema = z.object({ hash: hashSchema, path: z.string(), baseHash: hashSchema.optional() }).strict()
 const hostFileContentSchema = z.object({
   hash: z.string(),
@@ -133,9 +138,28 @@ const hostWorkingTreeChangesSchema = z.object({
   changes: z.array(hostFileChangeSchema),
 }).strict()
 
-const hostWorkingTreeFileRequestSchema = z.object({ path: z.string() }).strict()
+const hostWorkingTreeFileRequestSchema = z.object({
+  path: z.string(),
+  baseHash: hashSchema.optional(),
+  oldPath: z.string().optional(),
+}).strict()
 
-const hostCompareRequestSchema = z.object({ baseHash: hashSchema, targetHash: hashSchema }).strict()
+const hostInspectionSchema = z.object({
+  hash: z.string(),
+  commit: hostCommitSchema,
+  rows: z.array(hostCommitSchema),
+  parents: z.array(z.string()),
+  children: z.array(z.string()),
+  head: z.boolean(),
+  branches: z.array(z.string()),
+  tags: z.array(z.string()),
+  stashes: z.array(z.string()),
+  shallow: z.boolean(),
+  complete: z.boolean(),
+  unreachable: z.boolean(),
+}).strict()
+
+const hostCompareRequestSchema = z.object({ baseHash: hashSchema, targetHash: compareTargetSchema }).strict()
 const hostCompareResultSchema = z.object({
   baseHash: z.string(),
   targetHash: z.string(),
@@ -144,6 +168,8 @@ const hostCompareResultSchema = z.object({
 
 const hostTagDetailsSchema = z.object({
   objectHash: z.string(),
+  targetHash: z.string().optional(),
+  targetType: z.string().optional(),
   tagger: z.string(),
   taggerEmail: z.string(),
   taggerDate: z.string(),
@@ -154,6 +180,8 @@ const hostTagDetailsSchema = z.object({
 const hostTagSchema = z.object({
   name: z.string(),
   annotated: z.boolean(),
+  targetHash: z.string().optional(),
+  targetType: z.string().optional(),
   detail: hostTagDetailsSchema.nullable(),
 }).strict()
 

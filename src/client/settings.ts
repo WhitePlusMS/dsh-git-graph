@@ -2,7 +2,7 @@
  * Client-only display settings keyed by the canonical Git working-tree path.
  */
 
-import { localBranchNameFromRef, MAX_BRANCH_FILTER, remoteTrackingNameFromRef } from '../domain.ts'
+import { localBranchNameFromRef, MAX_BRANCH_FILTER, MAX_COMMITS, remoteTrackingNameFromRef } from '../domain.ts'
 
 export type GraphDateFormat = 'short' | 'full' | 'local'
 export type GraphStyle = 'compact' | 'full'
@@ -40,6 +40,23 @@ export interface GitGraphDisplaySettings {
   readonly richText: boolean
   readonly showAvatars: boolean
   readonly avatarSource: AvatarSource
+  /** Deep-history page controls; 100 remains the default initial page. */
+  readonly historyInitial: number
+  readonly historyIncrement: number
+  readonly historyAuto: boolean
+  readonly historyReflog: boolean
+  /** Object and ancestry visibility controls. */
+  readonly showTags: boolean
+  readonly showBranches: boolean
+  readonly showStashes: boolean
+  readonly dimMerges: boolean
+  readonly dimNonHeadAncestors: boolean
+  /** Which commit context-menu commands are offered. */
+  readonly menuCopyHash: boolean
+  readonly menuCopySubject: boolean
+  readonly menuCompare: boolean
+  readonly menuCompareWorktree: boolean
+  readonly menuHide: boolean
 }
 
 export const DEFAULT_DISPLAY_SETTINGS: GitGraphDisplaySettings = {
@@ -58,6 +75,20 @@ export const DEFAULT_DISPLAY_SETTINGS: GitGraphDisplaySettings = {
   richText: true,
   showAvatars: true,
   avatarSource: 'auto',
+  historyInitial: 100,
+  historyIncrement: 100,
+  historyAuto: false,
+  historyReflog: false,
+  showTags: true,
+  showBranches: true,
+  showStashes: true,
+  dimMerges: false,
+  dimNonHeadAncestors: false,
+  menuCopyHash: true,
+  menuCopySubject: true,
+  menuCompare: true,
+  menuCompareWorktree: true,
+  menuHide: true,
 }
 
 const STORAGE_PREFIX = 'dsh-git-graph:s:'
@@ -91,6 +122,8 @@ export function loadDisplaySettings(path: string): GitGraphDisplaySettings {
       return typeof value === 'number' && Number.isFinite(value)
         ? clampColumnWidth(column, value) : DEFAULT_DISPLAY_SETTINGS.columnWidths[column]
     }
+    const bounded = (value: unknown, fallback: number, min: number, max: number): number =>
+      typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max ? value : fallback
     return {
       showDate: bool(parsed.showDate, DEFAULT_DISPLAY_SETTINGS.showDate),
       showAuthor: bool(parsed.showAuthor, DEFAULT_DISPLAY_SETTINGS.showAuthor),
@@ -108,6 +141,20 @@ export function loadDisplaySettings(path: string): GitGraphDisplaySettings {
       richText: bool(parsed.richText, DEFAULT_DISPLAY_SETTINGS.richText),
       showAvatars: bool(parsed.showAvatars, DEFAULT_DISPLAY_SETTINGS.showAvatars),
       avatarSource: parsed.avatarSource === 'gravatar' ? 'gravatar' : 'auto',
+      historyInitial: bounded(parsed.historyInitial, DEFAULT_DISPLAY_SETTINGS.historyInitial, 1, MAX_COMMITS),
+      historyIncrement: bounded(parsed.historyIncrement, DEFAULT_DISPLAY_SETTINGS.historyIncrement, 1, 500),
+      historyAuto: bool(parsed.historyAuto, DEFAULT_DISPLAY_SETTINGS.historyAuto),
+      historyReflog: bool(parsed.historyReflog, DEFAULT_DISPLAY_SETTINGS.historyReflog),
+      showTags: bool(parsed.showTags, DEFAULT_DISPLAY_SETTINGS.showTags),
+      showBranches: bool(parsed.showBranches, DEFAULT_DISPLAY_SETTINGS.showBranches),
+      showStashes: bool(parsed.showStashes, DEFAULT_DISPLAY_SETTINGS.showStashes),
+      dimMerges: bool(parsed.dimMerges, DEFAULT_DISPLAY_SETTINGS.dimMerges),
+      dimNonHeadAncestors: bool(parsed.dimNonHeadAncestors, DEFAULT_DISPLAY_SETTINGS.dimNonHeadAncestors),
+      menuCopyHash: bool(parsed.menuCopyHash, DEFAULT_DISPLAY_SETTINGS.menuCopyHash),
+      menuCopySubject: bool(parsed.menuCopySubject, DEFAULT_DISPLAY_SETTINGS.menuCopySubject),
+      menuCompare: bool(parsed.menuCompare, DEFAULT_DISPLAY_SETTINGS.menuCompare),
+      menuCompareWorktree: bool(parsed.menuCompareWorktree, DEFAULT_DISPLAY_SETTINGS.menuCompareWorktree),
+      menuHide: bool(parsed.menuHide, DEFAULT_DISPLAY_SETTINGS.menuHide),
     }
   } catch {
     return DEFAULT_DISPLAY_SETTINGS

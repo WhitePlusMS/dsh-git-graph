@@ -55,6 +55,7 @@ export const GRAPH_OUTPUT_SCHEMA = {
           date: { type: 'string', required: true },
           committerDate: { type: 'string', required: true },
           subject: { type: 'string', required: true },
+          body: { type: 'string' },
           refs: {
             type: 'array',
             required: true,
@@ -62,7 +63,7 @@ export const GRAPH_OUTPUT_SCHEMA = {
               type: 'object',
               additionalProperties: false,
               properties: {
-                kind: { type: 'string', required: true, enum: ['head', 'remote', 'tag'] },
+                kind: { type: 'string', required: true, enum: ['head', 'remote', 'tag', 'stash'] },
                 name: { type: 'string', required: true },
               },
             },

@@ -1,6 +1,6 @@
 /** A ref label attached to a commit in the Git graph. */
 export interface GitGraphRef {
-    readonly kind: 'head' | 'remote' | 'tag';
+    readonly kind: 'head' | 'remote' | 'tag' | 'stash';
     readonly name: string;
 }
 /**
@@ -19,6 +19,8 @@ export interface GitGraphCommit {
     readonly committerDate: string;
     /** Commit subject (first line). */
     readonly subject: string;
+    /** Full commit body, loaded in the same bounded log read for body search. */
+    readonly body?: string;
     readonly refs: GitGraphRef[];
     readonly isHead: boolean;
 }
@@ -109,6 +111,8 @@ export interface GitGraphInput {
     readonly locate?: true;
     /** Free-text search applied to hash, subject, author, email, ref name and date. */
     readonly search?: string;
+    /** Include reflog-only commits in the history walk; Git deduplicates them. */
+    readonly reflog?: boolean;
     readonly sort?: GitGraphSort;
 }
 /** Graph options shared by the sidebar and model tool, without an arbitrary browser path. */
@@ -169,18 +173,25 @@ export interface GitGraphCommitDetails {
     /** Full commit message body (multi-line). */
     readonly body: string;
     readonly fileChanges: GitGraphFileChange[];
+    /** Exact Host-computed relations used by hover and hash location. */
+    readonly inspection?: GitGraphCommitInspection;
 }
 /** An annotated or lightweight tag. */
 export interface GitGraphTag {
     readonly name: string;
     readonly annotated: boolean;
+    /** Fully dereferenced target object (commit for ordinary tags). */
+    readonly targetHash?: string;
+    readonly targetType?: string;
     /** Populated only for annotated tags. */
     readonly detail: GitGraphTagDetails | null;
 }
-/** Detail of an annotated tag (object + tagger + message + signature). */
 export interface GitGraphTagDetails {
-    /** Hash the tag points to (the object). */
+    /** Annotated tag object hash; for a lightweight tag this equals the target. */
     readonly objectHash: string;
+    /** Fully dereferenced target object. */
+    readonly targetHash?: string;
+    readonly targetType?: string;
     readonly tagger: string;
     readonly taggerEmail: string;
     /** ISO-8601 tagger timestamp. */
@@ -207,10 +218,12 @@ export interface GitGraphWorkingTree {
     readonly untracked: string[];
     readonly modified: string[];
 }
+/** Sentinel hash for the actual on-disk working-tree side of a comparison. */
+export declare const WORKTREE_HASH = "WORKTREE";
 /** Upper bound for persisted graph metadata in one tool result. */
-export declare const MAX_COMMITS = 500;
+export declare const MAX_COMMITS = 2000;
 /** Search resource budget, independent of the number of matches displayed. */
-export declare const MAX_SEARCH_COMMITS: number;
+export declare const MAX_SEARCH_COMMITS = 2000;
 /** Upper bound on exact branch names accepted in one query. */
 export declare const MAX_BRANCH_FILTER = 64;
 export declare const COMMIT_HASH_PATTERN: RegExp;
@@ -275,6 +288,8 @@ export interface GitGraphTrackingCheckoutResult {
 /** Request body for `gitGraph/readCommit`. */
 export interface GitGraphCommitRequest {
     readonly hash: string;
+    /** Relation-only read for hover/location; skips body and file inventory. */
+    readonly relationsOnly?: boolean;
 }
 /** Content read from one version of a file. */
 export interface GitGraphFileContent {
@@ -338,6 +353,30 @@ export interface GitGraphWorkingTreeChanges {
 /** Request body for `gitGraph/readWorkingTreeFile`: diff one file vs the working tree. */
 export interface GitGraphWorkingTreeFileRequest {
     readonly path: string;
+    /** Optional historical baseline; omitted keeps the HEAD/empty-tree behavior. */
+    readonly baseHash?: string;
+    /** Rename source from the same inventory, used for exact pathspecs. */
+    readonly oldPath?: string;
+}
+/** Exact commit relation facts returned inside commit details. */
+export interface GitGraphCommitInspection {
+    readonly hash: string;
+    readonly commit: GitGraphCommit;
+    /** Target, direct parents, and direct children (deduplicated). */
+    readonly rows: GitGraphCommit[];
+    readonly parents: string[];
+    readonly children: string[];
+    /** True when the commit is, or is an ancestor of, HEAD. */
+    readonly head: boolean;
+    readonly branches: string[];
+    readonly tags: string[];
+    readonly stashes: string[];
+    /** The commit sits on a shallow boundary whose parent objects are absent. */
+    readonly shallow: boolean;
+    /** Relations were resolved from a complete bounded topology walk. */
+    readonly complete: boolean;
+    /** The object exists but no current branch/tag/HEAD/stash contains it. */
+    readonly unreachable: boolean;
 }
 /** File-change comparison between two commits (left → right). */
 export interface GitGraphCompareResult {
