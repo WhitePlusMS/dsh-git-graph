@@ -163,6 +163,11 @@ interface StashDetailState {
   readonly stash: GitGraphStash
 }
 
+interface CommitHover {
+  readonly hash: string
+  readonly point: FloatingPoint
+}
+
 type OpenFileMenu = (change: GitGraphFileChange, source: HTMLElement, point: FloatingPoint,
   scope: FileMenuScope, fallback?: () => HTMLElement | null) => boolean
 type OpenTag = (name: string) => boolean
@@ -901,7 +906,7 @@ interface GraphSvgProps {
   readonly lineStyle: GraphLineStyle
   readonly palette: GraphPalette
   readonly hoveredHash: string | undefined
-  readonly onHover: (hash: string | undefined) => void
+  readonly onHover: (hover: CommitHover | undefined) => void
   readonly onCommitMenu: (commit: GitGraphCommit, source: SVGElement, point: FloatingPoint) => void
   readonly onCompare: (hash: string) => boolean
 }
@@ -971,7 +976,7 @@ function GraphSvg({ layout, workingTreeChanged, selectedHash, metrics, onSelect,
             className={selected ? css.graphNodeSelected : css.graphNode}
             aria-current={node.commit.isHead}
             data-hovered={node.commit.hash === hoveredHash}
-            onMouseEnter={() => onHover(node.commit.hash)}
+            onMouseEnter={event => onHover({ hash: node.commit.hash, point: { x: event.clientX, y: event.clientY } })}
             onMouseLeave={() => onHover(undefined)}
             role="button"
             tabIndex={selected ? 0 : -1}
@@ -1068,7 +1073,7 @@ function CommitRow({ commit, selected, tabbable, display, findActive, dimmed = f
   readonly onCommitMenu: (event: ReactMouseEvent<HTMLElement>) => void
   readonly currentBranch: string | null
   readonly hovered: boolean
-  readonly onHover: (hash: string | undefined) => void
+  readonly onHover: (hover: CommitHover | undefined) => void
   readonly remotes: readonly string[]
   readonly avatar: GitGraphAvatar | undefined
 }) {
@@ -1092,7 +1097,7 @@ function CommitRow({ commit, selected, tabbable, display, findActive, dimmed = f
         if (event.target instanceof Element && event.target.closest('button, a, input, select, textarea') !== null) return
         onCommitMenu(event)
       }}
-      onMouseEnter={() => onHover(commit.hash)} onMouseLeave={() => onHover(undefined)}
+      onMouseEnter={event => onHover({ hash: commit.hash, point: { x: event.clientX, y: event.clientY } })} onMouseLeave={() => onHover(undefined)}
       onKeyDown={event => {
         if (event.target === event.currentTarget && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
           const box = event.currentTarget.getBoundingClientRect()
@@ -2914,6 +2919,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const inspectionCache = useRef(new Map<string, GitGraphCommitInspection>())
   const hoverController = useRef<AbortController>()
   const hoverClearTimer = useRef<ReturnType<typeof setTimeout>>()
+  const [hoverPoint, setHoverPoint] = useState<FloatingPoint>()
+  const hoverTooltip = useRef<HTMLDivElement>(null)
   const locateController = useRef<AbortController>()
   const detailController = useRef<AbortController>()
   const detailSequence = useRef(0)
@@ -4528,13 +4535,43 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   }
   const hoveredReachability = hoverInspection !== undefined && hoverInspection.hash === hoveredHash ? hoverInspection : undefined
   const hoveredDisplay = hoveredReachability?.result ?? hoveredFallback
-  const setHover = (hash: string | undefined) => {
+  const tooltipOpen = hoveredCommit !== undefined && hoverPoint !== undefined
+  useLayoutEffect(() => {
+    const tooltip = hoverTooltip.current
+    const section = sectionRef.current
+    if (!tooltipOpen || hoverPoint === undefined || tooltip === null || section === null) return
+    const point = hoverPoint
+    const place = () => {
+      const pane = section.getBoundingClientRect()
+      const left = Math.max(pane.left, 0) + FLOATING_MARGIN
+      const right = Math.min(pane.right, window.innerWidth) - FLOATING_MARGIN
+      const top = Math.max(pane.top, 0) + FLOATING_MARGIN
+      const bottom = Math.min(pane.bottom, window.innerHeight) - FLOATING_MARGIN
+      tooltip.style.maxWidth = `${Math.max(0, Math.min(360, right - left))}px`
+      tooltip.style.maxHeight = `${Math.max(0, bottom - top)}px`
+      const { width, height } = tooltip.getBoundingClientRect()
+      // Flip above the hover point if the measured content does not fit below.
+      const below = point.y + FLOATING_MARGIN
+      const y = below + height <= bottom ? below : point.y - FLOATING_MARGIN - height
+      tooltip.style.left = `${Math.max(left, Math.min(point.x + FLOATING_MARGIN, right - width))}px`
+      tooltip.style.top = `${Math.max(top, Math.min(y, bottom - height))}px`
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(tooltip)
+    observer.observe(section)
+    window.addEventListener('resize', place)
+    return () => { observer.disconnect(); window.removeEventListener('resize', place) }
+  }, [hoverPoint, tooltipOpen])
+
+  const setHover = (hover: CommitHover | undefined) => {
     if (hoverClearTimer.current !== undefined) {
       clearTimeout(hoverClearTimer.current)
       hoverClearTimer.current = undefined
     }
-    if (hash !== undefined) {
-      setHoveredHash(hash)
+    if (hover !== undefined) {
+      setHoverPoint(current => hover.hash === hoveredHash ? current ?? hover.point : hover.point)
+      setHoveredHash(hover.hash)
       return
     }
     // A graph re-render can move the node from under the pointer after search
@@ -4602,7 +4639,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       onMouseMove={event => {
         const node = event.target instanceof Element ? event.target.closest('[data-commit-node]') : null
         const hash = node?.getAttribute('data-commit-node')
-        if (hash !== null && hash !== undefined) setHover(hash)
+        if (hash !== null && hash !== undefined) setHover({ hash, point: { x: event.clientX, y: event.clientY } })
       }}>
       {/* One line of orientation: which branch, whether the tree is dirty, where
           we are, and the two actions that are not about narrowing the graph. */}
@@ -4796,10 +4833,15 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
             <div className={css.graphPanel} ref={panelRef} onScroll={onPanelScroll}>
               <div className={css.graphHeader}>{t('column.graph')}</div>
               <div className={css.commitHeader}>
-                {columns.map(column => <span key={column} className={css.headerCell}>{t(column === 'date' ? display.dateSource === 'author' ? 'details.authorDate' : 'details.committerDate' : column === 'hash' ? 'column.commit' : `column.${column}`)}<ColumnResizer column={column} width={display.columnWidths[column]} onChange={resizeColumn} /></span>)}
-                <button type="button" className={`${css.iconButton} ${css.columnQuick}`} data-column-settings
-                  title={t('column.settings')} aria-label={t('column.settings')}
-                  onClick={event => { sheetTrigger.current = event.currentTarget; setSheet('settings') }}><SlidersGlyph /></button>
+                {columns.map(column => (
+                  <span key={column} className={css.headerCell}>
+                    {t(column === 'date' ? display.dateSource === 'author' ? 'details.authorDate' : 'details.committerDate' : column === 'hash' ? 'column.commit' : `column.${column}`)}
+                    {column === 'description' && <button type="button" className={`${css.iconButton} ${css.columnQuick}`} data-column-settings
+                      title={t('column.settings')} aria-label={t('column.settings')}
+                      onClick={event => { sheetTrigger.current = event.currentTarget; setSheet('settings') }}><SlidersGlyph /></button>}
+                    <ColumnResizer column={column} width={display.columnWidths[column]} onChange={resizeColumn} />
+                  </span>
+                ))}
               </div>
               <GraphSvg layout={layout} workingTreeChanged={snapshot.workingTree.changed} selectedHash={selectedHash} metrics={rowMetrics} onSelect={selectCommit}
                 rowHeight={rowHeight} lineStyle={display.lineStyle} palette={display.palette} hoveredHash={hoveredHash} onHover={setHover}
@@ -4866,9 +4908,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         {snapshot !== undefined && snapshot.state !== 'not-git' && <MetadataStrip readMetadata={metadata} readRevision={readRevision}
           showTags={display.showTags} showStashes={display.showStashes} onOpenTag={openTagDetail} onOpenStash={openStashDetail} />}
       </div>
-      {hoveredCommit !== undefined && (
-        <div className={css.reachability} data-commit-reachability role="tooltip" aria-label={t('reachability.aria')}
-          style={{ left: FLOATING_MARGIN, top: 64 }}>
+      {hoveredCommit !== undefined && tooltipOpen && (
+        <div ref={hoverTooltip} className={css.reachability} data-commit-reachability role="tooltip" aria-label={t('reachability.aria')}>
           <strong>{shortHash(hoveredCommit.hash)} · {hoveredCommit.subject || t('common.noSubject')}</strong>
           {hoveredReachability?.pending === true && <div role="status">{t('reachability.loading')}</div>}
           {hoveredReachability?.error !== undefined && <div role="status">{t('reachability.unknown')}</div>}

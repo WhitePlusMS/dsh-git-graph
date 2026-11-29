@@ -1484,7 +1484,8 @@ const CSS = `
 }
 .dsh-git-graph-stash-section { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--git-graph-border); }
 .dsh-git-graph-reachability {
-  position: fixed; z-index: 40; max-width: min(360px, 80vw); padding: 7px 9px;
+  position: fixed; z-index: 40; width: max-content; box-sizing: border-box; padding: 7px 9px;
+  overflow: clip; overflow-wrap: anywhere;
   border: 1px solid var(--git-graph-border); border-radius: 6px;
   background: var(--git-graph-layer); box-shadow: 0 5px 18px color-mix(in srgb, #000 28%, transparent);
   color: var(--git-graph-secondary); pointer-events: none; font-size: 11px;
@@ -1498,7 +1499,7 @@ const CSS = `
 .dsh-git-graph-syntax-string { color: var(--dsw-alias-state-success-primary, #2b8a3e); }
 .dsh-git-graph-syntax-number { color: var(--dsw-alias-state-warn-primary, #a15c00); }
 .dsh-git-graph-syntax-keyword { color: var(--dsw-alias-link, #0969da); font-weight: 600; }
-.dsh-git-graph-column-quick { margin-left: 3px; border: 0; background: transparent; color: var(--git-graph-tertiary); padding: 0 2px; }
+.dsh-git-graph-column-quick { width: 22px; height: 22px; margin-inline-start: 4px; vertical-align: middle; }
 .dsh-git-graph-locate-input { min-width: 140px; }
 `
 
