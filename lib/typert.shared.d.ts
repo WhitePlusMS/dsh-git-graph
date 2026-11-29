@@ -1,5 +1,5 @@
 import type { InvocationDescriptor, TypertSchema } from '@deepseek-ai/dsh-typert-protocol';
-import type { GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphFileDiff, GitGraphQuery, GitGraphRepositories, GitGraphSnapshot } from './domain.js';
+import type { GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphFileDiff, GitGraphQuery, GitGraphRepositories, GitGraphSnapshot, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.js';
 export declare const TYPERT_PACKAGE = "@whiteplusms/dsh-git-graph";
 /** Strict wire schemas intentionally use only the Typert `.parse()` contract. */
 export declare const gitGraphQuerySchema: TypertSchema<GitGraphQuery>;
@@ -21,6 +21,8 @@ export declare const gitGraphCompareRequestSchema: TypertSchema<import('./domain
 export declare const gitGraphCompareResultSchema: TypertSchema<import('./domain.js').GitGraphCompareResult>;
 export declare const gitGraphCheckoutRequestSchema: TypertSchema<GitGraphCheckoutRequest>;
 export declare const gitGraphCheckoutResultSchema: TypertSchema<GitGraphCheckoutResult>;
+export declare const gitGraphTrackingCheckoutRequestSchema: TypertSchema<GitGraphTrackingCheckoutRequest>;
+export declare const gitGraphTrackingCheckoutResultSchema: TypertSchema<GitGraphTrackingCheckoutResult>;
 export declare const gitGraphMetadataSchema: TypertSchema<import('./domain.js').GitGraphMetadata>;
 export declare const gitGraphEmptyInputSchema: TypertSchema<Record<string, never>>;
 export declare const gitGraphRepositoriesSchema: TypertSchema<GitGraphRepositories>;
@@ -48,5 +50,6 @@ export declare const gitGraphWorkingTreeFileInvocation: InvocationDescriptor;
 export declare const gitGraphCompareInvocation: InvocationDescriptor;
 export declare const gitGraphMetadataInvocation: InvocationDescriptor;
 export declare const gitGraphCheckoutInvocation: InvocationDescriptor;
-export declare const gitGraphDescriptors: readonly [InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor];
+export declare const gitGraphTrackingCheckoutInvocation: InvocationDescriptor;
+export declare const gitGraphDescriptors: readonly [InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor];
 export {};

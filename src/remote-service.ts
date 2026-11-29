@@ -22,8 +22,10 @@ import type {
   GitGraphRepositories,
   GitGraphRepositoryRequest,
   GitGraphRepositoryScope,
+  GitGraphTrackingCheckoutRequest,
+  GitGraphTrackingCheckoutResult,
 } from './domain.ts'
-import { checkoutLocalBranch, GitCheckoutError, GitObjectMissingError, GitOutputLimitError, GitSubmoduleUnavailableError, loadAvatarAuthors, loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadMetadata, loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, resolveCheckoutRoot, resolveSubmodule } from './git.ts'
+import { checkoutLocalBranch, checkoutRemoteTrackingBranch, GitCheckoutError, GitObjectMissingError, GitOutputLimitError, GitSubmoduleUnavailableError, GitTrackingCheckoutError, loadAvatarAuthors, loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadMetadata, loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, resolveCheckoutRoot, resolveSubmodule } from './git.ts'
 import { AvatarStore } from './avatars.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -39,6 +41,11 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'gitGraph/worktree-occupied': Record<string, never>
     'gitGraph/checkout-busy': Record<string, never>
     'gitGraph/checkout-failed': Record<string, never>
+    'gitGraph/invalid-tracking-target': Record<string, never>
+    'gitGraph/tracking-remote-moved': Record<string, never>
+    'gitGraph/tracking-local-exists': Record<string, never>
+    'gitGraph/tracking-upstream-failed': Record<string, never>
+    'gitGraph/tracking-failed': Record<string, never>
   }
 }
 
@@ -57,8 +64,8 @@ function checkoutWorkspaceOf(agent: Agent): string {
 }
 
 interface ActiveCheckout {
-  readonly ref: string
-  readonly work: Promise<GitGraphCheckoutResult>
+  readonly key: string
+  readonly work: Promise<GitGraphCheckoutResult | GitGraphTrackingCheckoutResult>
 }
 
 const CHECKOUT_ERROR_CODES = {
@@ -67,6 +74,17 @@ const CHECKOUT_ERROR_CODES = {
   'worktree-occupied': 'gitGraph/worktree-occupied',
   'conflict': 'gitGraph/checkout-conflict',
   'failed': 'gitGraph/checkout-failed',
+} as const
+
+const TRACKING_ERROR_CODES = {
+  'not-repository': 'gitGraph/not-repository',
+  'invalid-target': 'gitGraph/invalid-tracking-target',
+  'remote-moved': 'gitGraph/tracking-remote-moved',
+  'local-exists': 'gitGraph/tracking-local-exists',
+  'worktree-occupied': 'gitGraph/worktree-occupied',
+  'conflict': 'gitGraph/checkout-conflict',
+  'upstream-failed': 'gitGraph/tracking-upstream-failed',
+  'failed': 'gitGraph/tracking-failed',
 } as const
 
 /** Host service for the session-bound graph reads and explicit local checkout. */
@@ -171,6 +189,38 @@ export class GitGraphRemoteService extends TypertRemoteService {
     throw new RemoteError('gitGraph/checkout-failed', message, {}, { cause: error })
   }
 
+  /** Map a tracking rejection; partial success stays explicit in its message. */
+  private trackingCheckoutFailure(error: unknown, signal: AbortSignal, timeout: AbortSignal): never {
+    if (signal.aborted) {
+      this.log.info('tracking checkout cancelled')
+      signal.throwIfAborted()
+      throw signal.reason
+    }
+    if (timeout.aborted) {
+      this.log.warn('tracking checkout rejected: timeout')
+      throw new RemoteError('gitGraph/timeout', 'Git 跟踪分支检出超时，最终状态未知，请刷新确认', {}, { cause: error })
+    }
+    if (error instanceof RemoteError) {
+      this.log.warn('tracking checkout rejected: %s', error.code)
+      throw error
+    }
+    if (error instanceof GitTrackingCheckoutError) {
+      this.log.warn('tracking checkout rejected: %s', error.category)
+      throw new RemoteError(TRACKING_ERROR_CODES[error.category], error.message, {}, { cause: error })
+    }
+    if (error instanceof GitSubmoduleUnavailableError) {
+      this.log.warn('tracking checkout rejected: submodule-unavailable')
+      throw new RemoteError('gitGraph/submodule-unavailable', error.message, {}, { cause: error })
+    }
+    if (error instanceof GitCheckoutError) {
+      this.log.warn('tracking checkout rejected: %s', error.category)
+      throw new RemoteError(CHECKOUT_ERROR_CODES[error.category], error.message, {}, { cause: error })
+    }
+    this.log.warn('tracking checkout rejected: failed')
+    const message = error instanceof Error ? error.message : String(error)
+    throw new RemoteError('gitGraph/tracking-failed', message, {}, { cause: error })
+  }
+
   /**
    * Check out one exact local branch. Root resolution is repeated per request
    * so the guard and the Git command refer to the same real worktree.
@@ -189,16 +239,17 @@ export class GitGraphRemoteService extends TypertRemoteService {
       if (request.repository !== null && root !== targetPath) {
         throw new GitSubmoduleUnavailableError('所选子模块已不可用，请刷新仓库列表')
       }
+      const key = `local:${request.input.ref}`
       const active = this.checkouts.get(root)
       if (active !== undefined) {
-        if (active.ref === request.input.ref) {
+        if (active.key === key) {
           this.log.debug('checkout duplicate joined: %s', request.input.ref)
-          return await active.work
+          return await active.work as GitGraphCheckoutResult
         }
         throw new RemoteError('gitGraph/checkout-busy', '该仓库已有另一个分支检出正在进行，请稍后重试', {})
       }
       const work = checkoutLocalBranch(this.hostContext, root, request.input, operation)
-      this.checkouts.set(root, { ref: request.input.ref, work })
+      this.checkouts.set(root, { key, work })
       try {
         const result = await work
         this.log.info('checkout result: %s (%s)', result.ref, result.alreadyCurrent ? 'already-current' : 'switched')
@@ -208,6 +259,49 @@ export class GitGraphRemoteService extends TypertRemoteService {
       }
     } catch (error: unknown) {
       this.checkoutFailure(error, signal, timeout)
+    }
+  }
+
+  /**
+   * Create or select a local branch from one confirmed remote-tracking ref.
+   * Resolution, session scope, submodule boundary and the per-worktree write
+   * guard are shared with local checkout; the request is repeated only after
+   * the user confirms in the dialog.
+   */
+  async trackingCheckout(agent: Agent, request: GitGraphRepositoryRequest<GitGraphTrackingCheckoutRequest>, signal: AbortSignal): Promise<GitGraphTrackingCheckoutResult> {
+    const timeout = AbortSignal.timeout(30_000)
+    const operation = AbortSignal.any([signal, timeout])
+    const input = request.input
+    this.log.info('tracking checkout requested: %s -> %s (%s)', input.ref, input.localBranch, input.mode)
+    try {
+      const cwd = checkoutWorkspaceOf(agent)
+      const targetPath = request.repository === null ? cwd : await resolveSubmodule(this.hostContext, cwd, request.repository, operation)
+      const root = await resolveCheckoutRoot(this.hostContext, targetPath, operation)
+      if (request.repository !== null && root !== targetPath) {
+        throw new GitSubmoduleUnavailableError('所选子模块已不可用，请刷新仓库列表')
+      }
+      const key = `tracking:${input.ref}:${input.mode}:${input.localBranch}:${input.expectedHash}`
+      const active = this.checkouts.get(root)
+      if (active !== undefined) {
+        if (active.key === key) {
+          this.log.debug('tracking checkout duplicate joined: %s', input.ref)
+          return await active.work as GitGraphTrackingCheckoutResult
+        }
+        throw new RemoteError('gitGraph/checkout-busy', '该仓库已有另一个分支检出正在进行，请稍后重试', {})
+      }
+      const work = checkoutRemoteTrackingBranch(this.hostContext, root, input, operation)
+      this.checkouts.set(root, { key, work })
+      try {
+        const result = await work
+        this.log.info('tracking checkout result: %s -> %s (%s, upstream=%s)',
+          result.ref, result.branch, result.created ? 'created' : result.alreadyCurrent ? 'already-current' : 'selected',
+          result.upstream ?? 'none')
+        return result
+      } finally {
+        if (this.checkouts.get(root)?.work === work) this.checkouts.delete(root)
+      }
+    } catch (error: unknown) {
+      this.trackingCheckoutFailure(error, signal, timeout)
     }
   }
 }

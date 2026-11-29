@@ -183,6 +183,22 @@ export const css = {
   branchRowMeta: 'dsh-git-graph-branch-row-meta',
   branchRowBadge: 'dsh-git-graph-branch-row-badge',
   branchRowActions: 'dsh-git-graph-branch-row-actions',
+  branchPickerRow: 'dsh-git-graph-branch-picker-row',
+  branchFilterCheck: 'dsh-git-graph-branch-filter-check',
+  branchPresetList: 'dsh-git-graph-branch-preset-list',
+  parentList: 'dsh-git-graph-parent-list',
+  parentRow: 'dsh-git-graph-parent-row',
+  parentState: 'dsh-git-graph-parent-state',
+  dialogBackdrop: 'dsh-git-graph-dialog-backdrop',
+  dialog: 'dsh-git-graph-dialog',
+  dialogTitle: 'dsh-git-graph-dialog-title',
+  dialogBody: 'dsh-git-graph-dialog-body',
+  dialogField: 'dsh-git-graph-dialog-field',
+  dialogCheck: 'dsh-git-graph-dialog-check',
+  dialogActions: 'dsh-git-graph-dialog-actions',
+  dialogError: 'dsh-git-graph-dialog-error',
+  trackingRef: 'dsh-git-graph-tracking-ref',
+  presetRow: 'dsh-git-graph-preset-row',
   branchContextMenu: 'dsh-git-graph-branch-context-menu',
   branchMenuItem: 'dsh-git-graph-branch-menu-item',
   branchSearch: 'dsh-git-graph-branch-search',
@@ -587,6 +603,51 @@ const CSS = `
 .dsh-git-graph-branch-row-actions { display: flex; flex: none; gap: 4px; opacity: 0; }
 .dsh-git-graph-branch-row:hover .dsh-git-graph-branch-row-actions,
 .dsh-git-graph-branch-row:focus-within .dsh-git-graph-branch-row-actions { opacity: 1; }
+.dsh-git-graph-branch-picker-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.dsh-git-graph-branch-picker-row > .dsh-git-graph-branch-row { flex: 1 1 auto; min-width: 0; }
+.dsh-git-graph-branch-filter-check { display: flex; flex: none; align-items: center; justify-content: center; width: 26px; min-height: 30px; }
+.dsh-git-graph-branch-filter-check input { width: 14px; height: 14px; margin: 0; }
+.dsh-git-graph-branch-preset-list { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 8px 8px; }
+.dsh-git-graph-branch-preset-list > .dsh-git-graph-sheet-group-title { flex: 1 0 100%; padding: 4px 0 0; }
+.dsh-git-graph-preset-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dsh-git-graph-preset-row .dsh-git-graph-sheet-control { flex: 1 1 8em; }
+.dsh-git-graph-parent-list { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.dsh-git-graph-parent-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.dsh-git-graph-parent-row code { overflow-wrap: anywhere; }
+.dsh-git-graph-parent-state { color: var(--git-graph-tertiary); font-size: 11px; }
+.dsh-git-graph-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: color-mix(in srgb, #000 42%, transparent);
+}
+.dsh-git-graph-dialog {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(420px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow: hidden;
+  border: 1px solid var(--git-graph-border);
+  border-radius: 9px;
+  background: var(--git-graph-layer);
+  color: var(--git-graph-text);
+  box-shadow: 0 18px 44px color-mix(in srgb, #000 45%, transparent);
+}
+.dsh-git-graph-dialog-title { padding: 12px 14px 5px; font-size: 13px; font-weight: 700; }
+.dsh-git-graph-dialog-body { display: flex; flex-direction: column; gap: 10px; padding: 5px 14px 12px; overflow: auto; font-size: 12px; }
+.dsh-git-graph-dialog-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.dsh-git-graph-dialog-field > span { color: var(--git-graph-tertiary); font-size: 11px; }
+.dsh-git-graph-dialog-field input[type='text'] { min-height: 30px; padding: 0 8px; border: 1px solid var(--git-graph-border); border-radius: 6px; background: var(--git-graph-bg); color: inherit; font: inherit; }
+.dsh-git-graph-tracking-ref { overflow-wrap: anywhere; padding: 6px 8px; border-radius: 5px; background: var(--git-graph-bg); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }
+.dsh-git-graph-dialog-check { display: flex; align-items: flex-start; gap: 7px; line-height: 1.45; }
+.dsh-git-graph-dialog-check input { margin: 2px 0 0; }
+.dsh-git-graph-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 9px 14px; border-top: 1px solid var(--git-graph-border); }
+.dsh-git-graph-dialog-error { color: var(--dsw-alias-state-error-primary); overflow-wrap: anywhere; }
 /* Branch actions live in a native top-layer popover, so a narrow pane cannot
    clip them and no portal stacking context can cover them. */
 .dsh-git-graph-branch-context-menu {

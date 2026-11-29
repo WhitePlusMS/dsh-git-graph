@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import type { GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCompareRequest, GitGraphCompareResult, GitGraphDiffHunk, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphInput, GitGraphMetadata, GitGraphRepositories, GitGraphSignature, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphWorkingTree, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from './domain.js';
+import type { GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCompareRequest, GitGraphCompareResult, GitGraphDiffHunk, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphInput, GitGraphMetadata, GitGraphRepositories, GitGraphSignature, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTree, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from './domain.js';
 import type { AvatarAuthor } from './avatars.js';
 /** Minimal execution identity shared by the tool and the independent view. */
 export interface GitGraphExecutionContext {
@@ -27,6 +27,17 @@ export type GitCheckoutFailure = 'not-repository' | 'invalid-target' | 'worktree
 export declare class GitCheckoutError extends GitGraphError {
     readonly category: GitCheckoutFailure;
     constructor(category: GitCheckoutFailure, message: string, options?: ErrorOptions);
+}
+/** Stable failure categories for creating or selecting a tracking branch. */
+export type GitTrackingCheckoutFailure = 'not-repository' | 'invalid-target' | 'remote-moved' | 'local-exists' | 'worktree-occupied' | 'conflict' | 'upstream-failed' | 'failed';
+/**
+ * A tracking checkout refusal. A message beginning with `部分成功` carries the
+ * state Git actually produced; retries must inspect that state instead of
+ * creating a second local branch or rolling back unrelated work.
+ */
+export declare class GitTrackingCheckoutError extends GitGraphError {
+    readonly category: GitTrackingCheckoutFailure;
+    constructor(category: GitTrackingCheckoutFailure, message: string, options?: ErrorOptions);
 }
 /** `git log -z --format` terminates fixed-width records with NUL. */
 export declare function parseGitLog(text: string): GitGraphCommit[];
@@ -119,6 +130,14 @@ export declare function resolveCheckoutRoot(ctx: Context, cwd: string, signal: A
  * authority on whether tracked or untracked changes may be preserved.
  */
 export declare function checkoutLocalBranch(ctx: Context, root: string, request: GitGraphCheckoutRequest, signal: AbortSignal): Promise<GitGraphCheckoutResult>;
+/**
+ * Create and check out a local branch from one exact remote-tracking ref, or
+ * explicitly switch to an existing same-named branch without touching its
+ * upstream. Both paths share the local checkout guard and fixed Git arguments.
+ * A failed/partial create is re-read before reporting so a retry can recover
+ * the branch Git actually made instead of creating another one.
+ */
+export declare function checkoutRemoteTrackingBranch(ctx: Context, root: string, request: GitGraphTrackingCheckoutRequest, signal: AbortSignal): Promise<GitGraphTrackingCheckoutResult>;
 /** Read one version of a repo-relative file at a full commit hash. */
 export declare function loadFile(ctx: Context, cwd: string, request: GitGraphFileRequest, signal: AbortSignal): Promise<GitGraphFileContent>;
 /** Parse a `git diff` hunk header like `@@ -a,b +c,d @@` into base/new heads. */

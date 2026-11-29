@@ -1,7 +1,7 @@
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { InvocationDescriptor, TypertSchema } from '@deepseek-ai/dsh-typert-protocol'
-import type { GitGraphBranch, GitGraphBranchFocus, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphDiffLine, GitGraphFileDiff, GitGraphQuery, GitGraphRef, GitGraphRepositories, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphRepoState, GitGraphSnapshot, GitGraphSort } from './domain.ts'
-import { COMMIT_HASH_PATTERN, localBranchNameFromRef, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS } from './domain.ts'
+import type { GitGraphBranch, GitGraphBranchFocus, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphDiffLine, GitGraphFileDiff, GitGraphQuery, GitGraphRef, GitGraphRepositories, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphRepoState, GitGraphSnapshot, GitGraphSort, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.ts'
+import { COMMIT_HASH_PATTERN, localBranchNameFromRef, localBranchRefFromName, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, remoteTrackingNameFromRef } from './domain.ts'
 
 // Namespace for this package's Remote contributions. It equals the npm package
 // name: scripts/verify-package.mjs asserts TYPERT_REMOTE.package === manifest.name.
@@ -386,6 +386,45 @@ export const gitGraphCompareResultSchema: TypertSchema<import('./domain.ts').Git
 export const gitGraphCheckoutRequestSchema: TypertSchema<GitGraphCheckoutRequest> = { parse: parseCheckoutRequest }
 export const gitGraphCheckoutResultSchema: TypertSchema<GitGraphCheckoutResult> = { parse: parseCheckoutResult }
 
+function parseTrackingCheckoutRequest(value: unknown): GitGraphTrackingCheckoutRequest {
+  const object = objectAt(value, '$')
+  rejectUnknown(object, ['ref', 'localBranch', 'expectedHash', 'mode'], '$')
+  const ref = stringAt(object.ref, '$.ref')
+  if (remoteTrackingNameFromRef(ref) === null) fail('$.ref', 'a valid full refs/remotes/... tracking ref')
+  const localBranch = stringAt(object.localBranch, '$.localBranch')
+  if (localBranchRefFromName(localBranch) === null) fail('$.localBranch', 'a valid short local branch name')
+  const mode = stringAt(object.mode, '$.mode')
+  if (mode !== 'create' && mode !== 'existing') fail('$.mode', 'create or existing')
+  return {
+    ref,
+    localBranch,
+    expectedHash: hashStringAt(object.expectedHash, '$.expectedHash'),
+    mode,
+  }
+}
+
+function parseTrackingCheckoutResult(value: unknown): GitGraphTrackingCheckoutResult {
+  const object = objectAt(value, '$')
+  rejectUnknown(object, ['ref', 'remoteHash', 'branch', 'head', 'upstream', 'alreadyCurrent', 'created'], '$')
+  const ref = stringAt(object.ref, '$.ref')
+  if (remoteTrackingNameFromRef(ref) === null) fail('$.ref', 'a valid full refs/remotes/... tracking ref')
+  const branch = stringAt(object.branch, '$.branch')
+  if (localBranchRefFromName(branch) === null) fail('$.branch', 'a valid short local branch name')
+  const upstream = nullableStringAt(object.upstream, '$.upstream')
+  return {
+    ref,
+    remoteHash: hashStringAt(object.remoteHash, '$.remoteHash'),
+    branch,
+    head: hashStringAt(object.head, '$.head'),
+    upstream,
+    alreadyCurrent: booleanAt(object.alreadyCurrent, '$.alreadyCurrent'),
+    created: booleanAt(object.created, '$.created'),
+  }
+}
+
+export const gitGraphTrackingCheckoutRequestSchema: TypertSchema<GitGraphTrackingCheckoutRequest> = { parse: parseTrackingCheckoutRequest }
+export const gitGraphTrackingCheckoutResultSchema: TypertSchema<GitGraphTrackingCheckoutResult> = { parse: parseTrackingCheckoutResult }
+
 /* ------------------------------------------------------------------ *
  * Repository metadata (tags + stashes) for the on-demand view.
  * ------------------------------------------------------------------ */
@@ -638,6 +677,11 @@ export const gitGraphCheckoutInvocation = createGitGraphInvocation({
   schemas: { input: repositoryRequestSchema(gitGraphCheckoutRequestSchema), result: gitGraphCheckoutResultSchema, sessionId: sessionIdSchema },
 })
 
+export const gitGraphTrackingCheckoutInvocation = createGitGraphInvocation({
+  method: 'trackingCheckout', inputSymbol: 'GitGraphTrackingCheckoutRequest', resultSymbol: 'GitGraphTrackingCheckoutResult',
+  schemas: { input: repositoryRequestSchema(gitGraphTrackingCheckoutRequestSchema), result: gitGraphTrackingCheckoutResultSchema, sessionId: sessionIdSchema },
+})
+
 export const gitGraphDescriptors = [
   gitGraphRepositoriesInvocation,
   createGitGraphInvocation({
@@ -653,4 +697,5 @@ export const gitGraphDescriptors = [
   gitGraphCompareInvocation,
   gitGraphMetadataInvocation,
   gitGraphCheckoutInvocation,
+  gitGraphTrackingCheckoutInvocation,
 ] as const

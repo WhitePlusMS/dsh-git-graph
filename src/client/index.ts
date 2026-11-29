@@ -48,6 +48,7 @@ export function apply(ctx: Context): void {
           compare: async (input, signal) => (await remote(signal)).compare(sessionId, { repository, input }, signal),
           metadata: async signal => (await remote(signal)).metadata(sessionId, { repository }, signal),
           checkout: async (input, signal) => (await remote(signal)).checkout(sessionId, { repository, input }, signal),
+          trackingCheckout: async (input, signal) => (await remote(signal)).trackingCheckout(sessionId, { repository, input }, signal),
         }),
       }
     },

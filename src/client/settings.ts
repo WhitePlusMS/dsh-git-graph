@@ -2,6 +2,8 @@
  * Client-only display settings keyed by the canonical Git working-tree path.
  */
 
+import { localBranchNameFromRef, MAX_BRANCH_FILTER, remoteTrackingNameFromRef } from '../domain.ts'
+
 export type GraphDateFormat = 'short' | 'full' | 'local'
 export type GraphStyle = 'compact' | 'full'
 export type GraphLineStyle = 'curved' | 'straight'
@@ -119,5 +121,125 @@ export function saveDisplaySettings(path: string, settings: GitGraphDisplaySetti
     window.localStorage.setItem(storageKey(path), JSON.stringify(settings))
   } catch {
     // Storage quota or privacy mode; display settings are best-effort.
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Repository-scoped branch selection, filters and named glob presets.
+ * This is intentionally one schema: startup mode, multi-ref selection,
+ * sorting and presets are restored together for the same worktree.
+ * ------------------------------------------------------------------ */
+
+export type GraphRefFilter = 'all' | 'head' | 'remote' | 'tag'
+export type BranchStartup = 'all' | 'current' | 'selected'
+export interface GitGraphBranchPreset {
+  readonly name: string
+  readonly glob: string
+}
+export interface GitGraphBranchPreferences {
+  /** Exact full local/remote refs checked in the branch panel. */
+  readonly selectedRefs: readonly string[]
+  readonly startup: BranchStartup
+  readonly refFilter: GraphRefFilter
+  readonly sort: 'date' | 'author-date' | 'topological'
+  readonly includeAll: boolean
+  readonly firstParent: boolean
+  /** Comma-separated glob text as typed; the Host remains the matcher. */
+  readonly branchGlob: string
+  readonly presets: readonly GitGraphBranchPreset[]
+}
+
+export const DEFAULT_BRANCH_PREFERENCES: GitGraphBranchPreferences = {
+  selectedRefs: [],
+  startup: 'all',
+  refFilter: 'all',
+  sort: 'date',
+  includeAll: true,
+  firstParent: false,
+  branchGlob: '',
+  presets: [],
+}
+
+const PREFERENCES_PREFIX = 'dsh-git-graph:p:'
+const MAX_PRESETS = 32
+const MAX_PRESET_NAME = 60
+const MAX_GLOB_TEXT = 500
+
+function preferencesKey(path: string): string {
+  return `${PREFERENCES_PREFIX}${path}`
+}
+
+function validRef(ref: string): boolean {
+  return localBranchNameFromRef(ref) !== null || remoteTrackingNameFromRef(ref) !== null
+}
+
+function refList(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const result: string[] = []
+  for (const entry of value) {
+    if (typeof entry !== 'string' || entry.length > 512 || !validRef(entry) || result.includes(entry)) continue
+    result.push(entry)
+    if (result.length >= MAX_BRANCH_FILTER) break
+  }
+  return result
+}
+
+function presetList(value: unknown): GitGraphBranchPreset[] {
+  if (!Array.isArray(value)) return []
+  const result: GitGraphBranchPreset[] = []
+  const names = new Set<string>()
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null) continue
+    const raw = entry as { readonly name?: unknown; readonly glob?: unknown }
+    if (typeof raw.name !== 'string' || typeof raw.glob !== 'string') continue
+    const name = raw.name.trim()
+    const glob = raw.glob.trim()
+    if (name.length === 0 || name.length > MAX_PRESET_NAME || /[\r\n\u0000]/u.test(name)) continue
+    if (glob.length === 0 || glob.length > MAX_GLOB_TEXT || glob.includes('\u0000')) continue
+    if (names.has(name)) continue
+    names.add(name)
+    result.push({ name, glob })
+    if (result.length >= MAX_PRESETS) break
+  }
+  return result
+}
+
+/** Load branch preferences for one repository; malformed fields fall back. */
+export function loadBranchPreferences(path: string): GitGraphBranchPreferences {
+  if (typeof window === 'undefined') return DEFAULT_BRANCH_PREFERENCES
+  try {
+    const raw = window.localStorage.getItem(preferencesKey(path))
+    if (raw === null) return DEFAULT_BRANCH_PREFERENCES
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null) return DEFAULT_BRANCH_PREFERENCES
+    const value = parsed as Record<string, unknown>
+    const startup = value.startup === 'current' || value.startup === 'selected' ? value.startup : 'all'
+    const refFilter = value.refFilter === 'head' || value.refFilter === 'remote' || value.refFilter === 'tag'
+      ? value.refFilter : 'all'
+    const sort = value.sort === 'author-date' || value.sort === 'topological' ? value.sort : 'date'
+    const branchGlob = typeof value.branchGlob === 'string' && value.branchGlob.length <= MAX_GLOB_TEXT
+      && !value.branchGlob.includes('\u0000') ? value.branchGlob.trim() : ''
+    return {
+      selectedRefs: refList(value.selectedRefs),
+      startup,
+      refFilter,
+      sort,
+      includeAll: typeof value.includeAll === 'boolean' ? value.includeAll : true,
+      firstParent: typeof value.firstParent === 'boolean' ? value.firstParent : false,
+      branchGlob,
+      presets: presetList(value.presets),
+    }
+  } catch {
+    return DEFAULT_BRANCH_PREFERENCES
+  }
+}
+
+/** Persist branch preferences; a failed storage stays non-fatal. */
+export function saveBranchPreferences(path: string, preferences: GitGraphBranchPreferences): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(preferencesKey(path), JSON.stringify(preferences))
+  } catch {
+    // Branch filters are best-effort, like display settings.
   }
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { AvatarStore, gitHostOrigin } from '../src/avatars.ts'
 import { layoutGraph } from '../src/client/graph-layout.ts'
-import { DEFAULT_DISPLAY_SETTINGS, loadDisplaySettings, saveDisplaySettings } from '../src/client/settings.ts'
+import { DEFAULT_BRANCH_PREFERENCES, DEFAULT_DISPLAY_SETTINGS, loadBranchPreferences, loadDisplaySettings, saveBranchPreferences, saveDisplaySettings } from '../src/client/settings.ts'
 import type { GitGraphCommit } from '../src/domain.ts'
 
 describe('graph rendering data and storage', () => {
@@ -25,6 +25,35 @@ describe('graph rendering data and storage', () => {
       vi.stubGlobal('window', { get localStorage() { throw new DOMException('Blocked', 'SecurityError') } })
       expect(loadDisplaySettings('/repo/A')).toBe(DEFAULT_DISPLAY_SETTINGS)
       expect(() => saveDisplaySettings('/repo/A', DEFAULT_DISPLAY_SETTINGS)).not.toThrow()
+    } finally { vi.unstubAllGlobals() }
+  })
+
+  it('isolates branch preferences and prunes invalid refs and presets', () => {
+    const storage = new Map<string, string>()
+    vi.stubGlobal('window', { localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) } })
+    try {
+      expect(loadBranchPreferences('/repo/A')).toEqual(DEFAULT_BRANCH_PREFERENCES)
+      saveBranchPreferences('/repo/A', {
+        selectedRefs: ['refs/heads/main', 'refs/remotes/origin/main', 'refs/heads/main', 'main', 'refs/tags/v1'],
+        startup: 'selected', refFilter: 'remote', sort: 'topological', includeAll: false, firstParent: true,
+        branchGlob: 'feat*', presets: [
+          { name: 'Feature refs', glob: 'feat*' },
+          { name: 'Feature refs', glob: 'other*' },
+          { name: ' ', glob: 'x*' },
+          { name: 'Empty', glob: ' ' },
+        ],
+      })
+      expect(loadBranchPreferences('/repo/A')).toEqual({
+        selectedRefs: ['refs/heads/main', 'refs/remotes/origin/main'],
+        startup: 'selected', refFilter: 'remote', sort: 'topological', includeAll: false, firstParent: true,
+        branchGlob: 'feat*', presets: [{ name: 'Feature refs', glob: 'feat*' }],
+      })
+      expect(loadBranchPreferences('/repo/a')).toEqual(DEFAULT_BRANCH_PREFERENCES)
+      storage.set('dsh-git-graph:p:/repo/B', JSON.stringify({
+        selectedRefs: [], startup: 'bogus', refFilter: 'bogus', sort: 'bogus',
+        includeAll: 'no', firstParent: null, branchGlob: 'x\u0000', presets: 'bad',
+      }))
+      expect(loadBranchPreferences('/repo/B')).toEqual(DEFAULT_BRANCH_PREFERENCES)
     } finally { vi.unstubAllGlobals() }
   })
 })

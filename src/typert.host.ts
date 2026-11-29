@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { COMMIT_HASH_PATTERN, localBranchNameFromRef, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS } from './domain.ts'
+import { COMMIT_HASH_PATTERN, localBranchNameFromRef, localBranchRefFromName, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, remoteTrackingNameFromRef } from './domain.ts'
 import { createGitGraphInvocation, TYPERT_PACKAGE, validFileText } from './typert.shared.ts'
 
 /** Host-only zod codecs required by dsh-typert-loader for RPC registration. */
@@ -184,6 +184,23 @@ const hostCheckoutResultSchema = z.object({
   alreadyCurrent: z.boolean(),
 }).strict().refine(value => localBranchNameFromRef(value.ref) === value.branch)
 
+/** A tracking request names one exact remote ref and one exact local branch. */
+const hostTrackingCheckoutRequestSchema = z.object({
+  ref: z.string().refine(ref => remoteTrackingNameFromRef(ref) !== null),
+  localBranch: z.string().refine(name => localBranchRefFromName(name) !== null),
+  expectedHash: hashSchema,
+  mode: z.enum(['create', 'existing']),
+}).strict()
+const hostTrackingCheckoutResultSchema = z.object({
+  ref: z.string().refine(ref => remoteTrackingNameFromRef(ref) !== null),
+  remoteHash: z.string().regex(COMMIT_HASH_PATTERN),
+  branch: z.string().refine(name => localBranchRefFromName(name) !== null),
+  head: z.string().regex(COMMIT_HASH_PATTERN),
+  upstream: z.string().min(1).nullable(),
+  alreadyCurrent: z.boolean(),
+  created: z.boolean(),
+}).strict()
+
 const hostEmptyInputSchema = z.object({}).strict()
 const repository = z.string().nullable()
 const hostRepositoryScopeSchema = z.object({ repository }).strict()
@@ -258,6 +275,10 @@ export const gitGraphHostDescriptors = [
   createGitGraphInvocation({
     method: 'checkout', inputSymbol: 'GitGraphCheckoutRequest', resultSymbol: 'GitGraphCheckoutResult',
     schemas: { input: repositoryRequestSchema(hostCheckoutRequestSchema), result: hostCheckoutResultSchema, sessionId: z.string() },
+  }),
+  createGitGraphInvocation({
+    method: 'trackingCheckout', inputSymbol: 'GitGraphTrackingCheckoutRequest', resultSymbol: 'GitGraphTrackingCheckoutResult',
+    schemas: { input: repositoryRequestSchema(hostTrackingCheckoutRequestSchema), result: hostTrackingCheckoutResultSchema, sessionId: z.string() },
   }),
 ] as const
 

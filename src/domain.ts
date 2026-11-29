@@ -286,6 +286,59 @@ export interface GitGraphCheckoutResult {
   readonly alreadyCurrent: boolean
 }
 
+/**
+ * Return the short name for an exact remote-tracking ref, or null when the ref
+ * is outside `refs/remotes/` or is not a valid, non-option-like ref name. The
+ * Host still verifies that the ref exists and is direct; this keeps a write
+ * request inside the tracking namespace before a process starts.
+ */
+export function remoteTrackingNameFromRef(ref: string): string | null {
+  if (!ref.startsWith('refs/remotes/')) return null
+  const name = ref.slice('refs/remotes/'.length)
+  if (name.length === 0 || name === '@' || /[\u0000-\u0020\u007f~^:?*[\\]/u.test(name)
+    || name.includes('//') || name.includes('..') || name.includes('@{')) return null
+  for (const component of name.split('/')) {
+    if (component.length === 0 || component.startsWith('.') || component.endsWith('.lock')) return null
+  }
+  return name
+}
+
+/** Translate a short local branch name into its exact full ref. */
+export function localBranchRefFromName(name: string): string | null {
+  if (name.length === 0) return null
+  const ref = `refs/heads/${name}`
+  return localBranchNameFromRef(ref) === name ? ref : null
+}
+
+/**
+ * Check out one remote-tracking branch into a local branch. `create` never
+ * replaces an existing local branch or its upstream; `existing` explicitly
+ * switches to that branch without changing its upstream.
+ */
+export interface GitGraphTrackingCheckoutRequest {
+  /** Exact `refs/remotes/...` ref shown in the current snapshot. */
+  readonly ref: string
+  /** Short local branch name to create, or the exact existing branch to use. */
+  readonly localBranch: string
+  /** Tip observed when the confirmation opened; a moved ref is rejected. */
+  readonly expectedHash: string
+  readonly mode: 'create' | 'existing'
+}
+
+/** State Git actually produced after a tracking checkout. */
+export interface GitGraphTrackingCheckoutResult {
+  readonly ref: string
+  readonly remoteHash: string
+  readonly branch: string
+  /** Current full HEAD commit after verification. */
+  readonly head: string
+  /** Short upstream name such as `origin/feature`; null for an existing branch without one. */
+  readonly upstream: string | null
+  readonly alreadyCurrent: boolean
+  /** False when an interrupted create was recovered without creating a second branch. */
+  readonly created: boolean
+}
+
 /* ------------------------------------------------------------------ *
  * On-demand detail protocol DTOs (readCommit / readFile / compare).
  * These are loaded per request and never embedded in the graph snapshot.

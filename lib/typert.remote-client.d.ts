@@ -1,7 +1,7 @@
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type { RemoteResult, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol';
-import type { GitGraphAvatarRequest, GitGraphAvatarResult, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCommitDetails, GitGraphCommitRequest, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphSnapshot, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest, GitGraphRepositories, GitGraphRepositoryRequest, GitGraphRepositoryScope } from './domain.js';
-import { gitGraphCheckoutInvocation, gitGraphCompareInvocation, gitGraphFileDiffInvocation, gitGraphFileInvocation, gitGraphMetadataInvocation, gitGraphReadCommitInvocation, gitGraphWorkingTreeFileInvocation, gitGraphWorkingTreeInvocation } from './typert.shared.js';
+import type { GitGraphAvatarRequest, GitGraphAvatarResult, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCommitDetails, GitGraphCommitRequest, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphSnapshot, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest, GitGraphRepositories, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.js';
+import { gitGraphCheckoutInvocation, gitGraphCompareInvocation, gitGraphFileDiffInvocation, gitGraphFileInvocation, gitGraphMetadataInvocation, gitGraphReadCommitInvocation, gitGraphTrackingCheckoutInvocation, gitGraphWorkingTreeFileInvocation, gitGraphWorkingTreeInvocation } from './typert.shared.js';
 declare module '@deepseek-ai/dsh-typert-protocol' {
     interface TypertRemoteNamespace$6769744772617068 {
         repositories: (agentId: SessionId, request: Record<string, never>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphRepositories>>;
@@ -15,6 +15,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
         compare: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCompareRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCompareResult>>;
         metadata: (agentId: SessionId, request: GitGraphRepositoryScope, signal?: AbortSignal) => Promise<RemoteResult<GitGraphMetadata>>;
         checkout: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCheckoutResult>>;
+        trackingCheckout: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphTrackingCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphTrackingCheckoutResult>>;
     }
     interface TypertRemoteMap {
         'gitGraph/repositories': (agentId: SessionId, request: Record<string, never>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphRepositories>>;
@@ -28,6 +29,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
         'gitGraph/compare': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCompareRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCompareResult>>;
         'gitGraph/metadata': (agentId: SessionId, request: GitGraphRepositoryScope, signal?: AbortSignal) => Promise<RemoteResult<GitGraphMetadata>>;
         'gitGraph/checkout': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCheckoutResult>>;
+        'gitGraph/trackingCheckout': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphTrackingCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphTrackingCheckoutResult>>;
     }
     interface TypertRemoteNamespaceMap {
         gitGraph: TypertRemoteNamespace$6769744772617068;
@@ -44,9 +46,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
         'agent:gitGraph/compare': (request: GitGraphRepositoryRequest<GitGraphCompareRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCompareResult>>;
         'agent:gitGraph/metadata': (request: GitGraphRepositoryScope, signal?: AbortSignal) => Promise<RemoteResult<GitGraphMetadata>>;
         'agent:gitGraph/checkout': (request: GitGraphRepositoryRequest<GitGraphCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCheckoutResult>>;
+        'agent:gitGraph/trackingCheckout': (request: GitGraphRepositoryRequest<GitGraphTrackingCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphTrackingCheckoutResult>>;
     }
 }
 /** Client contract selected by the graph view's Cordis fiber. */
 export declare const TYPERT_REMOTE: TypertRemoteContribution;
-export { gitGraphReadCommitInvocation, gitGraphFileInvocation, gitGraphFileDiffInvocation, gitGraphWorkingTreeInvocation, gitGraphWorkingTreeFileInvocation, gitGraphCompareInvocation, gitGraphMetadataInvocation, gitGraphCheckoutInvocation, };
+export { gitGraphReadCommitInvocation, gitGraphFileInvocation, gitGraphFileDiffInvocation, gitGraphWorkingTreeInvocation, gitGraphWorkingTreeFileInvocation, gitGraphCompareInvocation, gitGraphMetadataInvocation, gitGraphCheckoutInvocation, gitGraphTrackingCheckoutInvocation, };
 export default TYPERT_REMOTE;

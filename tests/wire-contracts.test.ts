@@ -21,6 +21,7 @@ const cases: ReadonlyArray<{ method: string; request: unknown; result: unknown }
   { method: 'compare', request: { baseHash: other, targetHash: hash }, result: { baseHash: other, targetHash: hash, changes: [change] } },
   { method: 'metadata', request: {}, result: { tags: [], stashes: [] } },
   { method: 'checkout', request: { ref: 'refs/heads/feature' }, result: { ref: 'refs/heads/feature', branch: 'feature', head: hash, alreadyCurrent: false } },
+  { method: 'trackingCheckout', request: { ref: 'refs/remotes/origin/feature', localBranch: 'tracking-feature', expectedHash: other, mode: 'create' }, result: { ref: 'refs/remotes/origin/feature', remoteHash: other, branch: 'tracking-feature', head: other, upstream: 'origin/feature', alreadyCurrent: false, created: true } },
 ]
 
 function descriptor(list: readonly InvocationDescriptor[], method: string): InvocationDescriptor {
