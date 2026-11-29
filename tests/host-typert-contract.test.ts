@@ -108,6 +108,13 @@ describe('gitGraph/read boundary contract', () => {
     expect(() => request.parse({ repository: 'packages/module', input: { branches: [] } })).not.toThrow()
   })
 
+  it('accepts only the strict locate intent', () => {
+    const { request } = readBoundary()
+    expect(() => request.parse({ repository: null, input: { branches: ['refs/heads/feature'], locate: true } })).not.toThrow()
+    expect(() => request.parse({ repository: null, input: { branches: ['refs/heads/feature'], locate: false } })).toThrow()
+    expect(() => request.parse({ repository: null, input: { locate: true } })).not.toThrow()
+  })
+
   it('keeps rejecting an over-long branch filter and unknown request fields', () => {
     const { request } = readBoundary()
     expect(() => request.parse({ repository: null, input: { branches: Array.from({ length: MAX_BRANCH_FILTER + 1 }, () => 'main') } })).toThrow()

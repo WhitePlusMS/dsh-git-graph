@@ -10,6 +10,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SubprocessHandle, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import type {
   GitGraphBranch,
+  GitGraphBranchFocus,
   GitGraphCheckoutRequest,
   GitGraphCheckoutResult,
   GitGraphCommit,
@@ -340,6 +341,38 @@ export function parseBranches(stdout: string, currentBranch: string | null): Git
   return branches
 }
 
+/**
+ * Pin every branch label to the tip recorded in the same snapshot.
+ *
+ * The log runs against fixed commit ids, so a ref may have moved after the
+ * branch listing. Keeping Git's decoration for that ref would then put the
+ * branch name on a commit other than the listed tip, or duplicate it. Tags and
+ * symbolic remote aliases are not in `branches` and keep their native
+ * decoration.
+ */
+export function pinBranchTips(commits: readonly GitGraphCommit[], branches: readonly GitGraphBranch[], head: string | null): GitGraphCommit[] {
+  const listed = new Map(branches.map(branch => [branchRef(branch), branch]))
+  const labels = new Map<string, GitGraphRef[]>()
+  for (const branch of branches) {
+    const ref: GitGraphRef = { kind: branch.kind === 'local' ? 'head' : 'remote', name: branch.name }
+    const current = labels.get(branch.hash)
+    if (current === undefined) labels.set(branch.hash, [ref])
+    else current.push(ref)
+  }
+  return commits.map(commit => {
+    const kept = commit.refs.filter(ref => {
+      if (ref.kind === 'tag') return true
+      const full = ref.kind === 'head' ? `refs/heads/${ref.name}` : `refs/remotes/${ref.name}`
+      return !listed.has(full)
+    })
+    return {
+      ...commit,
+      refs: [...kept, ...(labels.get(commit.hash) ?? [])],
+      isHead: commit.hash === head,
+    }
+  })
+}
+
 /** Load every branch once per snapshot; one command covers local and remote. */
 async function loadBranches(ctx: Context, cwd: string, currentBranch: string | null, signal: AbortSignal, globs: readonly string[] = []): Promise<GitGraphBranch[]> {
   // Delegate wildmatch (negation, ranges and malformed classes) to Git itself.
@@ -413,18 +446,33 @@ export async function loadGitGraph(
     : validated.sort === 'topological' ? '--topo-order'
     : '--date-order'
   // Two filters select branches by resolving the real ref list and passing the
-  // matched full refs as fixed rev arguments. Exact names win when both are sent:
-  // focusing one branch must never silently widen into a glob.
+  // matched tips as fixed rev arguments. Exact names win when both are sent:
+  // focusing one branch must never silently widen into a glob. Using the listed
+  // commit id rather than the ref name keeps the branch list and the history on
+  // the same tip even when a ref moves between the two commands.
   const nameFilterActive = validated.branches.length > 0 || validated.glob.length > 0
+  const focusRef = validated.locate === true && validated.branches.length === 1 ? validated.branches[0] : undefined
+  const globbed = validated.branches.length === 0 && validated.glob.length > 0
+    ? await loadBranches(ctx, cwd, statusInfo.branch, exec.signal, validated.glob)
+    : undefined
+  // The glob listing only decides membership. Its hash is deliberately ignored:
+  // the first branch listing owns this snapshot's tips, and log/labels must use
+  // those same ids even when the ref moves between the two commands.
   const selectedBranches = validated.branches.length > 0
     ? branches.filter(branch => validated.branches.includes(branchRef(branch)))
-    : validated.glob.length > 0
-      ? await loadBranches(ctx, cwd, statusInfo.branch, exec.signal, validated.glob)
-      : []
-  const refArgs =
-    nameFilterActive
-      ? selectedBranches.map(branchRef)
-      : validated.all ? ['--all'] : []
+    : globbed === undefined
+      ? []
+      : branches.filter(branch => globbed.some(match => branchRef(match) === branchRef(branch)))
+  // Git is the only wildcard implementation. This extra listing only asks
+  // whether the current glob still selects the exact branch being located.
+  let focusGlob: string[] = []
+  if (focusRef !== undefined && validated.glob.length > 0) {
+    const focusMatches = await loadBranches(ctx, cwd, statusInfo.branch, exec.signal, validated.glob)
+    if (focusMatches.some(branch => branchRef(branch) === focusRef)) focusGlob = validated.glob
+  }
+  const refArgs = nameFilterActive
+    ? [...new Set(selectedBranches.map(branch => branch.hash))]
+    : validated.all ? ['--all'] : []
   // A branch filter that matches nothing yields an empty graph rather than
   // falling back to HEAD history. The repository itself may still be non-empty.
   if (nameFilterActive && selectedBranches.length === 0) {
@@ -442,10 +490,16 @@ export async function loadGitGraph(
       commits: [],
       hasMore: false,
       searchTruncated: false,
+      ...(focusRef === undefined ? {} : {
+        focus: { ref: focusRef, tip: null, search: '', glob: focusGlob } satisfies GitGraphBranchFocus,
+      }),
     }
   }
   // Search scans beyond the displayed page up to its explicit resource budget;
   // paging is applied to matches and truncation is reported independently.
+  // An exact focus first needs the tip record to judge search against that one
+  // tip, so it requests the search-sized scan even if the search is later
+  // cleared.
   const searching = validated.search.length > 0
   // One extra record detects truncation without presenting it as a search hit.
   const cap = searching ? MAX_SEARCH_COMMITS + 1 : validated.maxCommits + 1
@@ -475,12 +529,27 @@ export async function loadGitGraph(
       throw error
     }
   }
-  const parsed = parseGitLog(log.stdout)
-  const searchTruncated = searching && parsed.length > MAX_SEARCH_COMMITS
-  const allCommits = (searching ? parsed.slice(0, MAX_SEARCH_COMMITS) : parsed).map(commit => ({ ...commit, isHead: commit.hash === head }))
-  const searched = validated.search.length === 0
-    ? allCommits
-    : allCommits.filter(commit => commitMatchesSearch(commit, validated.search))
+  const liveHistory = parseGitLog(log.stdout)
+  // Exact and glob histories use pinned tips. The ordinary view keeps Git's
+  // live decorations so a ref moved before --all was read still has a label.
+  const parsed = nameFilterActive ? pinBranchTips(liveHistory, branches, head) : liveHistory
+  // The exact branch tip is the authority for its own search and glob. Resolve
+  // both against this one snapshot instead of keeping a judgement made for an
+  // earlier commit or reimplementing Git wildcards in the browser.
+  const focusTip = focusRef === undefined
+    ? undefined
+    : parsed.find(commit => commit.hash === selectedBranches[0]?.hash)
+  const effectiveSearch = focusRef === undefined
+    ? validated.search
+    : focusTip === undefined || validated.search.length === 0
+      ? ''
+      : commitMatchesSearch(focusTip, validated.search) ? validated.search : ''
+  const activeSearch = effectiveSearch.length > 0
+  const searchTruncated = activeSearch && parsed.length > MAX_SEARCH_COMMITS
+  const allCommits = (activeSearch ? parsed.slice(0, MAX_SEARCH_COMMITS) : parsed)
+  const searched = activeSearch
+    ? allCommits.filter(commit => commitMatchesSearch(commit, effectiveSearch))
+    : allCommits
   const hasMore = searched.length > validated.maxCommits
   const commits = searched.slice(0, validated.maxCommits)
   return {
@@ -497,6 +566,9 @@ export async function loadGitGraph(
     commits,
     hasMore,
     searchTruncated,
+    ...(focusRef === undefined ? {} : {
+      focus: { ref: focusRef, tip: focusTip?.hash ?? null, search: effectiveSearch, glob: focusGlob } satisfies GitGraphBranchFocus,
+    }),
   }
 }
 

@@ -92,7 +92,14 @@ function harness(getSnapshot: () => GitGraphSnapshot): Harness {
   const props = (): ViewProps => {
     const readers: Readers = {
       avatars: async () => ok({ avatars: [] }),
-      read: async request => { requests.push(request); return ok(getSnapshot()) },
+      read: async request => {
+        requests.push(request)
+        const value = getSnapshot()
+        if (!request.locate) return ok(value)
+        const ref = request.branches?.[0]
+        const branch = value.branches.find(item => `refs/${item.kind === 'local' ? 'heads' : 'remotes'}/${item.name}` === ref)
+        return ok(ref === undefined ? value : { ...value, focus: { ref, tip: branch?.hash ?? null, search: '', glob: [] } })
+      },
       readCommit: async ({ hash }) => ok(detailsFor(hash)),
       readFile: unused,
       readFileDiff: unused,
@@ -415,8 +422,9 @@ describe('branch context menu', () => {
     act(() => { menuItem('focus').click() })
     await settle()
     expect(view.requests.at(-1)?.branches).toEqual(['refs/remotes/origin/feature'])
+    expect(view.requests.at(-1)?.locate).toBe(true)
     expect(host.querySelector('[data-git-graph-dropdown]')).toBeNull()
-    expect(document.activeElement).toBe(trigger)
+    expect(document.activeElement).toBe(commitRow(HASH_B))
 
     act(() => { trigger.click() })
     const localRow = required(host.querySelector<HTMLButtonElement>('button[title="Go to the latest commit of feature"]'))

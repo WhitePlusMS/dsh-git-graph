@@ -1,6 +1,6 @@
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { InvocationDescriptor, TypertSchema } from '@deepseek-ai/dsh-typert-protocol'
-import type { GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphDiffLine, GitGraphFileDiff, GitGraphQuery, GitGraphRef, GitGraphRepositories, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphRepoState, GitGraphSnapshot, GitGraphSort } from './domain.ts'
+import type { GitGraphBranch, GitGraphBranchFocus, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphDiffLine, GitGraphFileDiff, GitGraphQuery, GitGraphRef, GitGraphRepositories, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphRepoState, GitGraphSnapshot, GitGraphSort } from './domain.ts'
 import { COMMIT_HASH_PATTERN, localBranchNameFromRef, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS } from './domain.ts'
 
 // Namespace for this package's Remote contributions. It equals the npm package
@@ -86,8 +86,8 @@ function parseCommit(value: unknown, path: string): GitGraphCommit {
 
 function parseInput(value: unknown): GitGraphQuery {
   const object = objectAt(value, '$')
-  rejectUnknown(object, ['maxCommits', 'all', 'firstParent', 'glob', 'branches', 'search', 'sort'], '$')
-  const result: { maxCommits?: number; all?: boolean; firstParent?: boolean; glob?: string[]; branches?: string[]; search?: string; sort?: GitGraphSort } = {}
+  rejectUnknown(object, ['maxCommits', 'all', 'firstParent', 'glob', 'branches', 'locate', 'search', 'sort'], '$')
+  const result: { maxCommits?: number; all?: boolean; firstParent?: boolean; glob?: string[]; branches?: string[]; locate?: true; search?: string; sort?: GitGraphSort } = {}
   if (Object.hasOwn(object, 'maxCommits')) result.maxCommits = integerAt(object.maxCommits, '$.maxCommits', 1, MAX_COMMITS)
   if (Object.hasOwn(object, 'all')) result.all = booleanAt(object.all, '$.all')
   if (Object.hasOwn(object, 'firstParent')) result.firstParent = booleanAt(object.firstParent, '$.firstParent')
@@ -99,6 +99,10 @@ function parseInput(value: unknown): GitGraphQuery {
     const branches = arrayAt(object.branches, '$.branches').map((item, index) => stringAt(item, `$.branches[${index}]`))
     if (branches.length > MAX_BRANCH_FILTER) fail('$.branches', `at most ${MAX_BRANCH_FILTER} branch names`)
     result.branches = branches
+  }
+  if (Object.hasOwn(object, 'locate')) {
+    if (object.locate !== true) fail('$.locate', 'the literal true')
+    result.locate = true
   }
   if (Object.hasOwn(object, 'search')) result.search = stringAt(object.search, '$.search')
   if (Object.hasOwn(object, 'sort')) {
@@ -122,9 +126,20 @@ function parseBranch(value: unknown, path: string): GitGraphBranch {
   }
 }
 
+function parseFocus(value: unknown): GitGraphBranchFocus {
+  const object = objectAt(value, '$.focus')
+  rejectUnknown(object, ['ref', 'tip', 'search', 'glob'], '$.focus')
+  return {
+    ref: stringAt(object.ref, '$.focus.ref'),
+    tip: nullableStringAt(object.tip, '$.focus.tip'),
+    search: stringAt(object.search, '$.focus.search'),
+    glob: arrayAt(object.glob, '$.focus.glob').map((pattern, index) => stringAt(pattern, `$.focus.glob[${index}]`)),
+  }
+}
+
 function parseSnapshot(value: unknown): GitGraphSnapshot {
   const object = objectAt(value, '$')
-  rejectUnknown(object, ['path', 'state', 'branch', 'head', 'remotes', 'branches', 'workingTree', 'commits', 'hasMore', 'searchTruncated'], '$')
+  rejectUnknown(object, ['path', 'state', 'branch', 'head', 'remotes', 'branches', 'workingTree', 'commits', 'hasMore', 'searchTruncated', 'focus'], '$')
   const workingTree = objectAt(object.workingTree, '$.workingTree')
   rejectUnknown(workingTree, ['changed', 'summary'], '$.workingTree')
   const state = stringAt(object.state, '$.state')
@@ -143,6 +158,7 @@ function parseSnapshot(value: unknown): GitGraphSnapshot {
     commits: arrayAt(object.commits, '$.commits').map((commit, index) => parseCommit(commit, `$.commits[${index}]`)),
     hasMore: booleanAt(object.hasMore, '$.hasMore'),
     searchTruncated: booleanAt(object.searchTruncated, '$.searchTruncated'),
+    ...(Object.hasOwn(object, 'focus') ? { focus: parseFocus(object.focus) } : {}),
   }
 }
 

@@ -161,7 +161,8 @@ For a custom profile, local `.tgz` installation, or source builds, see the [deve
 2. Select **dsh-git-graph** from the sidebar's start page.
 3. If the workspace has direct submodules, select the repository name in the top bar and choose one to browse its history. Select the main repository from the same menu to return.
 4. Select a commit for inline details, or a file for its diff. Select **Uncommitted Changes** to inspect working-tree changes.
-5. Choose **Compare commit…** and a base commit, then select a changed file. In a historical file viewer, switch between **Diff** and **Full source**, and choose the old or new version.
+5. Right-click a branch label or top-bar branch row (or press Menu/Shift+F10) for **Focus and locate** or **Copy branch name**. Tags and symbolic aliases keep the browser context menu.
+6. Choose **Compare commit…** and a base commit, then select a changed file. In a historical file viewer, switch between **Diff** and **Full source**, and choose the old or new version.
 
 Use **Settings** to adjust the display. Settings are saved separately for each repository.
 
@@ -184,6 +185,8 @@ Use the profile you installed into, and restart it after removal.
 | Right-click / menu key / `Shift+F10` on a branch | Open its branch menu: Focus and locate, Check out branch when eligible, Copy branch name |
 | Double-click a non-current local graph label | Check out that exact local branch; copy remains in the branch menu |
 | `Esc` | Close the branch context menu first, then the repository, branch, filter, or settings dropdown, then Find |
+| `↑` / `↓` / `Home` / `End` | Move within an open branch action menu |
+| `Tab` / `Shift+Tab` | Leave the branch action menu in that direction |
 | `↑` / `↓` | Select a commit when Find is closed and cleared |
 | `H` | Locate HEAD, or show an out-of-range hint |
 | `Enter` / `Space` on a row or node | Select that commit |
@@ -229,6 +232,7 @@ No. The sidebar can check out an existing local branch that you explicitly selec
 
 - Checkout is limited to existing local branches explicitly selected in the sidebar. It does not stash, discard, pull, create a branch, or write a remote ref. Git refuses a branch occupied by another worktree and any overwrite of tracked or untracked changes or ignored files; those refusals are reported. The model-facing `git_graph` tool stays read-only.
 - Initially loads 100 commits, with manual loading up to 500. Search scans up to 2,000 commits and shows a warning when earlier history remains unscanned; Find searches loaded results. Reference-type filters show commits directly carrying the selected kind of label.
+- **Focus and locate** narrows the graph to the exact branch tip and clears only filters that hide it; **Copy branch name** writes to the clipboard. Neither action checks out, fetches, or modifies a ref.
 - Historical file viewers provide unified diffs and full text up to 1 MiB per file. Binary and oversized files show their status; text is not truncated and presented as complete. Renamed, added, and deleted files use the available version and corresponding path.
 - Side-by-side diffs, syntax highlighting, tag signature verification, and stash diffs are not available. Tag/stash entries provide summaries and copying.
 

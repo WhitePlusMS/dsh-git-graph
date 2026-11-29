@@ -38,11 +38,27 @@ export type GitGraphRepoState = 'not-git' | 'empty' | 'ready';
 export interface GitGraphBranch {
     /** Short name: `main` locally, `origin/main` for a remote-tracking branch. */
     readonly name: string;
-    /** Commit the branch points at. */
+    /** Commit the branch points at, pinned for this snapshot. */
     readonly hash: string;
     readonly kind: 'local' | 'remote';
     /** True for the checked-out local branch. */
     readonly isCurrent: boolean;
+}
+/**
+ * What one exact branch read actually used. The Host resolves the tip once and
+ * checks the same commit against search and glob filters before it returns the
+ * history, so the Client never has to reimplement Git matching or carry a
+ * judgement made for an older tip. Present only for exact branch reads.
+ */
+export interface GitGraphBranchFocus {
+    /** Full ref requested by the Client. */
+    readonly ref: string;
+    /** Effective tip of the ref in this snapshot; null when the ref disappeared. */
+    readonly tip: string | null;
+    /** Search that matches this tip, or an empty string when it had to be cleared. */
+    readonly search: string;
+    /** Glob patterns that still select this branch, or an empty list when dropped. */
+    readonly glob: string[];
 }
 /** The bounded, replayable result sent from the Host tool to the Client view. */
 export interface GitGraphSnapshot {
@@ -68,6 +84,8 @@ export interface GitGraphSnapshot {
     readonly hasMore: boolean;
     /** Search reached its scan limit; a missing match is not proof of absence. */
     readonly searchTruncated: boolean;
+    /** Exact-branch read diagnostics; omitted from ordinary and glob-only reads. */
+    readonly focus?: GitGraphBranchFocus;
 }
 /** How the Host orders the returned commit stream. */
 export type GitGraphSort = 'date' | 'author-date' | 'topological';
@@ -84,6 +102,11 @@ export interface GitGraphInput {
      * can share the same display name.
      */
     readonly branches?: string[];
+    /**
+     * Strict intent for a branch-context **Focus and locate** action. Ordinary
+     * exact-branch reads omit it and keep the normal search/result contract.
+     */
+    readonly locate?: true;
     /** Free-text search applied to hash, subject, author, email, ref name and date. */
     readonly search?: string;
     readonly sort?: GitGraphSort;

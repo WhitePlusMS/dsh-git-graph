@@ -1,0 +1,24 @@
+{
+  "required": [
+    "typecheck", "unit-tests", "git-tip-race", "stale-menu-race", "build", "pack",
+    "git-before", "install", "unpack", "package-entries", "baseline-gestures",
+    "keyboard-copy-and-focus", "precise-focus-and-details", "narrow-resize-and-dismiss",
+    "non-branches-and-submodule", "slow-copy-and-live-tip", "git-after", "git-unchanged",
+    "host-registered", "source-stable", "web-stopped", "port-closed"
+  ],
+  "cases": [
+    "full", "typecheck", "unit-tests", "unit-failures", "git-tip-race", "stale-menu-race",
+    "build", "pack", "package-entries", "baseline-gestures", "keyboard-copy-and-focus",
+    "precise-focus-and-details", "narrow-resize-and-dismiss", "non-branches-and-submodule", "slow-copy-and-live-tip"
+  ],
+  "singleCommit": true,
+  "artifacts": ["archive", "installedClient", "unpackedClient"],
+  "generated": ["lib"],
+  "anchors": {
+    "src/client/GitGraphView.tsx": ["function GitGraphContent(", "function GitGraphView(", "const findStep", "function refMatches"],
+    "src/git.ts": ["function loadGitGraph(", "function commitMatchesSearch(", "function parseBranches("],
+    "src/runtime.ts": ["const GRAPH_OUTPUT_SCHEMA"],
+    "src/typert.shared.ts": ["const gitGraphSnapshotSchema"],
+    "src/typert.host.ts": ["const TYPERT"]
+  }
+}

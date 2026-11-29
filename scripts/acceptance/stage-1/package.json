@@ -1,0 +1,8 @@
+{
+  "name": "git-graph-stage-1-acceptance",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "1.65.1"
+  }
+}
