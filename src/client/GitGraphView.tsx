@@ -3,11 +3,12 @@ import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { GitGraphAvatar, GitGraphAvatarRequest, GitGraphAvatarResult } from '../domain.ts'
-import type { GitGraphRepositories } from '../domain.ts'
+import type { GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryId, GitGraphRepositories } from '../domain.ts'
 import type { GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphRef, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from '../domain.ts'
-import { branchRef, localBranchNameFromRef, localBranchRefFromName, MAX_BRANCH_FILTER, MAX_COMMITS, remoteTrackingNameFromRef, WORKTREE_HASH } from '../domain.ts'
+import { branchRef, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_REPOSITORY_SCAN_DEPTH, normalizeRepositoryPath, remoteTrackingNameFromRef, repositoryIgnoreKey, WORKTREE_HASH } from '../domain.ts'
 import { layoutGraph, type GraphLayout } from './graph-layout.ts'
 import { loadBranchPreferences, saveBranchPreferences, loadDisplaySettings, saveDisplaySettings, fileChangeReviewKey, DEFAULT_DISPLAY_SETTINGS, COLUMN_LIMITS, clampColumnWidth, type BranchStartup, type CommitColumn, type GitGraphBranchPreset, type GitGraphDisplaySettings, type GraphDateFormat, type GraphLineStyle, type GraphPalette, type GraphRefFilter } from './settings.ts'
+import { DEFAULT_REPOSITORY_PREFERENCES, isRepositoryHidden, loadRepositoryPreferences, nextRepository, saveRepositoryPreferences, type RepositoryPreferences } from './repository-preferences.ts'
 import { useFileReview, type FileReviewState } from './file-review.ts'
 import { commitDate, graphDisplayWidth, graphRowHeight, referenceLabels, visibleColumns } from './presentation.ts'
 import { avatarEmail, useAvatars } from './avatars.ts'
@@ -34,7 +35,8 @@ interface GitGraphReaders {
 }
 
 export interface GitGraphViewInjected {
-  readonly repositories: (signal: AbortSignal) => Promise<RemoteResult<GitGraphRepositories>>
+  readonly repositories: (request: GitGraphRepositoriesRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphRepositories>>
+  readonly addRepository: (request: GitGraphAddRepositoryRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphAddRepositoryResult>>
   readonly forRepository: (repository: string | null) => GitGraphReaders
   readonly canOpenWorkspacePath?: ((signal: AbortSignal) => Promise<RemoteResult<boolean>>) | undefined
   readonly openWorkspacePath?: ((path: string, signal: AbortSignal) => Promise<RemoteResult<unknown>>) | undefined
@@ -2730,9 +2732,9 @@ function Dropdown({ label, tall = false, repository = false, children }: {
   )
 }
 
-function RepositoryGlyph({ submodule }: { readonly submodule: boolean }) {
+function RepositoryGlyph({ kind }: { readonly kind: GitGraphRepository['kind'] }) {
   return <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d={submodule ? 'M2 5h4l1.2 1.3H14v6.1H2zM8 8v3m-1.5-1.5h3' : 'M3 3.3h10v9.5H3a1 1 0 0 1-1-1V4.3a1 1 0 0 1 1-1ZM2 10.5h11M5 5.9h4'} />
+    <path d={kind === 'submodule' ? 'M2 5h4l1.2 1.3H14v6.1H2zM8 8v3m-1.5-1.5h3' : 'M3 3.3h10v9.5H3a1 1 0 0 1-1-1V4.3a1 1 0 0 1 1-1ZM2 10.5h11M5 5.9h4'} />
   </svg>
 }
 
@@ -2740,31 +2742,107 @@ function repositoryName(path: string): string {
   return path.split(/[/\\]/u).filter(Boolean).at(-1) ?? path
 }
 
-function RepositoryMenu({ repositories, current, onSelect }: {
+function repositoryTitle(repository: GitGraphRepository): string {
+  return repository.path
+}
+
+/** The top bar keeps the old basename for direct submodules, while workspace rows stay full paths. */
+function repositoryTriggerLabel(repository: GitGraphRepository): string {
+  if (repository.id?.startsWith('sub:') === true) return repositoryName(repository.path)
+  return repository.label
+}
+
+function repositoryAddErrorText(t: GitGraphTranslate, code: string, message: string): string {
+  if (code === 'gitGraph/invalid-repository-path') return t('repository.addErrorInvalid')
+  if (code === 'gitGraph/repository-outside-workspace') return t('repository.addErrorOutside')
+  if (code === 'gitGraph/repository-not-root') return t('repository.addErrorNotRoot')
+  if (code === 'gitGraph/repository-permission') return t('repository.addErrorPermission')
+  if (code === 'gitGraph/repository-unavailable') return t('repository.addErrorUnavailable')
+  if (code === 'gitGraph/not-repository') return t('repository.addErrorNotGit')
+  return t('repository.addErrorGeneric', { message })
+}
+
+/**
+ * The repository surface reuses the existing dropdown and native form/buttons.
+ * The list is a menu; depth and path inputs keep their own arrow-key behavior,
+ * so keyboard navigation never moves between repository rows from a field.
+ */
+function RepositoryMenu({ repositories, current, ignored, scanDepth, scanning, addError, addPending,
+  onDepth, onScan, onSelect, onRemove, onRestoreMain, onAdd, onClearAddError }: {
   readonly repositories: GitGraphRepositories
-  readonly current: string | null
-  readonly onSelect: (repository: string | null) => void
+  readonly current: GitGraphRepositoryId | undefined
+  readonly ignored: readonly string[]
+  readonly scanDepth: number
+  readonly scanning: boolean
+  readonly addError: string | undefined
+  readonly addPending: boolean
+  readonly onDepth: (depth: number) => void
+  readonly onScan: () => void
+  readonly onSelect: (repository: GitGraphRepositoryId) => void
+  readonly onRemove: (repository: GitGraphRepository) => void
+  readonly onRestoreMain: () => void
+  readonly onAdd: (path: string) => Promise<boolean>
+  readonly onClearAddError: () => void
 }) {
   const t = useText()
   const list = useRef<HTMLUListElement>(null)
-  useLayoutEffect(() => { list.current?.querySelector<HTMLButtonElement>('[aria-current="true"]')?.focus() }, [])
-  const row = (path: string | null, label: string, available: boolean) => {
-    const selected = path === current
-    return <li key={path}>
-      <button type="button" className={`${css.branchRow} ${css.repositoryRow}${selected ? ` ${css.branchRowActive}` : ''}`}
-        aria-current={selected ? 'true' : undefined} disabled={!available} title={path ?? repositories.main ?? label}
-        onClick={() => onSelect(path)}>
-        <RepositoryGlyph submodule={path !== null} />
-        <span className={css.branchRowName}>{label}</span>
+  const depthInput = useRef<HTMLInputElement>(null)
+  const [path, setPath] = useState('')
+  const [localError, setLocalError] = useState<string>()
+  const visible = repositories.repositories.filter(repository => !isRepositoryHidden(repository, ignored))
+  const main = visible.filter(repository => repository.kind === 'main')
+  const submodules = visible.filter(repository => repository.kind === 'submodule')
+  const workspace = visible.filter(repository => repository.kind === 'workspace')
+  const mainRecord = repositories.repositories.find(repository => repository.kind === 'main')
+  const restoreMain = ignored.includes('main') && mainRecord?.available === true
+  useLayoutEffect(() => {
+    const target = list.current?.querySelector<HTMLButtonElement>('[aria-current="true"]')
+      ?? list.current?.querySelector<HTMLButtonElement>('[data-repository-select]:not(:disabled)')
+      ?? depthInput.current
+    target?.focus()
+  }, [])
+  const row = (repository: GitGraphRepository) => {
+    const selected = repository.id === current
+    return <li key={repositoryIgnoreKey(repository.id)} className={css.repositoryRowItem}>
+      <button type="button" data-repository-select
+        className={`${css.branchRow} ${css.repositoryRow}${selected ? ` ${css.branchRowActive}` : ''}`}
+        aria-current={selected ? 'true' : undefined} disabled={!repository.available}
+        title={repositoryTitle(repository)}
+        onClick={() => onSelect(repository.id)}>
+        <RepositoryGlyph kind={repository.kind} />
+        <span className={css.branchRowName}>{repository.label}</span>
         {selected && <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" className={css.repositoryCheck} aria-hidden="true"><path d="m3.5 8 2.8 2.8 6.2-6.2" /></svg>}
-        {!available && <span className={css.repositoryUnavailable}>{t('repository.uninitialized')}</span>}
+        {!repository.available && <span className={css.repositoryUnavailable}>{t('repository.uninitialized')}</span>}
+      </button>
+      <button type="button" className={css.repositoryRemove}
+        aria-label={t('repository.remove', { path: repository.label })}
+        title={t('repository.remove', { path: repository.label })}
+        onClick={() => {
+          onRemove(repository)
+          requestAnimationFrame(() => list.current?.querySelector<HTMLButtonElement>('[data-repository-select]:not(:disabled)')?.focus())
+        }}>
+        <CloseGlyph />
       </button>
     </li>
   }
+  const group = (title: string, entries: readonly GitGraphRepository[]) => entries.length === 0 ? null : <>
+    <li className={css.sheetGroupTitle}>{title}</li>
+    {entries.map(row)}
+  </>
   return <Dropdown label={t('repository.switch')} repository>
+    <div className={css.repositoryScan}>
+      <label htmlFor="dsh-git-graph-scan-depth">{t('repository.scanDepth')}</label>
+      <input ref={depthInput} id="dsh-git-graph-scan-depth" type="number" min={0} max={MAX_REPOSITORY_SCAN_DEPTH} step={1}
+        value={scanDepth} disabled={scanning}
+        onChange={event => onDepth(Number(event.target.value))} />
+      <button type="button" className={css.secondaryButton} onClick={onScan} disabled={scanning}>
+        {scanning ? t('repository.scanning') : t('repository.scan')}
+      </button>
+    </div>
     <ul className={css.branchList} ref={list} onKeyDown={event => {
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-      const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+      if (!(event.target instanceof HTMLElement) || event.target.dataset.repositorySelect === undefined) return
+      const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-repository-select]:not(:disabled)'))
       if (options.length === 0) return
       event.preventDefault()
       event.stopPropagation()
@@ -2772,11 +2850,46 @@ function RepositoryMenu({ repositories, current, onSelect }: {
       const step = event.key === 'ArrowDown' ? 1 : -1
       options[(index + step + options.length) % options.length]?.focus()
     }}>
-      <li className={css.sheetGroupTitle}>{t('repository.main')}</li>
-      {repositories.main !== null && row(null, repositoryName(repositories.main), true)}
-      <li className={css.sheetGroupTitle}>{t('repository.submodules')}</li>
-      {repositories.submodules.map(module => row(module.path, module.path, module.available))}
+      {visible.length === 0 && !restoreMain && <li className={css.repositoryEmpty}>{t('repository.empty')}</li>}
+      {restoreMain && <>
+        <li className={css.sheetGroupTitle}>{t('repository.main')}</li>
+        <li className={css.repositoryRowItem}>
+          <button type="button" data-repository-select className={`${css.branchRow} ${css.repositoryRow}`}
+            onClick={onRestoreMain}>
+            <RepositoryGlyph kind="main" />
+            <span className={css.branchRowName}>{t('repository.restoreMain')}</span>
+          </button>
+        </li>
+      </>}
+      {group(t('repository.main'), main)}
+      {group(t('repository.submodules'), submodules)}
+      {group(t('repository.workspace'), workspace)}
     </ul>
+    <form className={css.repositoryAdd} onSubmit={event => {
+      event.preventDefault()
+      const normalized = normalizeRepositoryPath(path)
+      if (normalized === null) {
+        setLocalError(t('repository.addErrorInvalid'))
+        return
+      }
+      setLocalError(undefined)
+      void onAdd(normalized)
+    }}>
+      <label htmlFor="dsh-git-graph-add-path">{t('repository.addPath')}</label>
+      <div className={css.repositoryAddRow}>
+        <input id="dsh-git-graph-add-path" type="text" value={path} disabled={addPending}
+          placeholder="frontend/shared" autoComplete="off" spellCheck={false}
+          onChange={event => {
+            setPath(event.target.value)
+            setLocalError(undefined)
+            onClearAddError()
+          }} />
+        <button type="submit" className={css.secondaryButton} disabled={addPending}>
+          {addPending ? t('repository.adding') : t('repository.add')}
+        </button>
+      </div>
+      {(localError ?? addError) !== undefined && <div className={css.repositoryError} role="alert">{localError ?? addError}</div>}
+    </form>
   </Dropdown>
 }
 
@@ -2999,58 +3112,247 @@ function ColumnContextMenu({ point, display, sort, onDisplay, onSort, onClose }:
 
 export function GitGraphView(props: Props) {
   return <TextContext.Provider value={props.t}>
-    <GitGraphRepositoriesView key={props.sessionId} repositories={props.repositories} forRepository={props.forRepository}
+    <GitGraphRepositoriesView key={props.sessionId} repositories={props.repositories} addRepository={props.addRepository}
+      forRepository={props.forRepository}
       canOpenWorkspacePath={props.canOpenWorkspacePath} openWorkspacePath={props.openWorkspacePath} />
   </TextContext.Provider>
 }
 
-function GitGraphRepositoriesView({ repositories, forRepository, canOpenWorkspacePath, openWorkspacePath }: GitGraphViewInjected) {
+/** A missing/foreign listing must never make the page itself unrenderable. */
+function listedRepositories(listing: GitGraphRepositories | undefined): readonly GitGraphRepository[] {
+  return Array.isArray(listing?.repositories) ? listing.repositories : []
+}
+
+function mergeRepository(entries: readonly GitGraphRepository[], entry: GitGraphRepository): GitGraphRepository[] {
+  const index = entries.findIndex(repository => repository.id === entry.id)
+  if (index < 0) return [...entries, entry]
+  return entries.map((repository, current) => current === index ? entry : repository)
+}
+
+function GitGraphRepositoriesView({ repositories, addRepository, forRepository, canOpenWorkspacePath, openWorkspacePath }: GitGraphViewInjected) {
+  const t = useText()
   const [listing, setListing] = useState<GitGraphRepositories>()
-  const [repository, setRepository] = useState<string | null>(null)
+  const [workspace, setWorkspace] = useState<string>()
+  const [preferences, setPreferences] = useState<RepositoryPreferences>()
+  const preferencesRef = useRef<RepositoryPreferences>()
+  preferencesRef.current = preferences
+  const preferencesTouched = useRef(false)
+  const [appliedDepth, setAppliedDepth] = useState(0)
+  const [repository, setRepository] = useState<GitGraphRepositoryId | undefined>(undefined)
   const [revision, setRevision] = useState(0)
   const [listingError, setListingError] = useState<string>()
-  const focusOnSwitch = useRef(false)
-  const readers = useMemo(() => forRepository(repository), [forRepository, repository])
-  const refreshRepositories = useCallback(() => setRevision(value => value + 1), [])
+  const [listingPending, setListingPending] = useState(false)
+  const [addError, setAddError] = useState<string>()
+  const [addPending, setAddPending] = useState(false)
+  const [focusRepository, setFocusRepository] = useState(0)
+  const addController = useRef<AbortController>()
+  const listingGeneration = useRef(0)
+  const readers = useMemo(() => forRepository(repository ?? null), [forRepository, repository])
+
+  // Bootstrap depth 0 once to learn the canonical workspace, then apply that
+  // workspace's saved depth and explicit additions. Every later request is
+  // bounded by the same request DTO the Host validates.
   useEffect(() => {
     const controller = new AbortController()
+    const generation = ++listingGeneration.current
+    let alive = true
     setListingError(undefined)
+    setListingPending(true)
+    const request: GitGraphRepositoriesRequest = workspace === undefined
+      ? { scanDepth: 0, added: preferencesTouched.current ? preferencesRef.current?.added ?? [] : [] }
+      : { scanDepth: appliedDepth, added: preferencesRef.current?.added ?? [] }
     void (async () => {
       try {
-        const result = await repositories(controller.signal)
-        if (controller.signal.aborted) return
+        const result = await repositories(request, controller.signal)
+        if (!alive || controller.signal.aborted || generation !== listingGeneration.current) return
         if (!result.ok) throw new Error(result.error.message)
         setListing(result.value)
-        setRepository(current => current === null || result.value.submodules.some(module => module.path === current && module.available) ? current : null)
+        let ignored = preferencesRef.current?.ignored ?? []
+        if (workspace === undefined) {
+          const stored = preferencesTouched.current && preferencesRef.current !== undefined
+            ? preferencesRef.current : loadRepositoryPreferences(result.value.workspace)
+          preferencesRef.current = stored
+          setWorkspace(result.value.workspace)
+          setPreferences(stored)
+          setAppliedDepth(stored.scanDepth)
+          // Select with the newly read ignore set, not the empty initial state.
+          ignored = stored.ignored
+        }
+        setRepository(current => nextRepository(listedRepositories(result.value), current, ignored))
       } catch (cause: unknown) {
-        if (!controller.signal.aborted) setListingError(cause instanceof Error ? cause.message : String(cause))
+        if (alive && !controller.signal.aborted && generation === listingGeneration.current) {
+          setListingError(cause instanceof Error ? cause.message : String(cause))
+        }
+      } finally {
+        if (alive && !controller.signal.aborted && generation === listingGeneration.current) setListingPending(false)
       }
     })()
-    return () => controller.abort()
-  }, [repositories, revision])
+    return () => {
+      alive = false
+      controller.abort()
+    }
+  }, [repositories, revision, workspace, appliedDepth])
+
+  // An explicit add outlives ordinary list refreshes. It is cancelled only when
+  // this page/session unmounts, or when a newer add supersedes it.
+  useEffect(() => () => {
+    addController.current?.abort()
+    addController.current = undefined
+  }, [])
+
+  useEffect(() => {
+    if (workspace === undefined || preferences === undefined) return
+    saveRepositoryPreferences(workspace, preferences)
+  }, [workspace, preferences])
+
+  // Ignored or unavailable selections fall to a valid repository, or to the
+  // deliberate no-selection state. The Host still revalidates every read.
+  useEffect(() => {
+    if (listing === undefined || preferences === undefined) return
+    setRepository(current => nextRepository(listedRepositories(listing), current, preferences.ignored))
+  }, [listing, preferences])
+
+  const refreshRepositories = useCallback(() => {
+    setAppliedDepth(preferencesRef.current?.scanDepth ?? 0)
+    setRevision(value => value + 1)
+  }, [])
+
+  const changeDepth = useCallback((depth: number) => {
+    const bounded = Number.isFinite(depth)
+      ? Math.max(0, Math.min(MAX_REPOSITORY_SCAN_DEPTH, Math.trunc(depth)))
+      : 0
+    preferencesTouched.current = true
+    const base = preferencesRef.current ?? DEFAULT_REPOSITORY_PREFERENCES
+    const next = { ...base, scanDepth: bounded }
+    preferencesRef.current = next
+    setPreferences(next)
+  }, [])
+
+  const add = useCallback(async (path: string): Promise<boolean> => {
+    addController.current?.abort()
+    const controller = new AbortController()
+    addController.current = controller
+    setAddError(undefined)
+    setAddPending(true)
+    try {
+      const result = await addRepository({ path }, controller.signal)
+      if (controller.signal.aborted) return false
+      if (!result.ok) {
+        setAddError(repositoryAddErrorText(t, result.error.code, result.error.message))
+        return false
+      }
+      const entry = result.value.repository
+      preferencesTouched.current = true
+      const base = preferencesRef.current ?? DEFAULT_REPOSITORY_PREFERENCES
+      const ignored = base.ignored.filter(key => key !== repositoryIgnoreKey(entry.id))
+      const added = entry.kind === 'workspace'
+        ? [...base.added.filter(item => item !== entry.path), entry.path].slice(0, MAX_ADDED_REPOSITORIES)
+        : [...base.added]
+      const next = { ...base, ignored, added }
+      preferencesRef.current = next
+      setPreferences(next)
+      // Invalidate any list response already in flight before showing the
+      // validated entry; the replacement list then includes it as well.
+      listingGeneration.current += 1
+      setListing(current => current === undefined ? current : { ...current, repositories: mergeRepository(listedRepositories(current), entry) })
+      setRepository(entry.id)
+      setFocusRepository(value => value + 1)
+      setRevision(value => value + 1)
+      return true
+    } catch (cause: unknown) {
+      if (!controller.signal.aborted && addController.current === controller) {
+        setAddError(t('repository.addErrorGeneric', { message: cause instanceof Error ? cause.message : String(cause) }))
+      }
+      return false
+    } finally {
+      if (addController.current === controller) {
+        addController.current = undefined
+        setAddPending(false)
+      }
+    }
+  }, [addRepository, t])
+
+  const remove = useCallback((entry: GitGraphRepository) => {
+    preferencesTouched.current = true
+    const base = preferencesRef.current ?? DEFAULT_REPOSITORY_PREFERENCES
+    const key = repositoryIgnoreKey(entry.id)
+    const ignored = base.ignored.includes(key) ? [...base.ignored] : [...base.ignored, key]
+    const added = entry.kind === 'workspace' ? base.added.filter(path => path !== entry.path) : [...base.added]
+    const next = { ...base, ignored, added }
+    preferencesRef.current = next
+    setPreferences(next)
+    if (listing !== undefined) {
+      const fallback = nextRepository(listedRepositories(listing), repository, ignored, true)
+      if (fallback !== repository) {
+        setRepository(fallback)
+        setFocusRepository(value => value + 1)
+      }
+    }
+  }, [listing, repository])
+
+  const select = useCallback((next: GitGraphRepositoryId) => {
+    setRepository(next)
+    setFocusRepository(value => value + 1)
+  }, [])
+
+  /** Restore the already discovered main repository without touching its worktree. */
+  const restoreMain = useCallback(() => {
+    const main = listedRepositories(listing).find(repository => repository.kind === 'main' && repository.available)
+    const base = preferencesRef.current ?? DEFAULT_REPOSITORY_PREFERENCES
+    if (main === undefined || !base.ignored.includes('main')) return
+    preferencesTouched.current = true
+    const next = { ...base, ignored: base.ignored.filter(key => key !== 'main') }
+    preferencesRef.current = next
+    setPreferences(next)
+    setRepository(null)
+    setFocusRepository(value => value + 1)
+  }, [listing])
 
   // Remount on repository change so every child cleans up in-flight reads and
   // local selections before any results from the new repository can render.
-  return <GitGraphContent key={repository ?? ''} {...readers} canOpenWorkspacePath={canOpenWorkspacePath} openWorkspacePath={openWorkspacePath}
-    repository={repository} repositories={listing}
-    listingError={listingError} refreshRepositories={refreshRepositories} restoreRepositoryFocus={focusOnSwitch.current}
-    onRepository={next => { focusOnSwitch.current = true; setRepository(next) }} />
+  return <GitGraphContent key={repository === undefined ? 'none' : repository ?? 'main'} {...readers}
+    canOpenWorkspacePath={canOpenWorkspacePath} openWorkspacePath={openWorkspacePath}
+    repository={repository ?? null} unselected={repository === undefined}
+    autoSelectFirst={repository === null || repository?.startsWith('sub:') === true} repositories={listing}
+    ignored={preferences?.ignored ?? []} scanDepth={preferences?.scanDepth ?? 0} scanning={listingPending}
+    addError={addError} addPending={addPending}
+    listingError={listingError} refreshRepositories={refreshRepositories} repositoryFocus={focusRepository}
+    onDepth={changeDepth} onScan={refreshRepositories} onClearAddError={() => setAddError(undefined)}
+    onAddRepository={add} onRemoveRepository={remove} onRestoreMain={restoreMain}
+    onRepository={select} />
 }
 
 interface RepositoryControls {
   readonly repository: string | null
+  /** True when no valid repository should be read, even though the entry stays usable. */
+  readonly unselected: boolean
+  /** Preserve first-row auto-selection for main and submodule pages. */
+  readonly autoSelectFirst: boolean
   readonly repositories: GitGraphRepositories | undefined
+  readonly ignored: readonly string[]
+  readonly scanDepth: number
+  readonly scanning: boolean
+  readonly addError: string | undefined
+  readonly addPending: boolean
   readonly listingError: string | undefined
-  readonly restoreRepositoryFocus: boolean
   readonly refreshRepositories: () => void
-  readonly onRepository: (repository: string | null) => void
+  readonly repositoryFocus: number
+  readonly onDepth: (depth: number) => void
+  readonly onScan: () => void
+  readonly onClearAddError: () => void
+  readonly onAddRepository: (path: string) => Promise<boolean>
+  readonly onRemoveRepository: (repository: GitGraphRepository) => void
+  readonly onRestoreMain: () => void
+  readonly onRepository: (repository: GitGraphRepositoryId) => void
   readonly canOpenWorkspacePath?: ((signal: AbortSignal) => Promise<RemoteResult<boolean>>) | undefined
   readonly openWorkspacePath?: ((path: string, signal: AbortSignal) => Promise<RemoteResult<unknown>>) | undefined
 }
 
 function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorkingTree, readWorkingTreeFile, compare, metadata, avatars: readAvatars, checkout, trackingCheckout,
   canOpenWorkspacePath, openWorkspacePath,
-  repository, repositories, listingError, refreshRepositories, restoreRepositoryFocus, onRepository }: GitGraphReaders & RepositoryControls) {
+  repository, unselected = false, autoSelectFirst = true, repositories, ignored = [], scanDepth = 0, scanning = false,
+  addError, addPending = false, listingError, refreshRepositories, repositoryFocus = 0, onDepth, onScan, onClearAddError,
+  onAddRepository, onRemoveRepository, onRestoreMain, onRepository }: GitGraphReaders & RepositoryControls) {
   const t = useText()
   const [snapshot, setSnapshot] = useState<GitGraphSnapshot | undefined>()
   const [selectedHash, setSelectedHash] = useState<string>()
@@ -3090,7 +3392,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const [firstParent, setFirstParent] = useState(false)
   const [branchGlob, setBranchGlob] = useState('')
   const [sort, setSort] = useState<'date' | 'author-date' | 'topological'>('date')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!unselected)
   const [error, setError] = useState<string>()
   const [viewingFile, setViewingFile] = useState<{ hash: string; change: GitGraphFileChange; baseHash?: string }>()
   const [comparison, setComparison] = useState<ComparisonState>()
@@ -3198,7 +3500,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     // Remember that the first visible commit was chosen for the user. One click
     // on that row opens (rather than closes) details when the worktree is dirty,
     // while a second explicit click still toggles it closed.
-    autoSelected.current = firstRead && preferred === undefined && value.commits.length > 0
+    autoSelected.current = firstRead && autoSelectFirst && preferred === undefined && value.commits.length > 0
     // Undefined can mean the user is reading the working tree or has closed
     // details. Refresh must preserve that choice, rather than open row one.
     setSelectedHash(current => locatedHash.current !== undefined && current === locatedHash.current && preferred === undefined
@@ -3206,8 +3508,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       : preferred !== undefined && value.commits.some(commit => commit.hash === preferred)
         ? preferred
         : value.commits.some(commit => commit.hash === current)
-          ? current : firstRead ? value.commits[0]?.hash : undefined)
-  }, [])
+          ? current : firstRead && autoSelectFirst ? value.commits[0]?.hash : undefined)
+  }, [autoSelectFirst])
 
   const applyRead = useCallback((outcome: SnapshotRead) => {
     if (outcome.kind === 'superseded') return
@@ -3396,10 +3698,14 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const refreshAll = () => { refreshRepositories(); refresh() }
 
   useLayoutEffect(() => {
-    if (restoreRepositoryFocus) repositoryTrigger.current?.focus()
-  }, [restoreRepositoryFocus])
+    if ((repositoryFocus ?? 0) > 0) repositoryTrigger.current?.focus()
+  }, [repositoryFocus])
 
   useEffect(() => {
+    if (unselected) {
+      setLoading(false)
+      return
+    }
     const request = createRequest(maxCommits, selectedRefs, branchGlob)
     const key = queryKey(request)
     if (skipQuery.current !== undefined) {
@@ -3410,7 +3716,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       skipQuery.current = undefined
     }
     void load(request)
-  }, [load, createRequest, maxCommits, selectedRefs, branchGlob, readRevision])
+  }, [load, createRequest, maxCommits, selectedRefs, branchGlob, readRevision, unselected])
 
   useEffect(() => {
     mounted.current = true
@@ -3473,6 +3779,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   // Repository metadata is one read per snapshot: it feeds graph tag labels,
   // stash nodes, reachability and both detail panels without per-node Git work.
   useEffect(() => {
+    if (unselected) return
     let cancelled = false
     const controller = new AbortController()
     void metadata(controller.signal).then(result => {
@@ -3480,7 +3787,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       if (result.ok) setGraphMetadata(result.value)
     }).catch(() => { /* metadata failure is surfaced by the metadata strip */ })
     return () => { cancelled = true; controller.abort() }
-  }, [metadata, readRevision])
+  }, [metadata, readRevision, unselected])
 
   const allCommits = useMemo(() => {
     if (snapshot === undefined) return []
@@ -3769,8 +4076,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     invalidateLocate()
     if (hash === selectedHash) {
       if (autoSelected.current && snapshot?.workingTree.changed === true) {
-        // The initial auto-selection is not a user collapse gesture. Keep the
-        // details open on the first explicit click, then allow normal toggling.
+        // The initial auto-selection is not a user collapse gesture when the
+        // worktree row shares the page. Keep details on the first click.
         autoSelected.current = false
         return
       }
@@ -4731,11 +5038,21 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   </>
 
   const branches = snapshot?.branches
-  const canSwitchRepository = repositories?.main != null && repositories.submodules.length > 0
-  const repositoryLabel = canSwitchRepository ? repositoryName(repository ?? repositories.main ?? '') : ''
-  const statusLabel = snapshot === undefined ? t('status.loadingWorkspace')
-    : snapshot.state === 'not-git' ? t('status.notGit')
-      : snapshot.workingTree.changed ? t('status.dirty') : t('status.clean')
+  const selectedRepository = listedRepositories(repositories).find(entry =>
+    entry.id === repository && !isRepositoryHidden(entry, ignored))
+  const repositoryLabel = unselected ? t('repository.none')
+    : (selectedRepository !== undefined ? repositoryTriggerLabel(selectedRepository)
+      : repository === null ? repositoryName(repositories?.main ?? '')
+        : repository.startsWith('sub:') ? repositoryName(repository.slice(4)) : repository.slice(3))
+      || t('repository.none')
+  const repositoryTooltip = selectedRepository !== undefined
+    ? repositoryTitle(selectedRepository) : snapshot?.path ?? repositoryLabel
+  const menuRepositories: GitGraphRepositories = repositories !== undefined && Array.isArray(repositories.repositories)
+    ? repositories : { workspace: '', main: null, repositories: [] }
+  const statusLabel = unselected ? t('repository.none')
+    : snapshot === undefined ? t('status.loadingWorkspace')
+      : snapshot.state === 'not-git' ? t('status.notGit')
+        : snapshot.workingTree.changed ? t('status.dirty') : t('status.clean')
 
   return (
     <BranchMenuContext.Provider value={openBranchMenu}>
@@ -4761,14 +5078,14 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           we are, and the two actions that are not about narrowing the graph. */}
       <header className={css.header}>
         <div className={css.headerMain}>
-          {canSwitchRepository && (
-            <button type="button" ref={repositoryTrigger} className={`${css.branchButton} ${css.repositoryButton}`}
-            data-git-graph-dropdown-trigger onClick={event => { sheetTrigger.current = event.currentTarget; setSheet(current => current === 'repository' ? undefined : 'repository') }}
-              aria-expanded={sheet === 'repository'} aria-haspopup="dialog"
-              aria-label={t('repository.current', { name: repositoryLabel })} title={snapshot?.path ?? repositoryLabel}>
-              <RepositoryGlyph submodule={repository !== null} /><span className={css.branchName}>{repositoryLabel}</span><ChevronGlyph />
-            </button>
-          )}
+          <button type="button" ref={repositoryTrigger} className={`${css.branchButton} ${css.repositoryButton}`}
+            data-git-graph-dropdown-trigger data-repository-trigger
+            onClick={event => { sheetTrigger.current = event.currentTarget; setSheet(current => current === 'repository' ? undefined : 'repository') }}
+            aria-expanded={sheet === 'repository'} aria-haspopup="dialog"
+            aria-label={unselected ? t('repository.switch') : t('repository.current', { name: repositoryLabel })}
+            title={repositoryTooltip}>
+            <RepositoryGlyph kind={selectedRepository?.kind ?? 'main'} /><span className={css.branchName}>{repositoryLabel}</span><ChevronGlyph />
+          </button>
           {snapshot !== undefined && snapshot.state !== 'not-git' && (
             <button type="button" ref={branchTrigger} className={css.branchButton} data-detached={snapshot.branch === null}
               data-git-graph-dropdown-trigger data-git-graph-branch-trigger
@@ -4782,7 +5099,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           {snapshot !== undefined && (
             <span className={snapshot.workingTree.changed ? css.dirty : css.clean} title={statusLabel} role="img" aria-label={statusLabel} />
           )}
-          {!canSwitchRepository && <span className={css.path} title={snapshot?.path}>{snapshot?.path ?? t('status.loadingWorkspace')}</span>}
         </div>
         <div className={css.toolbarActions} role="toolbar" aria-label={t('toolbar.aria')}>
           <button ref={findTrigger} type="button" className={css.iconButton} onClick={() => { if (findOpen) closeFind(); else setFindOpen(true) }}
@@ -4800,12 +5116,18 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         {/* Menus are absolutely positioned children of the bar, so they hang
             below it without disturbing its single-line layout, and the graph
             stays visible behind them. */}
-        {sheet === 'repository' && canSwitchRepository && (
-          <RepositoryMenu repositories={repositories} current={repository} onSelect={next => {
-            setSheet(undefined)
-            if (next === repository) repositoryTrigger.current?.focus()
-            else onRepository(next)
-          }} />
+        {sheet === 'repository' && (
+          <RepositoryMenu repositories={menuRepositories} current={unselected ? undefined : repository} ignored={ignored}
+            scanDepth={scanDepth} scanning={scanning} addError={addError} addPending={addPending}
+            onDepth={onDepth} onScan={onScan} onClearAddError={onClearAddError}
+            onSelect={next => { setSheet(undefined); onRepository(next) }}
+            onRemove={onRemoveRepository}
+            onRestoreMain={() => { setSheet(undefined); onRestoreMain() }}
+            onAdd={async path => {
+              const added = await onAddRepository(path)
+              if (added) setSheet(undefined)
+              return added
+            }} />
         )}
         {sheet === 'branch' && branches !== undefined && (
           <BranchMenu branches={branches} focused={focusedBranch} selectedRefs={selectedRefs} presets={presets} fallback={() => branchTrigger.current}
@@ -4929,6 +5251,9 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         {refFilter !== 'all' && <div className={css.hint} role="status">{t('refs.filterHint')}</div>}
         {refFilter === 'remote' && <div className={css.hint}>{t('refs.remoteHint')}</div>}
         {loading && snapshot === undefined && <div className={css.pending}>{t('status.loadingGraph')}</div>}
+        {!loading && error === undefined && unselected && (
+          <div className={css.pending} data-repository-empty>{t('repository.noneHint')}</div>
+        )}
         {!loading && error === undefined && snapshot !== undefined && visibleCommits.length === 0 && (
           <div className={css.pending}>
             {snapshot.state === 'not-git' && t('status.notGit')}

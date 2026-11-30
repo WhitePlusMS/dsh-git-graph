@@ -117,22 +117,71 @@ export interface GitGraphInput {
 }
 /** Graph options shared by the sidebar and model tool, without an arbitrary browser path. */
 export type GitGraphQuery = Omit<GitGraphInput, 'path'>;
-/** null selects the session repository; a string identifies a direct indexed Git repository. */
+/**
+ * null selects the session repository. Non-main values are validated
+ * repository identifiers: `sub:<path>` is a direct indexed submodule of the
+ * session repository, and `ws:<path>` is a worktree root relative to the
+ * session's DSH workspace. Paths are canonical, `/`-separated and never
+ * absolute.
+ */
+export type GitGraphRepositoryId = string | null;
+/** null selects the session repository; a string identifies one validated worktree. */
 export interface GitGraphRepositoryScope {
-    readonly repository: string | null;
+    readonly repository: GitGraphRepositoryId;
 }
 export interface GitGraphRepositoryRequest<T> extends GitGraphRepositoryScope {
     readonly input: T;
 }
-export interface GitGraphSubmodule {
-    /** Git path relative to the session repository's root. */
+export type GitGraphRepositoryKind = 'main' | 'submodule' | 'workspace';
+/** One selectable repository, with the exact identity the Client round-trips. */
+export interface GitGraphRepository {
+    readonly id: GitGraphRepositoryId;
+    /**
+     * Main: its absolute worktree root. Submodules: path relative to the session
+     * repository root. Workspace repositories: path relative to the workspace.
+     */
     readonly path: string;
+    /** Main uses the directory name; every other kind uses its relative path. */
+    readonly label: string;
+    readonly kind: GitGraphRepositoryKind;
     readonly available: boolean;
+    /** True only when this workspace repository was explicitly added. */
+    readonly added: boolean;
 }
 export interface GitGraphRepositories {
+    /** Canonical DSH workspace root used for discovery and persisted preferences. */
+    readonly workspace: string;
     readonly main: string | null;
-    readonly submodules: GitGraphSubmodule[];
+    /** Main, direct submodules, nested submodules and scanned workspace repositories. */
+    readonly repositories: GitGraphRepository[];
 }
+/** Bounded discovery request; `added` values are workspace-relative paths. */
+export interface GitGraphRepositoriesRequest {
+    readonly scanDepth: number;
+    readonly added: readonly string[];
+}
+export interface GitGraphAddRepositoryRequest {
+    /** Workspace-relative path to a repository's own Git worktree root. */
+    readonly path: string;
+}
+export interface GitGraphAddRepositoryResult {
+    readonly repository: GitGraphRepository;
+}
+export declare const MAX_REPOSITORY_SCAN_DEPTH = 5;
+export declare const MAX_ADDED_REPOSITORIES = 100;
+export declare const MAX_REPOSITORY_PATH_LENGTH = 1024;
+/** One relative repository path, independent of the host platform separator. */
+export declare function isRepositoryPath(path: string): boolean;
+/** Normalize one user-entered workspace-relative path, or reject it. */
+export declare function normalizeRepositoryPath(value: string): string | null;
+export declare function repositoryId(kind: 'submodule' | 'workspace', path: string): string;
+export declare function isRepositoryId(id: string): boolean;
+export declare function parseRepositoryId(id: string): {
+    readonly kind: 'submodule' | 'workspace';
+    readonly path: string;
+} | null;
+/** A persisted ignore slot can also name the session's main repository. */
+export declare function repositoryIgnoreKey(id: GitGraphRepositoryId): string;
 /** GPG signature status of a commit or annotated tag (matches %G? codes). */
 export type GitGraphSignatureStatus = 'G' | 'U' | 'X' | 'Y' | 'R' | 'E' | 'B';
 /** GPG signature detail for a commit or annotated tag. */

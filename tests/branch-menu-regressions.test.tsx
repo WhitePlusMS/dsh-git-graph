@@ -111,7 +111,7 @@ async function render(): Promise<void> {
   const props = {
     t,
     sessionId: 'session',
-    repositories: async () => ok({ main: '/repo', submodules: [] }),
+    repositories: async () => ok({ workspace: '/repo', main: '/repo', repositories: [{ id: null, path: '/repo', label: 'repo', kind: 'main', available: true, added: false }] }),
     forRepository: () => fixture.readers,
   } as unknown as Parameters<typeof GitGraphView>[0]
   act(() => { root.render(<GitGraphView {...props} />) })

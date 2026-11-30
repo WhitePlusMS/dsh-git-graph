@@ -18,13 +18,17 @@ import type {
   GitGraphSnapshot,
   GitGraphWorkingTreeChanges,
   GitGraphWorkingTreeFileRequest,
+  GitGraphAddRepositoryRequest,
+  GitGraphAddRepositoryResult,
   GitGraphRepositories,
+  GitGraphRepositoriesRequest,
   GitGraphRepositoryRequest,
   GitGraphRepositoryScope,
   GitGraphTrackingCheckoutRequest,
   GitGraphTrackingCheckoutResult,
 } from './domain.ts'
 import {
+  gitGraphAddRepositoryInvocation,
   gitGraphCheckoutInvocation,
   gitGraphCompareInvocation,
   gitGraphDescriptors,
@@ -40,7 +44,8 @@ import {
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespace$6769744772617068 {
-    repositories: (agentId: SessionId, request: Record<string, never>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphRepositories>>
+    repositories: (agentId: SessionId, request: GitGraphRepositoriesRequest, signal?: AbortSignal) => Promise<RemoteResult<GitGraphRepositories>>
+    addRepository: (agentId: SessionId, request: GitGraphAddRepositoryRequest, signal?: AbortSignal) => Promise<RemoteResult<GitGraphAddRepositoryResult>>
     avatars: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphAvatarRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphAvatarResult>>
     read: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphQuery>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphSnapshot>>
     readCommit: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCommitRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCommitDetails>>
@@ -55,7 +60,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   }
 
   interface TypertRemoteMap {
-    'gitGraph/repositories': (agentId: SessionId, request: Record<string, never>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphRepositories>>
+    'gitGraph/repositories': (agentId: SessionId, request: GitGraphRepositoriesRequest, signal?: AbortSignal) => Promise<RemoteResult<GitGraphRepositories>>
+    'gitGraph/addRepository': (agentId: SessionId, request: GitGraphAddRepositoryRequest, signal?: AbortSignal) => Promise<RemoteResult<GitGraphAddRepositoryResult>>
     'gitGraph/avatars': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphAvatarRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphAvatarResult>>
     'gitGraph/read': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphQuery>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphSnapshot>>
     'gitGraph/readCommit': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCommitRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCommitDetails>>
@@ -74,7 +80,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   }
 
   interface TypertRemoteScopeMap {
-    'agent:gitGraph/repositories': (request: Record<string, never>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphRepositories>>
+    'agent:gitGraph/repositories': (request: GitGraphRepositoriesRequest, signal?: AbortSignal) => Promise<RemoteResult<GitGraphRepositories>>
+    'agent:gitGraph/addRepository': (request: GitGraphAddRepositoryRequest, signal?: AbortSignal) => Promise<RemoteResult<GitGraphAddRepositoryResult>>
     'agent:gitGraph/avatars': (request: GitGraphRepositoryRequest<GitGraphAvatarRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphAvatarResult>>
     'agent:gitGraph/read': (request: GitGraphRepositoryRequest<GitGraphQuery>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphSnapshot>>
     'agent:gitGraph/readCommit': (request: GitGraphRepositoryRequest<GitGraphCommitRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCommitDetails>>
@@ -96,6 +103,7 @@ export const TYPERT_REMOTE: TypertRemoteContribution = {
 }
 
 export {
+  gitGraphAddRepositoryInvocation,
   gitGraphReadCommitInvocation,
   gitGraphFileInvocation,
   gitGraphFileDiffInvocation,

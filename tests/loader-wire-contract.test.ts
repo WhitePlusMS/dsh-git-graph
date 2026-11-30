@@ -159,11 +159,14 @@ afterAll(() => rmSync(workspace, { recursive: true, force: true }))
 
 describe('real loader output through the Host and Client codecs', () => {
   it('repositories: real discovery output carries a live submodule entry', async () => {
-    const result = await loadRepositories(ctx, repo, signal)
+    const result = await loadRepositories(ctx, repo, { scanDepth: 0, added: [] }, signal)
     // Real discovery resolves the main worktree and finds the initialized module.
-    expect(result.submodules).toEqual([{ path: 'packages/子模块 lib', available: true }])
+    expect(result.repositories).toContainEqual({
+      id: 'sub:packages/子模块 lib', path: 'packages/子模块 lib', label: 'packages/子模块 lib',
+      kind: 'submodule', available: true, added: false,
+    })
     expect(result.main).not.toBeNull()
-    assertBothFaces('repositories', {}, result)
+    assertBothFaces('repositories', { scanDepth: 0, added: [] }, result)
   })
 
   it('readCommit: real commit details include rename, delete and binary changes', async () => {

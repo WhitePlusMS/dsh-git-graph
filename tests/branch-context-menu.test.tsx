@@ -52,7 +52,7 @@ const SNAPSHOT: GitGraphSnapshot = {
   searchTruncated: false,
 }
 
-const REPOSITORIES: GitGraphRepositories = { main: '/repo', submodules: [] }
+const REPOSITORIES: GitGraphRepositories = { workspace: '/repo', main: '/repo', repositories: [{ id: null, path: '/repo', label: 'repo', kind: 'main', available: true, added: false }] }
 
 function translate(key: string, params?: Record<string, string | number>): string {
   const template = (en as Record<string, string>)[key] ?? key

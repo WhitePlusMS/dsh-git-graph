@@ -157,8 +157,15 @@ export const css = {
   repositoryButton: 'dsh-git-graph-repository-button',
   repositoryDropdown: 'dsh-git-graph-repository-dropdown',
   repositoryRow: 'dsh-git-graph-repository-row',
+  repositoryRowItem: 'dsh-git-graph-repository-row-item',
   repositoryCheck: 'dsh-git-graph-repository-check',
   repositoryUnavailable: 'dsh-git-graph-repository-unavailable',
+  repositoryRemove: 'dsh-git-graph-repository-remove',
+  repositoryScan: 'dsh-git-graph-repository-scan',
+  repositoryEmpty: 'dsh-git-graph-repository-empty',
+  repositoryAdd: 'dsh-git-graph-repository-add',
+  repositoryAddRow: 'dsh-git-graph-repository-add-row',
+  repositoryError: 'dsh-git-graph-repository-error',
   branchLabel: 'dsh-git-graph-branch-label',
   branchName: 'dsh-git-graph-branch-name',
   iconButton: 'dsh-git-graph-icon-button',
@@ -328,6 +335,35 @@ const CSS = `
 .dsh-git-graph-repository-row:disabled > svg { color: inherit; }
 .dsh-git-graph-repository-row > .dsh-git-graph-repository-check { color: var(--dsw-alias-link); stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
 .dsh-git-graph-repository-unavailable { flex: none; font-size: 12px; }
+.dsh-git-graph-repository-row-item { display: flex; align-items: stretch; gap: 2px; }
+.dsh-git-graph-repository-row-item > .dsh-git-graph-repository-row { flex: 1 1 auto; min-width: 0; }
+.dsh-git-graph-repository-remove {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 28px; min-height: 34px; padding: 0; border: 0; border-radius: 5px;
+  background: transparent; color: var(--git-graph-tertiary); cursor: pointer;
+}
+.dsh-git-graph-repository-remove:hover { background: var(--git-graph-hover); color: var(--git-graph-text); }
+.dsh-git-graph-repository-remove:focus-visible { outline: 2px solid var(--dsw-alias-link); outline-offset: -2px; }
+.dsh-git-graph-repository-scan,
+.dsh-git-graph-repository-add {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 6px 10px; border-bottom: 1px solid var(--git-graph-border); font-size: 12px;
+}
+.dsh-git-graph-repository-add { border-top: 1px solid var(--git-graph-border); border-bottom: 0; }
+.dsh-git-graph-repository-scan label,
+.dsh-git-graph-repository-add label { color: var(--git-graph-secondary); }
+.dsh-git-graph-repository-scan input,
+.dsh-git-graph-repository-add input {
+  min-width: 0; height: 28px; padding: 0 7px;
+  border: 1px solid var(--git-graph-border); border-radius: 5px;
+  background: var(--git-graph-bg); color: var(--git-graph-text); font: inherit;
+}
+.dsh-git-graph-repository-scan input[type='number'] { width: 58px; }
+.dsh-git-graph-repository-scan .dsh-git-graph-secondary-button { margin-left: auto; }
+.dsh-git-graph-repository-add-row { display: flex; flex: 1 1 100%; gap: 6px; }
+.dsh-git-graph-repository-add-row input { flex: 1 1 auto; }
+.dsh-git-graph-repository-empty { padding: 8px 10px; color: var(--git-graph-tertiary); font-size: 12px; }
+.dsh-git-graph-repository-error { flex: 1 1 100%; color: var(--dsw-alias-state-error-label, #d33); font-size: 12px; }
 /* Same identity as the button, but not interactive: used when the Host cannot
    list branches, so the current branch stays readable without a dead control. */
 .dsh-git-graph-branch-label {

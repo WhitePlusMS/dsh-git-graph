@@ -105,7 +105,11 @@ describe('gitGraph/read boundary contract', () => {
   it('accepts an exact branch focus in the request', () => {
     const { request } = readBoundary()
     expect(() => request.parse({ repository: null, input: { maxCommits: 50, sort: 'date', branches: ['refs/heads/feature'] } })).not.toThrow()
-    expect(() => request.parse({ repository: 'packages/module', input: { branches: [] } })).not.toThrow()
+    expect(() => request.parse({ repository: 'sub:packages/module', input: { branches: [] } })).not.toThrow()
+    expect(() => request.parse({ repository: 'ws:frontend/shared', input: { branches: [] } })).not.toThrow()
+    for (const repository of ['packages/module', '/repo', 'sub:', 'ws:../outside', 'sub:../outside', 'ws:has\\\\backslash']) {
+      expect(() => request.parse({ repository, input: { branches: [] } })).toThrow()
+    }
   })
 
   it('accepts only the strict locate intent', () => {

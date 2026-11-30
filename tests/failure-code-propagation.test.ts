@@ -7,8 +7,9 @@ import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   GitGraphError, GitObjectMissingError, GitOutputLimitError, GitSubmoduleUnavailableError,
-  loadFile, loadWorkingTreeChanges, resolveSubmodule,
+  loadFile, loadWorkingTreeChanges, resolveRepository,
 } from '../src/git.ts'
+import { repositoryId } from '../src/domain.ts'
 import { GitGraphRemoteService } from '../src/remote-service.ts'
 import { AvatarStore } from '../src/avatars.ts'
 
@@ -143,7 +144,7 @@ describe('layer: loader — the typed classes the adapter keys on', () => {
 
     const realCtx = { subprocess: realSubprocess() } as unknown as Context
     // A path that the index never recorded cannot be resolved as a module.
-    await expect(resolveSubmodule(realCtx, repo, 'not-a-submodule', signal)).rejects.toBeInstanceOf(GitSubmoduleUnavailableError)
+    await expect(resolveRepository(realCtx, repo, repositoryId('submodule', 'not-a-submodule'), signal)).rejects.toBeInstanceOf(GitSubmoduleUnavailableError)
   }, 20000)
 })
 
@@ -183,7 +184,7 @@ describe('layer: loader + adapter — each reachable code keeps its declared val
   }, 20000)
 
   it('maps an unavailable submodule to gitGraph/submodule-unavailable', async () => {
-    // Reached: real git, real repository discovery -> resolveSubmodule throws
+    // Reached: real git, real repository discovery -> resolveRepository throws
     // GitSubmoduleUnavailableError inside the adapter's own read callback, so
     // the mapping is exercised on the path a real sidebar request takes.
     const service = serviceWith(realSubprocess())

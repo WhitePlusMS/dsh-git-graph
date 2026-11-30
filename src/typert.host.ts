@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { COMMIT_HASH_PATTERN, localBranchNameFromRef, localBranchRefFromName, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, remoteTrackingNameFromRef, WORKTREE_HASH } from './domain.ts'
+import { isRepositoryId, isRepositoryPath, COMMIT_HASH_PATTERN, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_REPOSITORY_PATH_LENGTH, MAX_REPOSITORY_SCAN_DEPTH, remoteTrackingNameFromRef, WORKTREE_HASH } from './domain.ts'
 import { createGitGraphInvocation, TYPERT_PACKAGE, validFileText } from './typert.shared.ts'
 
 /** Host-only zod codecs required by dsh-typert-loader for RPC registration. */
@@ -229,13 +229,28 @@ const hostTrackingCheckoutResultSchema = z.object({
   created: z.boolean(),
 }).strict()
 
-const hostEmptyInputSchema = z.object({}).strict()
-const repository = z.string().nullable()
+const repository = z.string().refine(isRepositoryId, 'a validated repository identifier').nullable()
+const repositoryPath = z.string().max(MAX_REPOSITORY_PATH_LENGTH).refine(isRepositoryPath, 'a workspace-relative repository path')
 const hostRepositoryScopeSchema = z.object({ repository }).strict()
+const hostRepositorySchema = z.object({
+  id: repository,
+  path: z.string().min(1),
+  label: z.string().min(1),
+  kind: z.enum(['main', 'submodule', 'workspace']),
+  available: z.boolean(),
+  added: z.boolean(),
+}).strict().refine(value => (value.kind === 'main') === (value.id === null))
 const hostRepositoriesSchema = z.object({
+  workspace: z.string().min(1),
   main: z.string().nullable(),
-  submodules: z.array(z.object({ path: z.string(), available: z.boolean() }).strict()),
+  repositories: z.array(hostRepositorySchema).max(200),
 }).strict()
+const hostRepositoriesRequestSchema = z.object({
+  scanDepth: z.number().int().min(0).max(MAX_REPOSITORY_SCAN_DEPTH),
+  added: z.array(repositoryPath).max(MAX_ADDED_REPOSITORIES),
+}).strict()
+const hostAddRepositoryRequestSchema = z.object({ path: repositoryPath }).strict()
+const hostAddRepositoryResultSchema = z.object({ repository: hostRepositorySchema }).strict()
 const repositoryRequestSchema = (input: z.ZodType) => z.object({ repository, input }).strict()
 
 const hostAvatarRequestSchema = z.object({ hashes: z.array(hashSchema).min(1).max(MAX_AVATAR_BATCH), source: z.enum(['auto', 'gravatar']) }).strict()
@@ -250,7 +265,11 @@ const hostAvatarResultSchema = z.object({ avatars: z.array(hostAvatarSchema).max
 export const gitGraphHostDescriptors = [
   createGitGraphInvocation({
     method: 'repositories', inputSymbol: 'GitGraphRepositoriesRequest', resultSymbol: 'GitGraphRepositories',
-    schemas: { input: hostEmptyInputSchema, result: hostRepositoriesSchema, sessionId: z.string() },
+    schemas: { input: hostRepositoriesRequestSchema, result: hostRepositoriesSchema, sessionId: z.string() },
+  }),
+  createGitGraphInvocation({
+    method: 'addRepository', inputSymbol: 'GitGraphAddRepositoryRequest', resultSymbol: 'GitGraphAddRepositoryResult',
+    schemas: { input: hostAddRepositoryRequestSchema, result: hostAddRepositoryResultSchema, sessionId: z.string() },
   }),
   createGitGraphInvocation({
     method: 'avatars', inputSymbol: 'GitGraphAvatarRequest', resultSymbol: 'GitGraphAvatarResult',

@@ -7,6 +7,8 @@ import { GitGraphView } from '../src/client/GitGraphView.tsx'
 import { en } from '../src/client/locales.ts'
 import { DEFAULT_DISPLAY_SETTINGS, type GitGraphDisplaySettings } from '../src/client/settings.ts'
 import type {
+  GitGraphAddRepositoryRequest,
+  GitGraphAddRepositoryResult,
   GitGraphBranch,
   GitGraphCheckoutRequest,
   GitGraphCheckoutResult,
@@ -14,6 +16,7 @@ import type {
   GitGraphCommitDetails,
   GitGraphQuery,
   GitGraphRepositories,
+  GitGraphRepository,
   GitGraphSnapshot,
 } from '../src/domain.ts'
 
@@ -58,7 +61,14 @@ const SUB_SNAPSHOT: GitGraphSnapshot = {
   branches: [{ name: 'sub-main', hash: HASH_MAIN, kind: 'local', isCurrent: true }],
   workingTree: { changed: false, summary: '' }, commits: [COMMITS[0]!], hasMore: false, searchTruncated: false,
 }
-const REPOSITORIES: GitGraphRepositories = { main: '/repo', submodules: [{ path: 'sub', available: true }] }
+const REPOSITORIES: GitGraphRepositories = {
+  workspace: '/repo',
+  main: '/repo',
+  repositories: [
+    { id: null, path: '/repo', label: 'repo', kind: 'main', available: true, added: false },
+    { id: 'sub:sub', path: 'sub', label: 'sub', kind: 'submodule', available: true, added: false },
+  ],
+}
 const CHECKOUT_RESULT: GitGraphCheckoutResult = {
   ref: 'refs/heads/feature', branch: 'feature', head: HASH_FEATURE, alreadyCurrent: false,
 }
@@ -95,20 +105,31 @@ interface CheckoutRecord {
   readonly request: GitGraphCheckoutRequest
   readonly signal: AbortSignal
 }
+interface AddRecord {
+  readonly path: string
+  readonly signal: AbortSignal
+}
+type AddReader = (request: GitGraphAddRepositoryRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphAddRepositoryResult>>
 interface Harness {
   readonly props: () => ViewProps
   readonly reads: ReadRecord[]
   readonly checkouts: CheckoutRecord[]
+  readonly adds: AddRecord[]
   readonly setCurrent: (snapshot: GitGraphSnapshot) => void
+  readonly setListing: (listing: GitGraphRepositories) => void
   readonly setCheckoutHandler: (handler: CheckoutReader) => void
+  readonly setAddHandler: (handler: AddReader) => void
   readonly setReadHook: (hook: (request: GitGraphQuery, repository: string | null) => GitGraphSnapshot | RemoteResult<GitGraphSnapshot>) => void
 }
 
 function harness(initial: GitGraphSnapshot, afterCheckout: GitGraphSnapshot = NEXT_SNAPSHOT): Harness {
   const reads: ReadRecord[] = []
   const checkouts: CheckoutRecord[] = []
+  const adds: AddRecord[] = []
+  let listing = REPOSITORIES
   let current = initial
   let readHook: ((request: GitGraphQuery, repository: string | null) => GitGraphSnapshot | RemoteResult<GitGraphSnapshot>) | undefined
+  let addHandler: AddReader = async () => failed('unexpected add')
   let checkoutHandler: CheckoutReader = async (request, _signal) => {
     current = afterCheckout
     return ok({ ...CHECKOUT_RESULT, ref: request.ref, branch: request.ref.replace('refs/heads/', ''), head: afterCheckout.head ?? CHECKOUT_RESULT.head })
@@ -120,7 +141,7 @@ function harness(initial: GitGraphSnapshot, afterCheckout: GitGraphSnapshot = NE
         reads.push({ repository, request })
         const hooked = readHook?.(request, repository)
         if (hooked !== undefined) return 'ok' in hooked ? hooked : ok(hooked)
-        return ok(repository === 'sub' ? SUB_SNAPSHOT : current)
+        return ok(repository === 'sub:sub' ? SUB_SNAPSHOT : current)
       },
       readCommit: async ({ hash }) => ok(detailsFor(hash)),
       readFile: unused,
@@ -137,7 +158,11 @@ function harness(initial: GitGraphSnapshot, afterCheckout: GitGraphSnapshot = NE
     return {
       sessionId: 'session',
       t,
-      repositories: async () => ok(REPOSITORIES),
+      repositories: async () => ok(listing),
+      addRepository: async (request: GitGraphAddRepositoryRequest, signal: AbortSignal) => {
+        adds.push({ path: request.path, signal })
+        return addHandler(request, signal)
+      },
       forRepository: readersFor,
     } as unknown as ViewProps
   }
@@ -145,8 +170,11 @@ function harness(initial: GitGraphSnapshot, afterCheckout: GitGraphSnapshot = NE
     props,
     reads,
     checkouts,
+    adds,
     setCurrent: snapshot => { current = snapshot },
+    setListing: value => { listing = value },
     setCheckoutHandler: handler => { checkoutHandler = handler },
+    setAddHandler: handler => { addHandler = handler },
     setReadHook: hook => { readHook = hook },
   }
 }
@@ -367,7 +395,7 @@ describe('branch checkout actions', () => {
       return ok({ ...CHECKOUT_RESULT, ref: request.ref })
     })
     view.setReadHook((request, repository) => {
-      if (repository === 'sub') return SUB_SNAPSHOT
+      if (repository === 'sub:sub') return SUB_SNAPSHOT
       if (request.branches?.includes('refs/heads/feature')) return checkedOut ? NEXT_SNAPSHOT : SNAPSHOT
       if (request.branches?.includes('refs/heads/main')) {
         return checkedOut ? { ...NEXT_SNAPSHOT, commits: [COMMITS[0]!] } : { ...SNAPSHOT, commits: [COMMITS[0]!] }
@@ -420,7 +448,7 @@ describe('branch checkout actions', () => {
       return ok({ ...CHECKOUT_RESULT, ref: request.ref })
     })
     view.setReadHook((_request, repository) => {
-      if (repository === 'sub') return SUB_SNAPSHOT
+      if (repository === 'sub:sub') return SUB_SNAPSHOT
       if (checkedOut && failRead) {
         failRead = false
         return failed<GitGraphSnapshot>('read failed')
@@ -493,5 +521,65 @@ describe('branch checkout actions', () => {
     await act(async () => { finish(ok(CHECKOUT_RESULT)); await Promise.resolve() })
     await settle()
     expect(host.querySelector('[data-checkout-feedback="success"]')).toBeNull()
+  })
+
+  it('does not read an ignored main on bootstrap and restores it from the list', async () => {
+    window.localStorage.setItem('dsh-git-graph:repos:/repo', JSON.stringify({
+      scanDepth: 0, added: [], ignored: ['main'],
+    }))
+    const view = harness(SNAPSHOT)
+    renderView(view.props())
+    await settle()
+    expect(view.reads).toHaveLength(0)
+    const trigger = required(host.querySelector<HTMLButtonElement>('button[data-repository-trigger]'))
+    expect(trigger.getAttribute('aria-label')).toBe(translate('repository.switch'))
+
+    act(() => { trigger.click() })
+    await settle()
+    const restore = required(Array.from(host.querySelectorAll<HTMLButtonElement>('[data-git-graph-dropdown] button'))
+      .find(button => button.textContent === translate('repository.restoreMain')) ?? null)
+    act(() => { restore.click() })
+    await settle()
+    expect(view.reads.some(read => read.repository === null)).toBe(true)
+    expect(host.querySelector(`button[aria-label="${translate('repository.current', { name: 'repo' })}"]`)).not.toBeNull()
+  })
+
+  it('keeps an explicit add alive across a repository-list refresh', async () => {
+    const view = harness(SNAPSHOT)
+    const addedRepository: GitGraphRepository = {
+      id: 'ws:frontend/shared', path: 'frontend/shared', label: 'frontend/shared',
+      kind: 'workspace', available: true, added: true,
+    }
+    let finishAdd!: (result: RemoteResult<GitGraphAddRepositoryResult>) => void
+    view.setAddHandler(async () => new Promise<RemoteResult<GitGraphAddRepositoryResult>>(resolve => { finishAdd = resolve }))
+    renderView(view.props())
+    await settle()
+
+    const trigger = required(host.querySelector<HTMLButtonElement>('button[data-repository-trigger]'))
+    act(() => { trigger.click() })
+    await settle()
+    const field = required(host.querySelector<HTMLInputElement>('input[id="dsh-git-graph-add-path"]'))
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      setter?.call(field, 'frontend/shared')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const form = required(field.closest('form'))
+    act(() => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+    await settle()
+    expect(view.adds).toHaveLength(1)
+    const addSignal = view.adds[0]!.signal
+
+    const scan = required(Array.from(host.querySelectorAll<HTMLButtonElement>('[data-git-graph-dropdown] button'))
+      .find(button => button.textContent === translate('repository.scan')) ?? null)
+    act(() => { scan.click() })
+    await settle()
+    expect(addSignal.aborted).toBe(false)
+
+    view.setListing({ ...REPOSITORIES, repositories: [...REPOSITORIES.repositories, addedRepository] })
+    await act(async () => { finishAdd(ok({ repository: addedRepository })); await Promise.resolve() })
+    await settle()
+    expect(addSignal.aborted).toBe(false)
+    expect(host.querySelector(`button[aria-label="${translate('repository.current', { name: 'frontend/shared' })}"]`)).not.toBeNull()
   })
 })

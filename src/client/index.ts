@@ -44,7 +44,8 @@ export function apply(ctx: Context): void {
       }
       const sessionRemote = () => ctx.get('remote.session') as SessionPathRemote
       return {
-        repositories: async signal => (await remote(signal)).repositories(sessionId, {}, signal),
+        repositories: async (request, signal) => (await remote(signal)).repositories(sessionId, request, signal),
+        addRepository: async (request, signal) => (await remote(signal)).addRepository(sessionId, request, signal),
         canOpenWorkspacePath: async signal => {
           signal.throwIfAborted()
           const result = await sessionRemote().canOpenWorkspacePath()

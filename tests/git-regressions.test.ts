@@ -6,8 +6,8 @@ import { pathToFileURL } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { MAX_SEARCH_COMMITS } from '../src/domain.ts'
-import { loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadRepositories, loadTags, loadWorkingTreeChanges, loadWorkingTreeFile, parseFileDiff, parseWorkingTreeStatus, resolveSubmodule } from '../src/git.ts'
+import { MAX_SEARCH_COMMITS, repositoryId } from '../src/domain.ts'
+import { loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadRepositories, loadTags, loadWorkingTreeChanges, loadWorkingTreeFile, parseFileDiff, parseWorkingTreeStatus, resolveRepository } from '../src/git.ts'
 import { summaryText } from '../src/runtime.ts'
 import { gitGraphSnapshotSchema } from '../src/typert.shared.ts'
 
@@ -104,7 +104,7 @@ describe('Git acquisition regressions', () => {
     }
     const scrubbedCtx = gitContext(parentEnv)
     const [repositories, graph] = await Promise.all([
-      loadRepositories(scrubbedCtx, repo, signal),
+      loadRepositories(scrubbedCtx, repo, { scanDepth: 0, added: [] }, signal),
       loadGitGraph(scrubbedCtx, { path: repo }, { signal }),
     ])
     expect(repositories.main).not.toBeNull()
@@ -347,12 +347,19 @@ describe('session repository and direct submodules', () => {
     mkdirSync(join(clone, 'ordinary'))
     git(join(clone, 'ordinary'), ['init', '-q'])
 
-    expect(await loadRepositories(ctx, workspace, signal)).toEqual({ main: null, submodules: [] })
-    expect(await loadRepositories(ctx, join(clone, 'packages'), signal)).toEqual({
-      main: realpathSync(clone),
-      submodules: [{ path: modulePath, available: true }, { path: missing, available: false }],
+    expect(await loadRepositories(ctx, workspace, { scanDepth: 0, added: [] }, signal)).toEqual({
+      workspace: realpathSync(workspace), main: null, repositories: [],
     })
-    const target = await resolveSubmodule(ctx, clone, modulePath, signal)
+    const packages = await loadRepositories(ctx, join(clone, 'packages'), { scanDepth: 0, added: [] }, signal)
+    expect(packages.workspace).toBe(realpathSync(join(clone, 'packages')))
+    expect(packages.main).toBe(realpathSync(clone))
+    expect(Object.fromEntries(packages.repositories.map(repository => [repository.id ?? 'main', repository.available]))).toEqual({
+      main: true,
+      [`sub:${modulePath}`]: true,
+      [`sub:${missing}`]: false,
+      [`ws:${modulePath.slice('packages/'.length)}/nested/history`]: true,
+    })
+    const target = await resolveRepository(ctx, clone, repositoryId('submodule', modulePath), signal)
     const graph = await loadGitGraph(ctx, { path: target }, { signal })
     expect(graph.branch).toBeNull()
     const child = graph.commits.find(entry => entry.subject === 'child update')
@@ -364,19 +371,30 @@ describe('session repository and direct submodules', () => {
     expect(diff.hunks.flatMap(hunk => hunk.lines).map(line => line.content)).toEqual(['child original', 'child updated'])
 
     for (const path of [missing, 'ordinary', `${modulePath}/nested/history`, '../module', source]) {
-      await expect(resolveSubmodule(ctx, clone, path, signal)).rejects.toThrow('所选子模块不可用')
+      await expect(resolveRepository(ctx, clone, repositoryId('submodule', path), signal)).rejects.toThrow('所选子模块不可用')
     }
     git(clone, ['submodule', 'deinit', '-f', '--', modulePath])
-    await expect(resolveSubmodule(ctx, clone, modulePath, signal)).rejects.toThrow('所选子模块不可用')
+    await expect(resolveRepository(ctx, clone, repositoryId('submodule', modulePath), signal)).rejects.toThrow('所选子模块不可用')
     // A manually embedded repo can already have a gitlink without a .gitmodules entry.
     git(clone, ['config', '-f', '.gitmodules', '--remove-section', `submodule.${modulePath}`])
-    expect((await loadRepositories(ctx, clone, signal)).submodules).toEqual([{ path: missing, available: false }])
+    expect(Object.fromEntries((await loadRepositories(ctx, clone, { scanDepth: 0, added: [] }, signal)).repositories
+      .map(repository => [repository.id ?? 'main', repository.available]))).toEqual({
+      main: true,
+      [`sub:${missing}`]: false,
+    })
     git(clone, ['-c', 'protocol.file.allow=always', 'clone', '-q', source, modulePath])
-    expect((await loadRepositories(ctx, clone, signal)).submodules).toEqual([
-      { path: modulePath, available: true }, { path: missing, available: false },
-    ])
-    await expect(resolveSubmodule(ctx, clone, modulePath, signal)).resolves.toBe(target)
+    expect(Object.fromEntries((await loadRepositories(ctx, clone, { scanDepth: 0, added: [] }, signal)).repositories
+      .map(repository => [repository.id ?? 'main', repository.available]))).toEqual({
+      main: true,
+      [`sub:${modulePath}`]: true,
+      [`sub:${missing}`]: false,
+    })
+    await expect(resolveRepository(ctx, clone, repositoryId('submodule', modulePath), signal)).resolves.toBe(target)
     unlinkSync(join(clone, '.gitmodules'))
-    expect((await loadRepositories(ctx, clone, signal)).submodules).toEqual([{ path: modulePath, available: true }])
+    expect(Object.fromEntries((await loadRepositories(ctx, clone, { scanDepth: 0, added: [] }, signal)).repositories
+      .map(repository => [repository.id ?? 'main', repository.available]))).toEqual({
+      main: true,
+      [`sub:${modulePath}`]: true,
+    })
   }, 20000)
 })

@@ -1,5 +1,5 @@
 import type { InvocationDescriptor, TypertSchema } from '@deepseek-ai/dsh-typert-protocol';
-import type { GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphFileDiff, GitGraphQuery, GitGraphRepositories, GitGraphSnapshot, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.js';
+import type { GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphFileDiff, GitGraphQuery, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphSnapshot, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.js';
 export declare const TYPERT_PACKAGE = "@whiteplusms/dsh-git-graph";
 /** Strict wire schemas intentionally use only the Typert `.parse()` contract. */
 export declare const gitGraphQuerySchema: TypertSchema<GitGraphQuery>;
@@ -24,8 +24,10 @@ export declare const gitGraphCheckoutResultSchema: TypertSchema<GitGraphCheckout
 export declare const gitGraphTrackingCheckoutRequestSchema: TypertSchema<GitGraphTrackingCheckoutRequest>;
 export declare const gitGraphTrackingCheckoutResultSchema: TypertSchema<GitGraphTrackingCheckoutResult>;
 export declare const gitGraphMetadataSchema: TypertSchema<import('./domain.js').GitGraphMetadata>;
-export declare const gitGraphEmptyInputSchema: TypertSchema<Record<string, never>>;
 export declare const gitGraphRepositoriesSchema: TypertSchema<GitGraphRepositories>;
+export declare const gitGraphRepositoriesRequestSchema: TypertSchema<GitGraphRepositoriesRequest>;
+export declare const gitGraphAddRepositoryRequestSchema: TypertSchema<GitGraphAddRepositoryRequest>;
+export declare const gitGraphAddRepositoryResultSchema: TypertSchema<GitGraphAddRepositoryResult>;
 export declare const gitGraphAvatarRequestSchema: TypertSchema<import('./domain.js').GitGraphAvatarRequest>;
 export declare const gitGraphAvatarResultSchema: TypertSchema<import('./domain.js').GitGraphAvatarResult>;
 export interface GitGraphInvocationSchemas {
@@ -41,6 +43,7 @@ interface InvocationSpec {
 }
 /** Build the shared endpoint metadata with a face-specific schema runtime. */
 export declare function createGitGraphInvocation(spec: InvocationSpec): InvocationDescriptor;
+export declare const gitGraphAddRepositoryInvocation: InvocationDescriptor;
 export declare const gitGraphInvocation: InvocationDescriptor;
 export declare const gitGraphReadCommitInvocation: InvocationDescriptor;
 export declare const gitGraphFileInvocation: InvocationDescriptor;
@@ -51,5 +54,5 @@ export declare const gitGraphCompareInvocation: InvocationDescriptor;
 export declare const gitGraphMetadataInvocation: InvocationDescriptor;
 export declare const gitGraphCheckoutInvocation: InvocationDescriptor;
 export declare const gitGraphTrackingCheckoutInvocation: InvocationDescriptor;
-export declare const gitGraphDescriptors: readonly [InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor];
+export declare const gitGraphDescriptors: readonly [InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor, InvocationDescriptor];
 export {};

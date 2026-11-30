@@ -19,13 +19,16 @@ import type {
   GitGraphSnapshot,
   GitGraphWorkingTreeChanges,
   GitGraphWorkingTreeFileRequest,
+  GitGraphAddRepositoryRequest,
+  GitGraphAddRepositoryResult,
   GitGraphRepositories,
+  GitGraphRepositoriesRequest,
   GitGraphRepositoryRequest,
   GitGraphRepositoryScope,
   GitGraphTrackingCheckoutRequest,
   GitGraphTrackingCheckoutResult,
 } from './domain.ts'
-import { checkoutLocalBranch, checkoutRemoteTrackingBranch, GitCheckoutError, GitObjectMissingError, GitOutputLimitError, GitSubmoduleUnavailableError, GitTrackingCheckoutError, loadAvatarAuthors, loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadMetadata, loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, resolveCheckoutRoot, resolveSubmodule } from './git.ts'
+import { addRepository, checkoutLocalBranch, checkoutRemoteTrackingBranch, GitCheckoutError, GitGraphError, GitObjectMissingError, GitOutputLimitError, GitRepositoryAddError, GitSubmoduleUnavailableError, GitTrackingCheckoutError, loadAvatarAuthors, loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadMetadata, loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, resolveCheckoutRoot, resolveRepository } from './git.ts'
 import { AvatarStore } from './avatars.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -33,6 +36,11 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'gitGraph/missing-object': Record<string, never>
     'gitGraph/output-limit': Record<string, never>
     'gitGraph/submodule-unavailable': Record<string, never>
+    'gitGraph/invalid-repository-path': Record<string, never>
+    'gitGraph/repository-outside-workspace': Record<string, never>
+    'gitGraph/repository-not-root': Record<string, never>
+    'gitGraph/repository-permission': Record<string, never>
+    'gitGraph/repository-unavailable': Record<string, never>
     'gitGraph/timeout': Record<string, never>
     'gitGraph/workspace-unavailable': Record<string, never>
     'gitGraph/not-repository': Record<string, never>
@@ -102,8 +110,24 @@ export class GitGraphRemoteService extends TypertRemoteService {
   }
 
   private target(agent: Agent, request: GitGraphRepositoryScope, signal: AbortSignal): string | Promise<string> {
-    const cwd = workspaceOf(agent)
-    return request.repository === null ? cwd : resolveSubmodule(this.hostContext, cwd, request.repository, signal)
+    return resolveRepository(this.hostContext, workspaceOf(agent), request.repository, signal)
+  }
+
+  /** Map one add refusal without exposing filesystem internals to the Client. */
+  private addFailure(error: unknown): never {
+    if (error instanceof GitRepositoryAddError) {
+      const code = error.category === 'invalid' ? 'gitGraph/invalid-repository-path'
+        : error.category === 'outside-workspace' ? 'gitGraph/repository-outside-workspace'
+          : error.category === 'not-worktree-root' ? 'gitGraph/repository-not-root'
+            : error.category === 'permission' ? 'gitGraph/repository-permission'
+              : error.category === 'not-repository' ? 'gitGraph/not-repository'
+                : 'gitGraph/repository-unavailable'
+      throw new RemoteError(code, error.message, {}, { cause: error })
+    }
+    if (error instanceof GitGraphError) {
+      throw new RemoteError('gitGraph/repository-unavailable', error.message, {}, { cause: error })
+    }
+    throw error
   }
 
   private async git<T>(signal: AbortSignal, read: (operation: AbortSignal) => Promise<T>): Promise<T> {
@@ -120,8 +144,20 @@ export class GitGraphRemoteService extends TypertRemoteService {
     }
   }
 
-  async repositories(agent: Agent, _request: Record<string, never>, signal: AbortSignal): Promise<GitGraphRepositories> {
-    return this.git(signal, operation => loadRepositories(this.hostContext, workspaceOf(agent), operation))
+  async repositories(agent: Agent, request: GitGraphRepositoriesRequest, signal: AbortSignal): Promise<GitGraphRepositories> {
+    return this.git(signal, operation => loadRepositories(this.hostContext, workspaceOf(agent), request, operation))
+  }
+
+  /** Validate one explicit workspace repository without registering Host state. */
+  async addRepository(agent: Agent, request: GitGraphAddRepositoryRequest, signal: AbortSignal): Promise<GitGraphAddRepositoryResult> {
+    try {
+      return {
+        repository: await this.git(signal, operation =>
+          addRepository(this.hostContext, workspaceOf(agent), request.path, operation)),
+      }
+    } catch (error: unknown) {
+      this.addFailure(error)
+    }
   }
 
   async read(agent: Agent, request: GitGraphRepositoryRequest<GitGraphQuery>, signal: AbortSignal): Promise<GitGraphSnapshot> {
@@ -232,7 +268,7 @@ export class GitGraphRemoteService extends TypertRemoteService {
     this.log.info('checkout requested: %s', request.input.ref)
     try {
       const cwd = checkoutWorkspaceOf(agent)
-      const targetPath = request.repository === null ? cwd : await resolveSubmodule(this.hostContext, cwd, request.repository, operation)
+      const targetPath = await resolveRepository(this.hostContext, cwd, request.repository, operation)
       const root = await resolveCheckoutRoot(this.hostContext, targetPath, operation)
       // A module that loses its gitfile between discovery and root resolution
       // must not fall through to the superproject. The selected submodule root
@@ -276,7 +312,7 @@ export class GitGraphRemoteService extends TypertRemoteService {
     this.log.info('tracking checkout requested: %s -> %s (%s)', input.ref, input.localBranch, input.mode)
     try {
       const cwd = checkoutWorkspaceOf(agent)
-      const targetPath = request.repository === null ? cwd : await resolveSubmodule(this.hostContext, cwd, request.repository, operation)
+      const targetPath = await resolveRepository(this.hostContext, cwd, request.repository, operation)
       const root = await resolveCheckoutRoot(this.hostContext, targetPath, operation)
       if (request.repository !== null && root !== targetPath) {
         throw new GitSubmoduleUnavailableError('所选子模块已不可用，请刷新仓库列表')

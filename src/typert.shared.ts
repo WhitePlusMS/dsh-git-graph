@@ -1,7 +1,7 @@
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { InvocationDescriptor, TypertSchema } from '@deepseek-ai/dsh-typert-protocol'
-import type { GitGraphBranch, GitGraphBranchFocus, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphDiffLine, GitGraphFileDiff, GitGraphQuery, GitGraphRef, GitGraphRepositories, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphRepoState, GitGraphSnapshot, GitGraphSort, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.ts'
-import { COMMIT_HASH_PATTERN, localBranchNameFromRef, localBranchRefFromName, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, remoteTrackingNameFromRef, WORKTREE_HASH } from './domain.ts'
+import type { GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphBranch, GitGraphBranchFocus, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphDiffLine, GitGraphFileDiff, GitGraphQuery, GitGraphRef, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphRepoState, GitGraphSnapshot, GitGraphSort, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.ts'
+import { isRepositoryId, isRepositoryPath, COMMIT_HASH_PATTERN, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_REPOSITORY_PATH_LENGTH, MAX_REPOSITORY_SCAN_DEPTH, remoteTrackingNameFromRef, WORKTREE_HASH } from './domain.ts'
 
 // Namespace for this package's Remote contributions. It equals the npm package
 // name: scripts/verify-package.mjs asserts TYPERT_REMOTE.package === manifest.name.
@@ -521,33 +521,83 @@ function parseMetadata(value: unknown): import('./domain.ts').GitGraphMetadata {
   }
 }
 
-function parseEmptyInput(_value: unknown): Record<string, never> {
-  const object = objectAt(_value, '$')
-  rejectUnknown(object, [], '$')
-  return {}
-}
-
 export const gitGraphMetadataSchema: TypertSchema<import('./domain.ts').GitGraphMetadata> = { parse: parseMetadata }
-export const gitGraphEmptyInputSchema: TypertSchema<Record<string, never>> = { parse: parseEmptyInput }
+
+function parseRepository(value: unknown, path: string): GitGraphRepository {
+  const object = objectAt(value, path)
+  rejectUnknown(object, ['id', 'path', 'label', 'kind', 'available', 'added'], path)
+  const id = nullableStringAt(object.id, `${path}.id`)
+  if (id !== null && !isRepositoryId(id)) fail(`${path}.id`, 'a validated repository identifier')
+  const kind = stringAt(object.kind, `${path}.kind`)
+  if (kind !== 'main' && kind !== 'submodule' && kind !== 'workspace') fail(`${path}.kind`, 'main, submodule, or workspace')
+  const repositoryPath = stringAt(object.path, `${path}.path`)
+  if (repositoryPath.length === 0) fail(`${path}.path`, 'a non-empty path')
+  if (kind !== 'main' && !isRepositoryPath(repositoryPath)) fail(`${path}.path`, 'a relative repository path')
+  if ((kind === 'main') !== (id === null)) fail(`${path}.id`, 'null exactly for the main repository')
+  const label = stringAt(object.label, `${path}.label`)
+  if (label.length === 0) fail(`${path}.label`, 'a non-empty label')
+  return {
+    id,
+    path: repositoryPath,
+    label,
+    kind,
+    available: booleanAt(object.available, `${path}.available`),
+    added: booleanAt(object.added, `${path}.added`),
+  }
+}
 
 export const gitGraphRepositoriesSchema: TypertSchema<GitGraphRepositories> = { parse(value) {
   const object = objectAt(value, '$')
-  rejectUnknown(object, ['main', 'submodules'], '$')
-  return {
-    main: nullableStringAt(object.main, '$.main'),
-    submodules: arrayAt(object.submodules, '$.submodules').map((item, index) => {
-      const path = `$.submodules[${index}]`
-      const entry = objectAt(item, path)
-      rejectUnknown(entry, ['path', 'available'], path)
-      return { path: stringAt(entry.path, `${path}.path`), available: booleanAt(entry.available, `${path}.available`) }
-    }),
+  rejectUnknown(object, ['workspace', 'main', 'repositories'], '$')
+  const workspace = stringAt(object.workspace, '$.workspace')
+  if (workspace.length === 0) fail('$.workspace', 'a non-empty path')
+  const repositories = arrayAt(object.repositories, '$.repositories').map((item, index) => parseRepository(item, `$.repositories[${index}]`))
+  const identities = new Set<string>()
+  for (const repository of repositories) {
+    const identity = repository.id ?? 'main'
+    if (identities.has(identity)) fail('$.repositories', 'unique repository identifiers')
+    identities.add(identity)
   }
+  const main = nullableStringAt(object.main, '$.main')
+  if (main !== null && !repositories.some(repository => repository.kind === 'main' && repository.path === main)) {
+    fail('$.main', 'the main repository entry')
+  }
+  return { workspace, main, repositories }
+} }
+
+export const gitGraphRepositoriesRequestSchema: TypertSchema<GitGraphRepositoriesRequest> = { parse(value) {
+  const object = objectAt(value, '$')
+  rejectUnknown(object, ['scanDepth', 'added'], '$')
+  const scanDepth = integerAt(object.scanDepth, '$.scanDepth', 0, MAX_REPOSITORY_SCAN_DEPTH)
+  const added = arrayAt(object.added, '$.added').map((item, index) => {
+    const path = stringAt(item, `$.added[${index}]`)
+    if (!isRepositoryPath(path) || path.length > MAX_REPOSITORY_PATH_LENGTH) fail(`$.added[${index}]`, 'a workspace-relative repository path')
+    return path
+  })
+  if (added.length > MAX_ADDED_REPOSITORIES) fail('$.added', `at most ${MAX_ADDED_REPOSITORIES} paths`)
+  return { scanDepth, added }
+} }
+
+export const gitGraphAddRepositoryRequestSchema: TypertSchema<GitGraphAddRepositoryRequest> = { parse(value) {
+  const object = objectAt(value, '$')
+  rejectUnknown(object, ['path'], '$')
+  const path = stringAt(object.path, '$.path')
+  if (!isRepositoryPath(path) || path.length > MAX_REPOSITORY_PATH_LENGTH) fail('$.path', 'a workspace-relative repository path')
+  return { path }
+} }
+
+export const gitGraphAddRepositoryResultSchema: TypertSchema<GitGraphAddRepositoryResult> = { parse(value) {
+  const object = objectAt(value, '$')
+  rejectUnknown(object, ['repository'], '$')
+  return { repository: parseRepository(object.repository, '$.repository') }
 } }
 
 const repositoryScopeSchema: TypertSchema<GitGraphRepositoryScope> = { parse(value) {
   const object = objectAt(value, '$')
   rejectUnknown(object, ['repository'], '$')
-  return { repository: nullableStringAt(object.repository, '$.repository') }
+  const repository = nullableStringAt(object.repository, '$.repository')
+  if (repository !== null && !isRepositoryId(repository)) fail('$.repository', 'a validated repository identifier')
+  return { repository }
 } }
 
 /** Keep repository identity separate from file paths and graph options. */
@@ -555,7 +605,9 @@ function repositoryRequestSchema<T>(input: TypertSchema<T>): TypertSchema<GitGra
   return { parse(value) {
     const object = objectAt(value, '$')
     rejectUnknown(object, ['repository', 'input'], '$')
-    return { repository: nullableStringAt(object.repository, '$.repository'), input: input.parse(object.input) }
+    const repository = nullableStringAt(object.repository, '$.repository')
+    if (repository !== null && !isRepositoryId(repository)) fail('$.repository', 'a validated repository identifier')
+    return { repository, input: input.parse(object.input) }
   } }
 }
 
@@ -660,7 +712,14 @@ const gitGraphRepositoriesInvocation = createGitGraphInvocation({
   method: 'repositories',
   inputSymbol: 'GitGraphRepositoriesRequest',
   resultSymbol: 'GitGraphRepositories',
-  schemas: { input: gitGraphEmptyInputSchema, result: gitGraphRepositoriesSchema, sessionId: sessionIdSchema },
+  schemas: { input: gitGraphRepositoriesRequestSchema, result: gitGraphRepositoriesSchema, sessionId: sessionIdSchema },
+})
+
+export const gitGraphAddRepositoryInvocation = createGitGraphInvocation({
+  method: 'addRepository',
+  inputSymbol: 'GitGraphAddRepositoryRequest',
+  resultSymbol: 'GitGraphAddRepositoryResult',
+  schemas: { input: gitGraphAddRepositoryRequestSchema, result: gitGraphAddRepositoryResultSchema, sessionId: sessionIdSchema },
 })
 
 export const gitGraphInvocation = createGitGraphInvocation({
@@ -727,6 +786,7 @@ export const gitGraphTrackingCheckoutInvocation = createGitGraphInvocation({
 
 export const gitGraphDescriptors = [
   gitGraphRepositoriesInvocation,
+  gitGraphAddRepositoryInvocation,
   createGitGraphInvocation({
     method: 'avatars', inputSymbol: 'GitGraphAvatarRequest', resultSymbol: 'GitGraphAvatarResult',
     schemas: { input: repositoryRequestSchema(gitGraphAvatarRequestSchema), result: gitGraphAvatarResultSchema, sessionId: sessionIdSchema },

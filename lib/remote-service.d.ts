@@ -1,12 +1,17 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
-import type { GitGraphAvatarRequest, GitGraphAvatarResult, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommitDetails, GitGraphCommitRequest, GitGraphCompareRequest, GitGraphCompareResult, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphSnapshot, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest, GitGraphRepositories, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.js';
+import type { GitGraphAvatarRequest, GitGraphAvatarResult, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommitDetails, GitGraphCommitRequest, GitGraphCompareRequest, GitGraphCompareResult, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphSnapshot, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest, GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.js';
 declare module '@deepseek-ai/dsh-typert-protocol' {
     interface RemoteErrorDetailsMap {
         'gitGraph/missing-object': Record<string, never>;
         'gitGraph/output-limit': Record<string, never>;
         'gitGraph/submodule-unavailable': Record<string, never>;
+        'gitGraph/invalid-repository-path': Record<string, never>;
+        'gitGraph/repository-outside-workspace': Record<string, never>;
+        'gitGraph/repository-not-root': Record<string, never>;
+        'gitGraph/repository-permission': Record<string, never>;
+        'gitGraph/repository-unavailable': Record<string, never>;
         'gitGraph/timeout': Record<string, never>;
         'gitGraph/workspace-unavailable': Record<string, never>;
         'gitGraph/not-repository': Record<string, never>;
@@ -31,8 +36,12 @@ export declare class GitGraphRemoteService extends TypertRemoteService {
     private readonly checkouts;
     constructor(ctx: Context);
     private target;
+    /** Map one add refusal without exposing filesystem internals to the Client. */
+    private addFailure;
     private git;
-    repositories(agent: Agent, _request: Record<string, never>, signal: AbortSignal): Promise<GitGraphRepositories>;
+    repositories(agent: Agent, request: GitGraphRepositoriesRequest, signal: AbortSignal): Promise<GitGraphRepositories>;
+    /** Validate one explicit workspace repository without registering Host state. */
+    addRepository(agent: Agent, request: GitGraphAddRepositoryRequest, signal: AbortSignal): Promise<GitGraphAddRepositoryResult>;
     read(agent: Agent, request: GitGraphRepositoryRequest<GitGraphQuery>, signal: AbortSignal): Promise<GitGraphSnapshot>;
     avatars(agent: Agent, request: GitGraphRepositoryRequest<GitGraphAvatarRequest>, signal: AbortSignal): Promise<GitGraphAvatarResult>;
     readCommit(agent: Agent, request: GitGraphRepositoryRequest<GitGraphCommitRequest>, signal: AbortSignal): Promise<GitGraphCommitDetails>;

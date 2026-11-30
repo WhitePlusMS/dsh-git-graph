@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import type { GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphDiffHunk, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphInput, GitGraphMetadata, GitGraphRepositories, GitGraphSignature, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTree, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from './domain.js';
+import type { GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphDiffHunk, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphInput, GitGraphMetadata, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryId, GitGraphSignature, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTree, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from './domain.js';
 import type { AvatarAuthor } from './avatars.js';
 /** Minimal execution identity shared by the tool and the independent view. */
 export interface GitGraphExecutionContext {
@@ -133,10 +133,27 @@ export declare function assertRepoRelativePath(path: string, root: string): void
  * diffs therefore run at the root, so both sides agree.
  */
 export declare function repositoryRoot(ctx: Context, cwd: string, signal: AbortSignal): Promise<string>;
-/** List direct gitlinks. An undeclared one is usable only with a local Git worktree. */
-export declare function loadRepositories(ctx: Context, cwd: string, signal: AbortSignal): Promise<GitGraphRepositories>;
-/** Resolve on every read so a removed or deinitialized module cannot reuse an old target. */
-export declare function resolveSubmodule(ctx: Context, cwd: string, path: string, signal: AbortSignal): Promise<string>;
+/** Stable reasons an explicitly added repository path is refused. */
+export type GitRepositoryAddFailure = 'invalid' | 'outside-workspace' | 'not-repository' | 'not-worktree-root' | 'permission' | 'unavailable';
+export declare class GitRepositoryAddError extends GitGraphError {
+    readonly category: GitRepositoryAddFailure;
+    constructor(category: GitRepositoryAddFailure, message: string, options?: ErrorOptions);
+}
+/** List main, submodules and bounded workspace repositories. */
+export declare function loadRepositories(ctx: Context, cwd: string, request: GitGraphRepositoriesRequest, signal: AbortSignal): Promise<GitGraphRepositories>;
+/**
+ * Validate and resolve one explicitly added workspace repository. The target
+ * must be its own worktree root; entries already present are returned instead
+ * of duplicated.
+ */
+export declare function addRepository(ctx: Context, cwd: string, path: string, signal: AbortSignal): Promise<GitGraphRepository>;
+/**
+ * Resolve one repository identifier for every real access. Main is resolved
+ * from the session workspace each time; an explicit identifier is rechecked
+ * against the workspace, its own worktree root and (for submodules) the current
+ * index. A stale explicit selection never falls back to main.
+ */
+export declare function resolveRepository(ctx: Context, cwd: string, repository: GitGraphRepositoryId, signal: AbortSignal): Promise<string>;
 /** Resolve the real worktree identity used as the Host checkout guard key. */
 export declare function resolveCheckoutRoot(ctx: Context, cwd: string, signal: AbortSignal): Promise<string>;
 /**

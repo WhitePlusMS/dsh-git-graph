@@ -315,7 +315,7 @@ describe('session-scoped checkout packaging', () => {
     expect(git(submodule, ['rev-parse', 'refs/heads/feature'])).toBe(subFeature)
 
     const service = serviceWith(realSubprocess().ctx.subprocess)
-    const result = await service.checkout(agent(repo), { repository: 'sub', input: { ref: 'refs/heads/feature' } }, signal)
+    const result = await service.checkout(agent(repo), { repository: 'sub:sub', input: { ref: 'refs/heads/feature' } }, signal)
     expect(result).toEqual({ ref: 'refs/heads/feature', branch: 'feature', head: subFeature, alreadyCurrent: false })
     expect(currentBranch(submodule)).toBe('feature')
     expect(currentBranch(repo)).toBe('main')

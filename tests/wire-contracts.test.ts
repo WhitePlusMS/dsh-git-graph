@@ -10,7 +10,25 @@ const change = { type: 'T', oldPath: 'file', newPath: 'file', additions: 1, dele
 const diff = { hash, path: 'file', oldPath: 'file', status: 'T', binary: false, additions: 1, deletions: 1, hunks: [] }
 const snapshot = { path: '/repo', state: 'ready', branch: 'main', head: hash, remotes: [], branches: [{ name: 'main', kind: 'local', hash, isCurrent: true }], workingTree: { changed: true, summary: 'changed' }, commits: [], hasMore: false, searchTruncated: true }
 const cases: ReadonlyArray<{ method: string; request: unknown; result: unknown }> = [
-  { method: 'repositories', request: {}, result: { main: '/repo', submodules: [{ path: 'packages/子模块 lib', available: true }, { path: 'tools/simulator', available: false }] } },
+  {
+    method: 'repositories',
+    request: { scanDepth: 2, added: ['frontend/shared'] },
+    result: {
+      workspace: '/repo',
+      main: '/repo',
+      repositories: [
+        { id: null, path: '/repo', label: 'repo', kind: 'main', available: true, added: false },
+        { id: 'sub:packages/子模块 lib', path: 'packages/子模块 lib', label: 'packages/子模块 lib', kind: 'submodule', available: true, added: false },
+        { id: 'sub:tools/simulator', path: 'tools/simulator', label: 'tools/simulator', kind: 'submodule', available: false, added: false },
+        { id: 'ws:frontend/shared', path: 'frontend/shared', label: 'frontend/shared', kind: 'workspace', available: true, added: true },
+      ],
+    },
+  },
+  {
+    method: 'addRepository',
+    request: { path: 'frontend/shared' },
+    result: { repository: { id: 'ws:frontend/shared', path: 'frontend/shared', label: 'frontend/shared', kind: 'workspace', available: true, added: true } },
+  },
   { method: 'read', request: { branches: ['refs/heads/main'], glob: ['ram[!a]'], locate: true }, result: snapshot },
   { method: 'avatars', request: { hashes: [hash], source: 'auto' }, result: { avatars: [{ email: 'a@example.com', provider: 'host', image: 'data:image/png;base64,AAAA', unavailable: false }] } },
   { method: 'readCommit', request: { hash }, result: { hash, parents: [], author: 'A', authorEmail: 'a@example.com', committer: 'A', committerEmail: 'a@example.com', timestamps: { authorDate: '', committerDate: '' }, signature: null, body: '', fileChanges: [change] } },
@@ -39,13 +57,14 @@ describe('Host / Client contract parity', () => {
         expect(invocation.cancellation).toEqual({ parameter: 'signal' })
         const request = invocation.parameters.find(parameter => parameter.wire === 'request')?.codec
         if (request?.mode !== 'strict' || invocation.result.mode !== 'strict') throw new Error('Strict codecs required')
-        const repository = 'packages/子模块 lib'
+        const repository = 'sub:packages/子模块 lib'
         const scoped = sample.method === 'readWorkingTree' || sample.method === 'metadata'
-        const payload = sample.method === 'repositories' ? sample.request : scoped ? { repository } : { repository, input: sample.request }
+        const bare = sample.method === 'repositories' || sample.method === 'addRepository'
+        const payload = bare ? sample.request : scoped ? { repository } : { repository, input: sample.request }
         expect(request.create().parse(payload)).toEqual(payload)
         expect(() => request.create().parse({ ...payload as object, unsupported: true })).toThrow()
-        if (sample.method !== 'repositories') expect(() => request.create().parse(sample.request)).toThrow()
-        if (sample.method !== 'repositories' && !scoped) {
+        if (!bare) expect(() => request.create().parse(sample.request)).toThrow()
+        if (!bare && !scoped) {
           expect(() => request.create().parse({ repository, input: { ...sample.request as object, unsupported: true } })).toThrow()
         }
         expect(invocation.result.encode?.(sample.result, () => null)).toEqual(sample.result)
