@@ -217,8 +217,6 @@ export const css = {
   dimmed: 'dsh-git-graph-dimmed',
   fileMenu: 'dsh-git-graph-file-menu',
   historyStatus: 'dsh-git-graph-history-status',
-  locateInput: 'dsh-git-graph-locate-input',
-  columnQuick: 'dsh-git-graph-column-quick',
   syntaxComment: 'dsh-git-graph-syntax-comment',
   syntaxString: 'dsh-git-graph-syntax-string',
   syntaxNumber: 'dsh-git-graph-syntax-number',
@@ -1499,8 +1497,7 @@ const CSS = `
 .dsh-git-graph-syntax-string { color: var(--dsw-alias-state-success-primary, #2b8a3e); }
 .dsh-git-graph-syntax-number { color: var(--dsw-alias-state-warn-primary, #a15c00); }
 .dsh-git-graph-syntax-keyword { color: var(--dsw-alias-link, #0969da); font-weight: 600; }
-.dsh-git-graph-column-quick { width: 22px; height: 22px; margin-inline-start: 4px; vertical-align: middle; }
-.dsh-git-graph-locate-input { min-width: 140px; }
+.dsh-git-graph-commit[data-find-current='true'] { outline: 1px solid var(--dsw-alias-link); outline-offset: -1px; }
 `
 
 /** Install the graph-only stylesheet and return its unload disposer. */

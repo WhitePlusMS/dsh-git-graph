@@ -197,7 +197,7 @@ it('reloads after a StrictMode cleanup and when the repository reader changes', 
   expect(host.querySelector('[data-commit-hash="'+HASH_B+'"]')).toBeNull()
 })
 
-it('keeps the rendered query when a pending result returns inside the restore debounce', async () => {
+it('keeps the rendered graph when an obsolete Find response arrives', async () => {
   let release: ((value: RemoteResult<GitGraphSnapshot>) => void) | undefined
   const read = (request: GitGraphQuery): Promise<RemoteResult<GitGraphSnapshot>> => {
     if (request.search === 'b') return new Promise(resolve => { release = resolve })
@@ -215,7 +215,8 @@ it('keeps the rendered query when a pending result returns inside the restore de
     )
   })
   await settle()
-  const input = host.querySelector<HTMLInputElement>('input[aria-label="Search commits"]')
+  act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Find"]')?.click())
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="Find commits"]')
   expect(input).not.toBeNull()
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
   function changeSearch(value: string) {

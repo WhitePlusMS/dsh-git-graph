@@ -5,7 +5,7 @@ import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { GitGraphAvatar, GitGraphAvatarRequest, GitGraphAvatarResult } from '../domain.ts'
 import type { GitGraphRepositories } from '../domain.ts'
 import type { GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphRef, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from '../domain.ts'
-import { branchRef, localBranchNameFromRef, localBranchRefFromName, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_SEARCH_COMMITS, remoteTrackingNameFromRef, WORKTREE_HASH } from '../domain.ts'
+import { branchRef, localBranchNameFromRef, localBranchRefFromName, MAX_BRANCH_FILTER, MAX_COMMITS, remoteTrackingNameFromRef, WORKTREE_HASH } from '../domain.ts'
 import { layoutGraph, type GraphLayout } from './graph-layout.ts'
 import { loadBranchPreferences, saveBranchPreferences, loadDisplaySettings, saveDisplaySettings, DEFAULT_DISPLAY_SETTINGS, COLUMN_LIMITS, clampColumnWidth, type BranchStartup, type CommitColumn, type GitGraphBranchPreset, type GitGraphDisplaySettings, type GraphDateFormat, type GraphLineStyle, type GraphPalette, type GraphRefFilter } from './settings.ts'
 import { commitDate, graphDisplayWidth, graphRowHeight, referenceLabels, visibleColumns } from './presentation.ts'
@@ -42,7 +42,7 @@ export interface GitGraphViewInjected {
 type Props = PropsRuntime<'sidebar.right.pane.tab'> & PropsLocale<typeof NS> & GitGraphViewInjected
 type RefFilter = GraphRefFilter
 /** The secondary surfaces that cover the graph instead of stacking above it. */
-type SheetKind = 'repository' | 'branch' | 'filter' | 'settings'
+type SheetKind = 'repository' | 'branch' | 'filter' | 'settings' | 'columns'
 
 const PAGE_SIZE = 100
 const NO_COMMITS: readonly GitGraphCommit[] = []
@@ -257,6 +257,18 @@ function formatDateValue(value: string, format: GraphDateFormat): string {
 
 function refMatches(commit: GitGraphCommit, filter: RefFilter): boolean {
   return filter === 'all' || commit.refs.some(ref => ref.kind === filter)
+}
+
+function revealGraphRow(panel: HTMLDivElement | null, hash: string): HTMLElement | null {
+  const row = panel?.querySelector<HTMLElement>(`[data-commit-hash="${hash}"]`)
+  if (panel === null || row == null) return null
+  const bounds = panel.getBoundingClientRect()
+  const target = row.getBoundingClientRect()
+  // Keep the sticky header clear and leave the graph's horizontal position alone.
+  const top = bounds.top + 36
+  if (target.top < top) panel.scrollTop += target.top - top
+  else if (target.bottom > bounds.bottom) panel.scrollTop += target.bottom - bounds.bottom
+  return row
 }
 
 /** One clipboard behavior for hashes, paths and refs, including denied access. */
@@ -1061,12 +1073,13 @@ function GraphReferenceLabels({ layout, metrics, remotes, currentBranch, combine
   </div>
 }
 
-function CommitRow({ commit, selected, tabbable, display, findActive, dimmed = false, onSelect, onCompare, onCommitMenu, currentBranch, hovered, remotes, avatar }: {
+function CommitRow({ commit, selected, tabbable, display, findActive, findCurrent, dimmed = false, onSelect, onCompare, onCommitMenu, currentBranch, hovered, remotes, avatar }: {
   readonly commit: GitGraphCommit
   readonly selected: boolean
   readonly tabbable: boolean
   readonly display: GitGraphDisplaySettings
   readonly findActive: boolean
+  readonly findCurrent: boolean
   readonly dimmed?: boolean
   readonly onSelect: () => void
   readonly onCompare: () => boolean
@@ -1082,7 +1095,7 @@ function CommitRow({ commit, selected, tabbable, display, findActive, dimmed = f
     && ((ref.kind !== 'head' && ref.kind !== 'remote') || display.showBranches)
     && (ref.kind !== 'stash' || display.showStashes))
   return (
-    <div role="button" tabIndex={tabbable ? 0 : -1} data-commit-hash={commit.hash} data-hovered={hovered} data-dimmed={dimmed || undefined} className={`${selected ? `${css.commit} ${css.commitSelected}` : css.commit}${dimmed ? ` ${css.dimmed}` : ''}`} aria-pressed={selected}
+    <div role="button" tabIndex={tabbable ? 0 : -1} data-commit-hash={commit.hash} data-hovered={hovered} data-find-current={findCurrent || undefined} data-dimmed={dimmed || undefined} className={`${selected ? `${css.commit} ${css.commitSelected}` : css.commit}${dimmed ? ` ${css.dimmed}` : ''}`} aria-pressed={selected}
       onClick={event => {
         if ((event.ctrlKey || event.metaKey) && onCompare()) {
           event.preventDefault()
@@ -2747,15 +2760,13 @@ function BranchMenu({ branches, focused, selectedRefs, presets, fallback, onSele
 }
 
 /** Ref type, ordering and the raw glob live together, away from the graph. */
-function FilterMenu({ refFilter, sort, startup, includeAll, firstParent, branchGlob, onRefFilter, onSort, onStartup, onIncludeAll, onFirstParent, onBranchGlob, onSavePreset, onReset, onClose }: {
+function FilterMenu({ refFilter, startup, includeAll, firstParent, branchGlob, onRefFilter, onStartup, onIncludeAll, onFirstParent, onBranchGlob, onSavePreset, onReset, onClose }: {
   readonly refFilter: RefFilter
-  readonly sort: 'date' | 'author-date' | 'topological'
   readonly startup: BranchStartup
   readonly includeAll: boolean
   readonly firstParent: boolean
   readonly branchGlob: string
   readonly onRefFilter: (value: RefFilter) => void
-  readonly onSort: (value: 'date' | 'author-date' | 'topological') => void
   readonly onStartup: (value: BranchStartup) => void
   readonly onIncludeAll: (value: boolean) => void
   readonly onFirstParent: (value: boolean) => void
@@ -2787,14 +2798,6 @@ function FilterMenu({ refFilter, sort, startup, includeAll, firstParent, branchG
               <option value="head">{t('toolbar.localBranches')}</option>
               <option value="remote">{t('toolbar.remoteBranches')}</option>
               <option value="tag">{t('metadata.tags')}</option>
-            </select>
-          </label>
-          <label className={css.sheetField}>
-            <span className={css.sheetLabel}>{t('toolbar.sort')}</span>
-            <select className={`${css.select} ${css.sheetControl}`} value={sort} onChange={event => onSort(event.target.value as 'date' | 'author-date' | 'topological')}>
-              <option value="date">{t('toolbar.sortDate')}</option>
-              <option value="author-date">{t('toolbar.sortAuthorDate')}</option>
-              <option value="topological">{t('toolbar.sortTopological')}</option>
             </select>
           </label>
           <label className={css.sheetField}>
@@ -2852,6 +2855,42 @@ function FindBar({ count, index, onPrev, onNext, onClear }: {
       <button type="button" className={css.iconButton} onClick={onClear} title={t('find.clear')} aria-label={t('find.clear')}><CloseGlyph /></button>
     </span>
   )
+}
+
+const COLUMN_CHOICES = [['showDate', 'column.date'], ['showAuthor', 'column.author'], ['showHash', 'column.commit']] as const
+const ORDER_CHOICES = [['date', 'toolbar.sortDate'], ['author-date', 'toolbar.sortAuthorDate'], ['topological', 'toolbar.sortTopological']] as const
+
+function ColumnContextMenu({ point, display, sort, onDisplay, onSort, onClose }: {
+  readonly point: FloatingPoint
+  readonly display: GitGraphDisplaySettings
+  readonly sort: (typeof ORDER_CHOICES)[number][0]
+  readonly onDisplay: (key: (typeof COLUMN_CHOICES)[number][0]) => void
+  readonly onSort: (value: (typeof ORDER_CHOICES)[number][0]) => void
+  readonly onClose: () => void
+}) {
+  const t = useText()
+  return <div className={css.contextMenu} role="menu" aria-label={t('column.settings')} data-git-graph-context-menu data-column-menu
+    style={floatingPoint(point.x + 2, point.y + 2, MENU_WIDTH, 6 * MENU_ITEM_HEIGHT + 12)}
+    onKeyDown={event => {
+      event.stopPropagation()
+      if (event.key === 'Escape') { event.preventDefault(); onClose(); return }
+      if (event.key === 'Tab') { onClose(); return }
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+      event.preventDefault()
+      const items = Array.from(event.currentTarget.querySelectorAll('button'))
+      const index = items.findIndex(item => item === event.target)
+      items[(index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus()
+    }}>
+    {COLUMN_CHOICES.map(([key, label], index) => <button key={key} type="button" autoFocus={index === 0} tabIndex={-1} role="menuitemcheckbox"
+      aria-checked={display[key]} className={css.contextMenuItem} onClick={() => { onDisplay(key); onClose() }}>
+      <span aria-hidden="true">{display[key] ? '✓' : ' '}</span>{t(label)}
+    </button>)}
+    <hr />
+    {ORDER_CHOICES.map(([value, label]) => <button key={value} type="button" tabIndex={-1} role="menuitemradio"
+      aria-checked={sort === value} className={css.contextMenuItem} onClick={() => { onSort(value); onClose() }}>
+      <span aria-hidden="true">{sort === value ? '✓' : ' '}</span>{t(label)}
+    </button>)}
+  </div>
 }
 
 export function GitGraphView(props: Props) {
@@ -2941,9 +2980,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   canOpenReader.current = canOpenWorkspacePath
   openAppReader.current = openWorkspacePath
   const externalController = useRef<AbortController>()
-  const [searchText, setSearchText] = useState('')
-  // The emitted search reaches the Host (bounded scan); keep a debounced copy.
-  const [search, setSearch] = useState('')
   const [refFilter, setRefFilter] = useState<RefFilter>('all')
   const [maxCommits, setMaxCommits] = useState(PAGE_SIZE)
   const [includeAll, setIncludeAll] = useState(true)
@@ -2976,7 +3012,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const [fileSourceView, setFileSourceView] = useState<{ readonly hash: string; readonly path: string }>()
   const [worktreeCurrent, setWorktreeCurrent] = useState<string>()
   const [hiddenHashes, setHiddenHashes] = useState<readonly string[]>([])
-  const [locateText, setLocateText] = useState('')
   const fileMenuFocus = useRef<{ readonly source: HTMLElement; readonly fallback: HTMLElement | null }>()
   // Exact branch focus: the graph shows one branch without any write command.
   const [focusedBranch, setFocusedBranch] = useState<string>()
@@ -3001,7 +3036,10 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const sectionRef = useRef<HTMLElement>(null)
   const repositoryTrigger = useRef<HTMLButtonElement>(null)
   const branchTrigger = useRef<HTMLButtonElement>(null)
-  const sheetTrigger = useRef<HTMLButtonElement>()
+  const sheetTrigger = useRef<HTMLElement>()
+  const findTrigger = useRef<HTMLButtonElement>(null)
+  const findInput = useRef<HTMLInputElement>(null)
+  const [columnMenuPoint, setColumnMenuPoint] = useState<FloatingPoint>()
   const menuFocus = useRef<{ readonly source: HTMLButtonElement; readonly fallback: HTMLElement | null }>()
   const commitMenuFocus = useRef<{ readonly source: HTMLElement | SVGElement; readonly fallback: HTMLElement | null }>()
   const trackingFocus = useRef<{ readonly source: HTMLElement | SVGElement; readonly fallback: HTMLElement | null }>()
@@ -3009,7 +3047,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const pendingScroll = useRef<string>()
   const pendingRowFocus = useRef<string>()
   const autoSelected = useRef(false)
-  const searchTimer = useRef<ReturnType<typeof setTimeout>>()
   const copySequence = useRef(0)
   const locateSequence = useRef(0)
   const queryLocate = useRef<number>()
@@ -3129,11 +3166,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         setBranchGlob('')
         queryChanged = true
       }
-      if (search.length > 0) {
-        setSearch('')
-        setSearchText('')
-        queryChanged = true
-      }
       if (queryChanged) {
         pending.attempts = 1
         return
@@ -3161,9 +3193,9 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setNavigationHint(t('graph.headUnavailable'))
     applySnapshot(value)
     finishRefresh(false)
-  }, [applySnapshot, branchGlob, finishRefresh, maxCommits, search, selectedRefs, t])
+  }, [applySnapshot, branchGlob, finishRefresh, maxCommits, selectedRefs, t])
 
-  const createRequest = useCallback((max: number, emittedSearch: string, refs: readonly string[], globText: string, locate = false): GitGraphQuery => {
+  const createRequest = useCallback((max: number, refs: readonly string[], globText: string, locate = false): GitGraphQuery => {
     const globs = globText.split(',').map(item => item.trim()).filter(item => item.length > 0)
     return {
       maxCommits: max,
@@ -3172,7 +3204,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       ...(globs.length > 0 ? { glob: globs } : {}),
       ...(refs.length === 0 ? {} : { branches: [...refs] }),
       ...(locate ? { locate: true as const } : {}),
-      ...(emittedSearch.length > 0 ? { search: emittedSearch } : {}),
       ...(display.historyReflog ? { reflog: true } : {}),
       sort,
     }
@@ -3207,23 +3238,17 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         // selects the branch. Only a pattern that cannot show this tip is
         // removed, so spacing and comma formatting survive.
         const globText = focus.glob.length > 0 ? branchGlob : ''
-        const effective = createRequest(PAGE_SIZE, focus.search, [focus.ref], globText)
+        const effective = createRequest(PAGE_SIZE, [focus.ref], globText)
         const sameSelection = selectedRefs.length === 1 && selectedRefs[0] === focus.ref
-        const stateChanges = !sameSelection || focusedBranch !== focus.ref || search !== focus.search
+        const stateChanges = !sameSelection || focusedBranch !== focus.ref
           || branchGlob !== globText || maxCommits !== PAGE_SIZE
         // The Host already returned the filtered history for this effective
         // query. Applying the cleared filters must not start a second read.
         if (stateChanges) skipQuery.current = queryKey(effective)
-        if (searchTimer.current !== undefined) {
-          clearTimeout(searchTimer.current)
-          searchTimer.current = undefined
-        }
         loadedPath.current = next.path
         protectLocateSelection.current = true
         setSnapshot(next)
         setFocusedBranch(focus.ref)
-        setSearch(focus.search)
-        setSearchText(focus.search)
         setBranchGlob(globText)
         setMaxCommits(PAGE_SIZE)
         setRefFilter(current => {
@@ -3255,7 +3280,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         setLoading(false)
       }
     }
-  }, [read, applyRead, createRequest, focusedBranch, search, branchGlob, maxCommits, selectedRefs, t])
+  }, [read, applyRead, createRequest, focusedBranch, branchGlob, maxCommits, selectedRefs, t])
 
   const refresh = useCallback(() => setReadRevision(current => current + 1), [])
   const waitForRefresh = useCallback(() => new Promise<boolean>(resolve => {
@@ -3274,7 +3299,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   }, [restoreRepositoryFocus])
 
   useEffect(() => {
-    const request = createRequest(maxCommits, search, selectedRefs, branchGlob)
+    const request = createRequest(maxCommits, selectedRefs, branchGlob)
     const key = queryKey(request)
     if (skipQuery.current !== undefined) {
       if (skipQuery.current === key) {
@@ -3284,7 +3309,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       skipQuery.current = undefined
     }
     void load(request)
-  }, [load, createRequest, maxCommits, search, selectedRefs, branchGlob, readRevision])
+  }, [load, createRequest, maxCommits, selectedRefs, branchGlob, readRevision])
 
   useEffect(() => {
     mounted.current = true
@@ -3355,22 +3380,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     }).catch(() => { /* metadata failure is surfaced by the metadata strip */ })
     return () => { cancelled = true; controller.abort() }
   }, [metadata, readRevision])
-
-  // Debounce only text; sorting and branch filters preserve the emitted query.
-  useEffect(() => {
-    const next = searchText.trim()
-    if (next === search) return undefined
-    const timer = setTimeout(() => {
-      searchTimer.current = undefined
-      setSearch(next)
-      setMaxCommits(PAGE_SIZE)
-    }, 350)
-    searchTimer.current = timer
-    return () => {
-      clearTimeout(timer)
-      if (searchTimer.current === timer) searchTimer.current = undefined
-    }
-  }, [searchText, search])
 
   const allCommits = useMemo(() => {
     if (snapshot === undefined) return []
@@ -3628,22 +3637,15 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const locateExactHash = useCallback((raw: string) => {
     const hash = raw.trim().toLocaleLowerCase()
     autoSelected.current = false
-    setLocateText(hash)
     if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(hash)) {
       setNavigationHint(t('find.locateInvalid'))
       return
     }
     cancelGraphRead()
-    if (searchTimer.current !== undefined) {
-      clearTimeout(searchTimer.current)
-      searchTimer.current = undefined
-    }
     locateController.current?.abort()
     const controller = new AbortController()
     locateController.current = controller
     const sequence = ++locationSequence.current
-    setSearchText('')
-    setSearch('')
     const cached = inspectionCache.current.get(hash)
     const apply = (inspection: GitGraphCommitInspection) => {
       if (controller.signal.aborted || sequence !== locationSequence.current) return
@@ -3658,7 +3660,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       setSelectedHash(hash)
       pendingScroll.current = hash
       pendingRowFocus.current = hash
-      const displaced = selectedRefs.length > 0 || branchGlob.trim().length > 0 || search.length > 0 || refFilter !== 'all'
+      const displaced = selectedRefs.length > 0 || branchGlob.trim().length > 0 || refFilter !== 'all'
       setNavigationHint(inspection.shallow
         ? t('find.locateShallow')
         : inspection.unreachable
@@ -3688,7 +3690,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       if (controller.signal.aborted || sequence !== locationSequence.current) return
       setNavigationHint(t('find.locateError', { message: cause instanceof Error ? cause.message : String(cause) }))
     })
-  }, [branchGlob, cancelGraphRead, refFilter, search, selectedRefs, t])
+  }, [branchGlob, cancelGraphRead, refFilter, selectedRefs, t])
 
   // Only one inline expansion is open at a time (like vscode-git-graph):
   // either the working-tree panel or a commit's details view.
@@ -3744,17 +3746,12 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const locateBranch = useCallback((branch: GitGraphBranch) => {
     cancelGraphRead()
     const generation = locateSequence.current
-    // A pending debounce for older text must not abort this exact read.
-    if (searchTimer.current !== undefined) {
-      clearTimeout(searchTimer.current)
-      searchTimer.current = undefined
-    }
     setBranchMenu(undefined)
     setCommitMenu(undefined)
     setSheet(undefined)
-    const request = createRequest(PAGE_SIZE, search, [branchRef(branch)], branchGlob, true)
+    const request = createRequest(PAGE_SIZE, [branchRef(branch)], branchGlob, true)
     void load(request, { locate: generation })
-  }, [branchGlob, cancelGraphRead, createRequest, load, search])
+  }, [branchGlob, cancelGraphRead, createRequest, load])
 
   // Focusing a branch is a read-only navigation: it narrows the query to that
   // exact branch and selects its tip. Nothing is checked out or written.
@@ -3763,10 +3760,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     // Choosing the branch that is already focused changes no state, so nothing
     // would reload; treat the click as an explicit refresh instead of a no-op.
     cancelGraphRead()
-    if (searchTimer.current !== undefined) {
-      clearTimeout(searchTimer.current)
-      searchTimer.current = undefined
-    }
     const ref = branchRef(branch)
     const alreadyFocused = selectedRefs.length === 1 && selectedRefs[0] === ref && branchGlob === ''
     setSelectedRefs([ref])
@@ -3774,8 +3767,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setFocusedBranch(ref)
     setBranchGlob('')
     setRefFilter('all')
-    setSearchText('')
-    setSearch('')
     setMaxCommits(PAGE_SIZE)
     setViewingFile(undefined)
     setComparison(undefined)
@@ -3785,7 +3776,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     pendingScroll.current = branch.hash
     setSelectedHash(branch.hash)
     setSheet(undefined)
-    if (alreadyFocused && search === '' && maxCommits === PAGE_SIZE) refresh()
+    if (alreadyFocused && maxCommits === PAGE_SIZE) refresh()
   }
   const clearBranchFocus = () => {
     cancelGraphRead()
@@ -4116,7 +4107,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   // The badge counts only the filters that live in the filter sheet; branch
   // focus has its own visible line, so counting it twice would mislead.
   const activeFilterCount = (refFilter === 'all' ? 0 : 1)
-    + (sort === 'date' ? 0 : 1)
     + (includeAll ? 0 : 1)
     + (firstParent ? 1 : 0)
     + (branchGlob.trim().length === 0 ? 0 : 1)
@@ -4213,6 +4203,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   }, [cancelGraphRead, display.historyIncrement, maxCommits])
 
   const onPanelScroll = (event: ReactUIEvent<HTMLDivElement>) => {
+    if (sheet === 'columns') setSheet(undefined)
     if (!display.historyAuto || loading || snapshot?.hasMore !== true || maxCommits >= MAX_COMMITS) return
     const target = event.currentTarget
     if (target.scrollTop + target.clientHeight >= target.scrollHeight - 80) loadMore()
@@ -4287,14 +4278,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
 
   useLayoutEffect(() => {
     if (selectedHash === undefined || pendingScroll.current !== selectedHash) return
-    const panel = panelRef.current
-    const row = panel?.querySelector<HTMLElement>(`[data-commit-hash="${selectedHash}"]`)
-    if (panel === null || row === undefined || row === null) return
-    const bounds = panel.getBoundingClientRect()
-    const target = row.getBoundingClientRect()
-    const top = bounds.top + 36
-    if (target.top < top) panel.scrollTop += target.top - top
-    else if (target.bottom > bounds.bottom) panel.scrollTop += target.bottom - bounds.bottom
+    const row = revealGraphRow(panelRef.current, selectedHash)
+    if (row === null) return
     pendingScroll.current = undefined
     if (pendingRowFocus.current === selectedHash) {
       pendingRowFocus.current = undefined
@@ -4302,13 +4287,32 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     }
   }, [selectedHash, visibleCommits])
 
+  const [findBodyMatches, setFindBodyMatches] = useState<{ text: string; commits: readonly GitGraphCommit[] }>()
+  useEffect(() => {
+    // Reuse the bounded Git search for commit bodies, without replacing the view.
+    // The loaded rows still determine what the widget can highlight.
+    const text = findText.trim()
+    if (!findOpen || findRegex || text === '' || /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/iu.test(text)) return
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      void read({ ...createRequest(maxCommits, selectedRefs, branchGlob), search: text }, controller.signal).then(result => {
+        if (!controller.signal.aborted && result.ok) setFindBodyMatches({ text, commits: result.value.commits })
+      }).catch(() => { /* The visible metadata is still searchable locally. */ })
+    }, 150)
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [branchGlob, createRequest, findOpen, findRegex, findText, maxCommits, read, readRevision, selectedRefs])
+
   const findMatches = useMemo(() => {
     if (!findOpen || findText.length === 0 || findPattern === null) return []
-    return visibleCommits.filter(commit => commitMatchesFind(commit, findText, findCase, findPattern))
-  }, [findOpen, findText, findCase, findPattern, visibleCommits])
+    const bodies = new Map(!findRegex && findBodyMatches?.text === findText.trim()
+      ? findBodyMatches.commits.map(commit => [commit.hash, commit.body ?? '']) : [])
+    return visibleCommits.filter(commit => commitMatchesFind(
+      bodies.has(commit.hash) ? { ...commit, body: bodies.get(commit.hash) ?? '' } : commit,
+      findText, findCase, findPattern))
+  }, [findBodyMatches, findOpen, findRegex, findText, findCase, findPattern, visibleCommits])
   const highlighted = useMemo(() => new Set(findMatches.map(commit => commit.hash)), [findMatches])
 
-  // Keep the active find index in range and sync the selection to the match.
+  // The Find cursor is independent of the commit whose details are open.
   useEffect(() => {
     const count = findMatches.length
     setFindIndex(current => {
@@ -4321,14 +4325,14 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   useEffect(() => {
     const target = findMatches[findIndex]
     if (protectLocateSelection.current) {
-      // The exact locate owns the selected tip. A shrinking result may first
+      // The exact locate owns the scroll position. A shrinking result may first
       // leave findIndex out of range; keep the protection through that render
-      // so the subsequent clamp does not select the remaining match either.
+      // so the subsequent clamp does not scroll away to the remaining match.
       if (target === undefined) return
       protectLocateSelection.current = false
       return
     }
-    if (target !== undefined) setSelectedHash(target.hash)
+    if (target !== undefined) revealGraphRow(panelRef.current, target.hash)
   }, [findMatches, findIndex, findNavigation])
 
   const findStep = (delta: number) => {
@@ -4341,6 +4345,10 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setFindNavigation(current => current + 1)
     setFindIndex(current => (current + delta + count) % count)
   }
+  const closeFind = useCallback(() => {
+    setFindOpen(false)
+    findTrigger.current?.focus({ preventScroll: true })
+  }, [])
 
   // Shortcuts belong to this page; never intercept typing in another DSH pane.
   useEffect(() => {
@@ -4353,11 +4361,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       if (branchMenu !== undefined || commitMenu !== undefined || trackingDialog !== undefined) return
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
         event.preventDefault()
-        if (event.shiftKey) {
-          sheetTrigger.current = section.querySelector<HTMLButtonElement>('[data-settings-trigger]') ?? undefined
-          setSheet(current => current === 'settings' ? undefined : 'settings')
-        }
-        else { setFindOpen(true); setFindIndex(0) }
+        setFindOpen(true)
+        findInput.current?.focus()
         return
       }
       const target = event.target
@@ -4366,7 +4371,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       // Escape unwinds one layer at a time: sheet first, then find.
       if (event.key === 'Escape') {
         if (sheet !== undefined) { event.preventDefault(); setSheet(undefined); sheetTrigger.current?.focus(); return }
-        if (findOpen) { event.preventDefault(); setFindOpen(false); return }
+        if (findOpen) { event.preventDefault(); closeFind(); return }
       }
       // Direction keys inside a historical viewer scroll its content, rather
       // than replacing the selected commit and discarding the open file.
@@ -4392,7 +4397,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     }
     section.addEventListener('keydown', onKeyDown)
     return () => section.removeEventListener('keydown', onKeyDown)
-  }, [branchMenu, commitMenu, trackingDialog, visibleCommits, selectedHash, findOpen, sheet, t])
+  }, [branchMenu, closeFind, commitMenu, trackingDialog, visibleCommits, selectedHash, findOpen, sheet, t])
 
   // A dropdown closes on a click anywhere else. Its own menu and any trigger are
   // exempt, as is a branch context menu: right-clicking a row and then choosing
@@ -4682,12 +4687,18 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           )}
           {!canSwitchRepository && <span className={css.path} title={snapshot?.path}>{snapshot?.path ?? t('status.loadingWorkspace')}</span>}
         </div>
-        <div className={css.toolbarActions}>
-          <button type="button" className={css.iconButton} data-loading={loading} onClick={refreshAll} disabled={loading} title={t('toolbar.refresh')} aria-label={t('toolbar.refresh')}><RefreshGlyph /></button>
+        <div className={css.toolbarActions} role="toolbar" aria-label={t('toolbar.aria')}>
+          <button ref={findTrigger} type="button" className={css.iconButton} onClick={() => { if (findOpen) closeFind(); else setFindOpen(true) }}
+            aria-expanded={findOpen} title={t('toolbar.find')} aria-label={t('toolbar.find')}><SearchGlyph /></button>
+          <button type="button" className={css.filterButton} data-git-graph-dropdown-trigger onClick={event => { sheetTrigger.current = event.currentTarget; setSheet(current => current === 'filter' ? undefined : 'filter') }} aria-expanded={sheet === 'filter'} aria-haspopup="dialog" title={t('filter.title')}>
+            <FunnelGlyph /><span className={css.filterLabel}>{t('toolbar.filter')}</span>
+            {activeFilterCount > 0 && <span className={css.filterBadge}>{activeFilterCount}</span>}
+          </button>
           <button type="button" className={css.iconButton} data-git-graph-dropdown-trigger data-settings-trigger
             onClick={event => { sheetTrigger.current = event.currentTarget; setSheet(current => current === 'settings' ? undefined : 'settings') }}
             aria-pressed={sheet === 'settings'} aria-expanded={sheet === 'settings'} aria-haspopup="dialog"
             title={t('toolbar.settings')} aria-label={t('toolbar.settings')}><SlidersGlyph /></button>
+          <button type="button" className={css.iconButton} data-loading={loading} onClick={refreshAll} disabled={loading} title={t('toolbar.refresh')} aria-label={t('toolbar.refresh')}><RefreshGlyph /></button>
         </div>
         {/* Menus are absolutely positioned children of the bar, so they hang
             below it without disturbing its single-line layout, and the graph
@@ -4704,9 +4715,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
             onSelect={selectBranch} onToggle={toggleBranchFilter} onShowAll={clearBranchFocus} onApplyPreset={applyPreset} />
         )}
         {sheet === 'filter' && (
-          <FilterMenu refFilter={refFilter} sort={sort} startup={startup} includeAll={includeAll} firstParent={firstParent} branchGlob={branchGlob}
+          <FilterMenu refFilter={refFilter} startup={startup} includeAll={includeAll} firstParent={firstParent} branchGlob={branchGlob}
             onRefFilter={value => { cancelGraphRead(); setRefFilter(value) }}
-            onSort={value => { cancelGraphRead(); setSort(value); setMaxCommits(PAGE_SIZE) }}
             onStartup={value => {
               cancelGraphRead()
               setStartup(value)
@@ -4723,7 +4733,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
             onFirstParent={value => { cancelGraphRead(); setFirstParent(value); setMaxCommits(PAGE_SIZE) }}
             onBranchGlob={value => { cancelGraphRead(); setBranchGlob(value); setStartup(value.trim().length === 0 ? 'all' : 'selected'); setSelectedRefs([]); setFocusedBranch(undefined); setMaxCommits(PAGE_SIZE) }}
             onSavePreset={savePreset}
-            onReset={() => { cancelGraphRead(); setRefFilter('all'); setSort('date'); setStartup('all'); setSelectedRefs([]); setFocusedBranch(undefined); setIncludeAll(true); setFirstParent(false); setBranchGlob(''); setMaxCommits(PAGE_SIZE) }}
+            onReset={() => { cancelGraphRead(); setRefFilter('all'); setStartup('all'); setSelectedRefs([]); setFocusedBranch(undefined); setIncludeAll(true); setFirstParent(false); setBranchGlob(''); setMaxCommits(PAGE_SIZE) }}
             onClose={() => setSheet(undefined)} />
         )}
         {sheet === 'settings' && (
@@ -4750,24 +4760,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         )}
       </header>
 
-      <div className={css.toolbar} role="toolbar" aria-label={t('toolbar.aria')}>
-        <input className={css.search} type="search" value={searchText} onChange={event => { cancelGraphRead(); setSearchText(event.target.value) }} placeholder={t('toolbar.searchPlaceholder')} aria-label={t('toolbar.search')} />
-        <input className={`${css.search} ${css.locateInput}`} type="text" value={locateText} data-locate-hash
-          placeholder={t('find.locatePlaceholder')} aria-label={t('find.locate')}
-          onChange={event => setLocateText(event.target.value)}
-          onKeyDown={event => {
-            if (event.key !== 'Enter') return
-            event.preventDefault()
-            locateExactHash(locateText)
-          }} />
-        <button type="button" className={css.iconButton} onClick={() => setFindOpen(current => !current)} aria-pressed={findOpen} title={t('toolbar.find')} aria-label={t('toolbar.find')}><SearchGlyph /></button>
-        <button type="button" className={css.filterButton} data-git-graph-dropdown-trigger onClick={event => { sheetTrigger.current = event.currentTarget; setSheet(current => current === 'filter' ? undefined : 'filter') }} aria-expanded={sheet === 'filter'} aria-haspopup="dialog" title={t('filter.title')}>
-          <FunnelGlyph />
-          <span className={css.filterLabel}>{t('toolbar.filter')}</span>
-          {activeFilterCount > 0 && <span className={css.filterBadge}>{activeFilterCount}</span>}
-        </button>
-      </div>
-
       {focusedBranch !== undefined && (
         <div className={css.hint} role="status">
           <span>{t('branch.focusActive', { name: focusedBranch.replace(/^refs\/(heads|remotes)\//u, '') })}</span>
@@ -4786,19 +4778,26 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
 
       {findOpen && (
         <div className={css.findStrip}>
-          <input className={css.findStripInput} type="search" value={findText} onChange={event => {
+          <input ref={findInput} className={css.findStripInput} type="search" value={findText} onChange={event => {
             protectLocateSelection.current = false
             invalidateLocate()
+            locationSequence.current += 1
+            locateController.current?.abort()
             setFindText(event.target.value)
             setFindIndex(0)
             setFindNavigation(current => current + 1)
+          }} onKeyDown={event => {
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+            event.preventDefault()
+            if (!findRegex && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/iu.test(findText.trim())) locateExactHash(findText)
+            else findStep(event.shiftKey ? -1 : 1)
           }} placeholder={t('find.placeholder')} autoFocus aria-label={t('find.aria')} />
           <button type="button" className={css.iconButton} aria-pressed={findCase} title={t('find.case')} aria-label={t('find.case')}
             onClick={() => { protectLocateSelection.current = false; invalidateLocate(); setFindCase(current => !current); setFindIndex(0); setFindNavigation(current => current + 1) }}>Aa</button>
           <button type="button" className={css.iconButton} aria-pressed={findRegex} title={t('find.regex')} aria-label={t('find.regex')}
             onClick={() => { protectLocateSelection.current = false; invalidateLocate(); setFindRegex(current => !current); setFindIndex(0); setFindNavigation(current => current + 1) }}>.*</button>
           <FindBar count={findMatches.length} index={findMatches.length === 0 ? 0 : findIndex} onPrev={() => findStep(-1)} onNext={() => findStep(1)}
-            onClear={() => { protectLocateSelection.current = false; setFindText(''); setFindIndex(0) }} />
+            onClear={closeFind} />
         </div>
       )}
       {findOpen && findError !== undefined && <div className={css.error} role="alert">{findError}</div>}
@@ -4832,7 +4831,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         {display.showAvatars && authorAvatars.error !== undefined && <div className={css.hint} role="status">{t('avatar.error')}</div>}
         {refFilter !== 'all' && <div className={css.hint} role="status">{t('refs.filterHint')}</div>}
         {refFilter === 'remote' && <div className={css.hint}>{t('refs.remoteHint')}</div>}
-        {snapshot?.searchTruncated === true && <div className={css.hint} role="status" data-search-truncated>{t('search.truncated', { limit: MAX_SEARCH_COMMITS })}</div>}
         {loading && snapshot === undefined && <div className={css.pending}>{t('status.loadingGraph')}</div>}
         {!loading && error === undefined && snapshot !== undefined && visibleCommits.length === 0 && (
           <div className={css.pending}>
@@ -4846,13 +4844,27 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           <>
             <div className={css.graphPanel} ref={panelRef} onScroll={onPanelScroll}>
               <div className={css.graphHeader}>{t('column.graph')}</div>
-              <div className={css.commitHeader}>
+              <div className={css.commitHeader} tabIndex={0} aria-label={t('column.settings')}
+                onContextMenu={event => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  dismissCommitHover()
+                  sheetTrigger.current = event.currentTarget
+                  setColumnMenuPoint({ x: event.clientX, y: event.clientY })
+                  setSheet('columns')
+                }} onKeyDown={event => {
+                  if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+                  event.preventDefault()
+                  event.stopPropagation()
+                  const box = event.currentTarget.getBoundingClientRect()
+                  dismissCommitHover()
+                  sheetTrigger.current = event.currentTarget
+                  setColumnMenuPoint({ x: box.left, y: box.bottom })
+                  setSheet('columns')
+                }}>
                 {columns.map(column => (
                   <span key={column} className={css.headerCell}>
                     {t(column === 'date' ? display.dateSource === 'author' ? 'details.authorDate' : 'details.committerDate' : column === 'hash' ? 'column.commit' : `column.${column}`)}
-                    {column === 'description' && <button type="button" className={`${css.iconButton} ${css.columnQuick}`} data-column-settings
-                      title={t('column.settings')} aria-label={t('column.settings')}
-                      onClick={event => { sheetTrigger.current = event.currentTarget; setSheet('settings') }}><SlidersGlyph /></button>}
                     <ColumnResizer column={column} width={display.columnWidths[column]} onChange={resizeColumn} />
                   </span>
                 ))}
@@ -4882,7 +4894,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
                 {visibleCommits.map(commit => (
                   <Fragment key={commit.hash}>
                   <CommitRow commit={commit} tabbable={commit.hash === tabbableHash} selected={commit.hash === selectedHash} display={display}
-                    findActive={highlighted.has(commit.hash)} onSelect={() => selectCommit(commit.hash)}
+                    findActive={highlighted.has(commit.hash)} findCurrent={findMatches[findIndex]?.hash === commit.hash} onSelect={() => selectCommit(commit.hash)}
                     dimmed={(display.dimMerges && commit.parents.length > 1) || (display.dimNonHeadAncestors && headAncestorsKnown && !headAncestors.has(commit.hash))}
                     onCompare={() => compareWithSelected(commit.hash)}
                     onCommitMenu={(source, point) => openCommitMenu(commit, source, point)}
@@ -4941,6 +4953,10 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           <div>{t('reachability.loadedOnly')}</div>
         </div>
       )}
+      {sheet === 'columns' && columnMenuPoint !== undefined && <ColumnContextMenu point={columnMenuPoint} display={display} sort={sort}
+        onDisplay={key => setDisplay(current => ({ ...current, [key]: !current[key] }))}
+        onSort={value => { cancelGraphRead(); setSort(value); setMaxCommits(display.historyInitial) }}
+        onClose={() => { setSheet(undefined); sheetTrigger.current?.focus({ preventScroll: true }) }} />}
       {fileMenu !== undefined && (
         <FileContextMenu menu={fileMenu} onClose={closeFileMenu}
           canOpenExternal={externalOpen === 'available' && fileMenu.change.type !== 'D'}

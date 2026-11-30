@@ -137,7 +137,7 @@ function row(hash: string): HTMLElement | null {
 }
 
 describe('branch action review regressions', () => {
-  it('keeps the located tip through find index clamping, then lets explicit Next select the match', async () => {
+  it('keeps the located tip selected while Find navigates and clamps its match index', async () => {
     await render()
     await resolve(fixture.calls[0]!, snapshot([A, B, TIP, ROOT], TIP.hash))
 
@@ -150,7 +150,8 @@ describe('branch action review regressions', () => {
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
     act(() => { button(en['find.next']).click() })
-    expect(row(B.hash)?.getAttribute('aria-pressed')).toBe('true')
+    expect(row(B.hash)?.getAttribute('data-find-current')).toBe('true')
+    expect(row(B.hash)?.getAttribute('aria-pressed')).toBe('false')
 
     const topic = host.querySelector<HTMLButtonElement>('[data-branch-ref="refs/heads/topic"]')
     if (topic === null) throw new Error('Topic branch label is missing')
@@ -171,7 +172,8 @@ describe('branch action review regressions', () => {
     expect(row(A.hash)?.querySelector('.dsh-git-graph-find-highlight')).not.toBeNull()
 
     act(() => { button(en['find.next']).click() })
-    expect(row(A.hash)?.getAttribute('aria-pressed')).toBe('true')
+    expect(row(A.hash)?.getAttribute('data-find-current')).toBe('true')
+    expect(row(TIP.hash)?.getAttribute('aria-pressed')).toBe('true')
   })
 
   it('does not abort an independent refresh just because a branch menu opens', async () => {
