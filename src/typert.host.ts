@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { isRepositoryId, isRepositoryPath, COMMIT_HASH_PATTERN, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_REPOSITORY_PATH_LENGTH, MAX_REPOSITORY_SCAN_DEPTH, remoteTrackingNameFromRef, tagNameFromRef, tagRefFromName, WORKTREE_HASH } from './domain.ts'
+import { isRepositoryId, isRepositoryPath, COMMIT_HASH_PATTERN, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_PUSH_TAG_REMOTES, MAX_REPOSITORY_PATH_LENGTH, MAX_REPOSITORY_SCAN_DEPTH, remoteTrackingNameFromRef, tagNameFromRef, tagRefFromName, WORKTREE_HASH } from './domain.ts'
 import { createGitGraphInvocation, TYPERT_PACKAGE, validFileText } from './typert.shared.ts'
 
 /** Host-only zod codecs required by dsh-typert-loader for RPC registration. */
@@ -180,6 +180,7 @@ const hostTagDetailsSchema = z.object({
 const hostTagSchema = z.object({
   name: z.string(),
   annotated: z.boolean(),
+  objectHash: hashSchema,
   targetHash: z.string().optional(),
   targetType: z.string().optional(),
   detail: hostTagDetailsSchema.nullable(),
@@ -196,9 +197,16 @@ const hostStashSchema = z.object({
   message: z.string(),
 }).strict()
 
+const hostTagConfigSchema = z.object({
+  dialogAddTagPushToRemote: z.boolean(),
+  dialogAddTagType: z.enum(['annotated', 'lightweight']),
+  signTags: z.boolean(),
+  pushDefault: z.string().min(1).nullable(),
+}).strict()
 const hostMetadataSchema = z.object({
   tags: z.array(hostTagSchema),
   stashes: z.array(hostStashSchema),
+  config: hostTagConfigSchema,
 }).strict()
 
 /** The write boundary accepts one exact local ref, never a path or remote ref. */
@@ -251,7 +259,10 @@ const hostAddTagRequestSchema = z.object({
   tagName: z.string().refine(name => tagRefFromName(name) !== null),
   annotated: z.boolean(),
   message: z.string().optional(),
+  force: z.boolean().optional(),
+  expectedObjectHash: hashSchema.optional(),
 }).strict().refine(value => !value.annotated || typeof value.message === 'string')
+  .refine(value => value.force !== true || value.expectedObjectHash !== undefined)
 const hostAddTagResultSchema = z.object({
   ref: z.string().refine(ref => tagNameFromRef(ref) !== null),
   name: z.string().refine(name => tagRefFromName(name) !== null),
@@ -260,6 +271,24 @@ const hostAddTagResultSchema = z.object({
   annotated: z.boolean(),
 }).strict().refine(value => tagNameFromRef(value.ref) === value.name
   && (value.annotated || value.objectHash === value.targetHash))
+
+/** A push names one exact tag ref, its observed object and configured remotes. */
+const hostPushTagRequestSchema = z.object({
+  ref: z.string().refine(ref => tagNameFromRef(ref) !== null),
+  objectHash: hashSchema,
+  remotes: z.array(z.string().min(1).max(256).refine(remote => !remote.startsWith('-')
+    && !/[\u0000-\u0020\u007f]/u.test(remote))).min(1).max(MAX_PUSH_TAG_REMOTES),
+}).strict().refine(value => new Set(value.remotes).size === value.remotes.length)
+const hostPushTagResultSchema = z.object({
+  ref: z.string().refine(ref => tagNameFromRef(ref) !== null),
+  name: z.string().refine(name => tagRefFromName(name) !== null),
+  objectHash: hashSchema,
+  remotes: z.array(z.object({
+    remote: z.string().min(1).max(256),
+    ok: z.boolean(),
+    reason: z.string().nullable(),
+  }).strict().refine(value => value.ok === (value.reason === null))).min(1).max(MAX_PUSH_TAG_REMOTES),
+}).strict().refine(value => tagNameFromRef(value.ref) === value.name)
 
 /** A rename pins the exact old ref, its observed tip and the new short name. */
 const hostRenameBranchRequestSchema = z.object({
@@ -383,6 +412,10 @@ export const gitGraphHostDescriptors = [
   createGitGraphInvocation({
     method: 'addTag', inputSymbol: 'GitGraphAddTagRequest', resultSymbol: 'GitGraphAddTagResult',
     schemas: { input: repositoryRequestSchema(hostAddTagRequestSchema), result: hostAddTagResultSchema, sessionId: z.string() },
+  }),
+  createGitGraphInvocation({
+    method: 'pushTag', inputSymbol: 'GitGraphPushTagRequest', resultSymbol: 'GitGraphPushTagResult',
+    schemas: { input: repositoryRequestSchema(hostPushTagRequestSchema), result: hostPushTagResultSchema, sessionId: z.string() },
   }),
   createGitGraphInvocation({
     method: 'renameBranch', inputSymbol: 'GitGraphRenameBranchRequest', resultSymbol: 'GitGraphRenameBranchResult',

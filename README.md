@@ -26,7 +26,7 @@
 | Repository | https://github.com/WhitePlusMS/dsh-git-graph |
 | Install source | GitHub Release archive (`dsh-git-graph.tgz`) or the Awesome DSH Plugin catalog |
 | Requires | DSH **0.2.2-rc.1 or newer** (`>=0.2.2-rc.1 <0.3.0`), Node.js **24.9+**, `dsh` CLI, pnpm, Git on the DSH Host |
-| Operations | Read-only graph plus explicit sidebar checkout of existing local branches and local remote-tracking refs; the model-facing `git_graph` tool is read-only. No stage, commit, push, pull, fetch, merge, or tag |
+| Operations | Read-only graph plus explicit sidebar checkout/create of local branches, tracking-branch selection, local tag creation or confirmed overwrite, repository-configured signed annotated tags, and confirmed tag pushes to configured remotes; the model-facing `git_graph` tool is read-only. No stage, commit, pull, fetch, or merge |
 | Languages and license | Chinese / English UI · MIT |
 
 <p align="center">
@@ -62,6 +62,7 @@ The GIFs were recorded with 0.4.0; the comparison and full-source screenshots be
 - The plugin is now published to npm as `@whiteplusms/dsh-git-graph`, so `dsh plugin --profile web add @whiteplusms/dsh-git-graph` installs and upgrades it directly. The GitHub Release archive stays available. The unscoped npm name `dsh-git-graph` belongs to another plugin.
 - The Loader name, Typert namespace and client bundle id follow the package name; the bundle row id stays `dsh-git-graph`, so existing installations upgrade in place.
 - Fixed Git reads failing when DSH filters inherited `GIT_CONFIG_KEY_n` variables while keeping `GIT_CONFIG_COUNT`.
+- Added Tag creation, repository-configured signing, explicit same-name overwrite, and confirmed Tag pushes. Local creation remains the default, ordinary pushes never force, and every create/push is verified by a Git read-back. See [Tag operations and DSH configuration mapping](#tag-operations-and-dsh-configuration-mapping).
 
 ## What's new in 0.7.1
 
@@ -102,7 +103,7 @@ See the [0.6.0 release notes](CHANGELOG.md#060--2026-10-22) for fixes and upgrad
 - **References** — Every reference on a commit is shown; matching local/remote labels combine, chips wrap onto another line, and the row height follows. Two alternative layouts remain.
 - **File changes** — File tree/list views, per-file diffs, and uncommitted changes; select two commits and open each changed file's diff. A historical commit and the actual on-disk working tree share one comparison surface, including staged + unstaged edits, untracked/recreated files, renames, binary files, conflicts, and missing files. File-row menus copy repository-relative or absolute paths, open historical source, compare against the current file, and open the working file.
 - **File review** — Start a review using the review icon in the commit details or comparison. Pending files are bold, and opening a diff or file marks it as reviewed. Use the file context menu to mark a file reviewed or pending. Progress is saved in the current browser by repository and comparison direction. A review ends automatically when every file is reviewed, or earlier through the review icon.
-- **Tags and stashes** — Graph tag labels and the metadata strip open one precise tag detail with annotated object/target/tagger/date/message and signature state. Stash entries open by full hash after a reflog check, with base/index/optional untracked-parent changes and adjacent-stash navigation.
+- **Tags and stashes** — Right-click a commit row or node for **Create Tag…**. Name, annotated/lightweight type, message and recent-tag hint follow the upstream flow. Local creation is the default; a configured default push is still split into create, Git read-back, and an explicit push to one remote. A same-name tag opens a second confirmation with **Overwrite existing Tag** and **Choose another name**; only overwrite replaces the local object, bound to the object hash shown at confirmation. Right-click a graph tag label for **Push Tag…**, push the full `refs/tags/...` ref to one or more configured remotes, get a result per remote, and never force-push. Graph tag labels and the metadata strip open one precise tag detail with annotated object/target/tagger/date/message and signature state. Stash entries open by full hash after a reflog check, with base/index/optional untracked-parent changes and adjacent-stash navigation.
 - **Deep history and relations** — Configurable initial/incremental/auto paging within a 2000-commit safe limit, end-vs-limit status, optional reflog history, body/hash/date/ref search, exact-hash location across the loaded range, parent/child jumps, and reachability on node hover.
 - **File opening** — The graph uses the installed DSH Session Remote contract (`canOpenWorkspacePath()` / `openWorkspacePath`) and shows **Open in system application** only when the Host answer is true and the row resolves to a current working file. The built-in read-only preview is always available; a refused or failed desktop action is reported, and no system process or `file://` URL is created by this plugin.
 - **Historical source** — Read and copy the complete text of an old or new file version, with its path, commit hash, line numbers, and size.
@@ -171,14 +172,38 @@ For a custom profile, local `.tgz` installation, or source builds, see the [deve
 2. Select **dsh-git-graph** from the sidebar's start page.
 3. If the workspace has direct submodules, select the repository name in the top bar and choose one to browse its history. Select the main repository from the same menu to return.
 4. Select a commit for inline details, or a file for its diff. Select **Uncommitted Changes** to inspect working-tree changes.
-5. Right-click a branch label or top-bar branch row (or press Menu/Shift+F10) for **Focus and locate**, **Check out branch**, **Check out tracking branch**, or **Copy branch name**. Tags and symbolic aliases keep the browser context menu. Double-clicking a remote-tracking graph label opens the same tracking confirmation.
-6. Right-click a commit row or node for hash/subject copying or **Compare with selected commit**; `Ctrl/Cmd`-click a second commit for the same comparison. Close the panel to return to normal details.
-7. Check exact refs in the branch panel to build a union filter, or save/apply a named glob preset in the filter panel. Branch selection and sorting are remembered per repository.
-8. Choose **Compare commit…** and a base commit, then select a changed file. In a historical file viewer, switch between **Diff** and **Full source**, and choose the old or new version.
+5. Right-click a branch label or top-bar branch row (or press Menu/Shift+F10) for **Focus and locate**, **Check out branch**, **Check out tracking branch**, or **Copy branch name**. Double-clicking a remote-tracking graph label opens the same tracking confirmation.
+6. Right-click a commit row or node and choose **Create Tag…**, then enter its name, type, message and optional remote push. If the name exists, **Overwrite existing Tag** performs the bound replacement while **Choose another name** returns to the form with every value kept. Right-click a graph tag label for **Push Tag…**, choose configured remotes with checkboxes, and read a result for each remote.
+7. Right-click a commit row or node for hash/subject copying or **Compare with selected commit**; `Ctrl/Cmd`-click a second commit for the same comparison. Close the panel to return to normal details.
+8. Check exact refs in the branch panel to build a union filter, or save/apply a named glob preset in the filter panel. Branch selection and sorting are remembered per repository.
+9. Choose **Compare commit…** and a base commit, then select a changed file. In a historical file viewer, switch between **Diff** and **Full source**, and choose the old or new version.
 
 Use **Settings** to adjust the display. Settings are saved separately for each repository.
 
 Real avatars are enabled by default and access external avatar services: GitHub repositories search public commits by author email; other repositories ask their own Git service first (Gitea/Gogs `/avatar` endpoint) and then Gravatar; GitHub noreply addresses resolve directly. You can disable them in Settings; missing images or failed requests retain initials.
+
+## Tag operations and DSH configuration mapping
+
+Create Tag is available from a commit row or graph node. With one remote, **Push to remote** is a checkbox; with multiple remotes, the same label is a native select containing **Don't push** and the actual remote names. When a remote is selected, the plugin creates the tag, reads its actual ref and object back from Git, and only then calls the separate push operation. A failed push keeps the local tag visible and shows **Tag was created locally, but the push failed** with Git's reason; retry from the tag's context menu. Overwrite confirmation replaces only the local object. Ordinary pushes never include force.
+
+The selected repository's effective Git configuration supplies the dialog defaults. The Host reads these keys; the browser receives only booleans, the type, the default remote name, and public remote names, never private signing material:
+
+| DSH mapping key (Git config) | Default | Behavior |
+| --- | --- | --- |
+| `gitgraph.dialogAddTagPushToRemote` | `false` | Whether the create dialog preselects **Push to remote**; the field is hidden when no remote exists |
+| `gitgraph.dialogAddTagType` | `annotated` | Default tag type; may be `lightweight` (case-insensitive) |
+| `gitgraph.signTags` | `false` | When true, annotated tags use `git tag -s` with the repository's existing SSH/GPG signing configuration; lightweight tags are never signed |
+| `remote.pushDefault` | unset | Preferred push target; if unavailable, `origin`, then the first configured remote |
+
+For example, enable signed annotated tags and a default push for this repository only:
+
+```powershell
+git config --local gitgraph.signTags true
+git config --local gitgraph.dialogAddTagPushToRemote true
+git config --local remote.pushDefault origin
+```
+
+The model-facing `git_graph` tool neither reads nor writes these settings and has no tag or push tool. Tag push accepts only names returned by the selected repository's `git remote`; the Host revalidates the tag ref, the object hash when needed, and every remote. A remote string is never used as a URL, Git option, or refspec.
 
 ## Uninstall
 
@@ -197,7 +222,8 @@ Use the profile you installed into, and restart it after removal.
 | Right-click / menu key / `Shift+F10` on a branch | Open its branch menu: Focus and locate, Check out branch when eligible, Check out tracking branch, Add to/Remove from filter, Copy branch name |
 | Double-click a non-current local graph label | Check out that exact local branch; copy remains in the branch menu |
 | Double-click a remote-tracking graph label | Open the tracking checkout confirmation; no write happens before confirmation |
-| Right-click / menu key / `Shift+F10` on a commit row or node | Open the commit menu: copy full hash, copy subject, compare with selected |
+| Right-click / menu key / `Shift+F10` on a commit row or node | Open the commit menu: copy full hash, copy subject, compare with selected, create tag |
+| Right-click / menu key / `Shift+F10` on a tag label | Open **Push Tag…**; no action is shown without configured remotes, and no native browser menu opens |
 | `Ctrl/Cmd`-click another commit | Compare the earlier selection (base) with the clicked commit (target) |
 | `Esc` | Close the commit/branch context menu or tracking dialog first, then the repository, branch, filter, or settings dropdown, then Find |
 | `↑` / `↓` / `Home` / `End` | Move within an open action menu |
@@ -241,15 +267,15 @@ No. Git Graph reads the current workspace's local Git data directly.
 
 **Can Git Graph commit, merge, push, pull, or fetch?**
 
-No. The sidebar can check out an existing local branch that you explicitly select, using Git's own protection for tracked or untracked changes, ignored files, and other worktrees. It cannot stage, commit, merge, rebase, reset, push, pull, fetch, create a branch, stash, or tag. The model-facing `git_graph` tool remains read-only, and refreshing never fetches remote changes.
+Not automatically. The sidebar can check out or create a local branch and create or overwrite a local tag only when you explicitly confirm it. A push happens only after **Push** is clicked and sends only the selected full `refs/tags/...` refs to configured remotes, never with force. It cannot stage, commit, merge, rebase, reset, pull, or fetch history. The model-facing `git_graph` tool remains read-only, and refreshing never fetches remote changes.
 
 ## Scope
 
-- Checkout is limited to existing local branches explicitly selected in the sidebar. It does not stash, discard, pull, create a branch, or write a remote ref. Git refuses a branch occupied by another worktree and any overwrite of tracked or untracked changes or ignored files; those refusals are reported. The model-facing `git_graph` tool stays read-only.
+- Branch and tag writes are limited to local refs explicitly selected or confirmed in the sidebar. No stash, discard, pull, or implicit remote write occurs. Git refuses a branch occupied by another worktree and any overwrite of tracked or untracked changes or ignored files; those refusals are reported. The model-facing `git_graph` tool stays read-only.
 - Initially loads 100 commits, with manual loading up to 500. Search scans up to 2,000 commits and shows a warning when earlier history remains unscanned; Find searches loaded results. Reference-type filters show commits directly carrying the selected kind of label.
 - **Focus and locate** narrows the graph to the exact branch tip and clears only filters that hide it; **Copy branch name** writes to the clipboard. Neither action checks out, fetches, or modifies a ref.
 - Historical file viewers provide unified diffs and full text up to 1 MiB per file. Binary and oversized files show their status; text is not truncated and presented as complete. Renamed, added, and deleted files use the available version and corresponding path.
-- Side-by-side diffs, syntax highlighting, tag signature verification, and stash diffs are not available. Tag/stash entries provide summaries and copying.
+- Side-by-side diffs, syntax highlighting, and stash diffs are not available. Tag details include signature verification state.
 
 ## Documentation
 

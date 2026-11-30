@@ -37,7 +37,7 @@ function harness(): { readers: Readers; calls: ReadCall[] } {
     readWorkingTree: never,
     readWorkingTreeFile: never,
     compare: never,
-    metadata: async () => ok({ tags: [], stashes: [] }),
+    metadata: async () => ok({ tags: [], stashes: [], config: { dialogAddTagPushToRemote: false, dialogAddTagType: 'annotated', signTags: false, pushDefault: null } }),
   } as unknown as Readers
   return { readers, calls }
 }

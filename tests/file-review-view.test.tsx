@@ -99,7 +99,7 @@ function harness(): Harness {
       readFileDiff: async request => ok(diffFor(request)),
       readWorkingTree: unused,
       readWorkingTreeFile: unused,
-      metadata: async () => ok({ tags: [], stashes: [] }),
+      metadata: async () => ok({ tags: [], stashes: [], config: { dialogAddTagPushToRemote: false, dialogAddTagType: 'annotated', signTags: false, pushDefault: null } }),
       compare: request => new Promise<RemoteResult<GitGraphCompareResult>>(resolve => {
         pending.push({ ...request, resolve, resolved: false })
       }),

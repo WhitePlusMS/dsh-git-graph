@@ -229,6 +229,11 @@ export interface GitGraphCommitDetails {
 export interface GitGraphTag {
     readonly name: string;
     readonly annotated: boolean;
+    /**
+     * The object stored directly in refs/tags. For a lightweight tag this is the
+     * target commit; for an annotated tag it is the separate tag object.
+     */
+    readonly objectHash: string;
     /** Fully dereferenced target object (commit for ordinary tags). */
     readonly targetHash?: string;
     readonly targetType?: string;
@@ -356,6 +361,13 @@ export interface GitGraphAddTagRequest {
     readonly annotated: boolean;
     /** Annotated tag message, preserved verbatim; omitted for lightweight tags. */
     readonly message?: string;
+    /** Set only after the user explicitly confirms replacing an existing tag. */
+    readonly force?: boolean;
+    /**
+     * Object stored directly in refs/tags when the overwrite confirmation was
+     * shown. Required with `force` so a moved or retargeted tag is never replaced.
+     */
+    readonly expectedObjectHash?: string;
 }
 /** State read back from Git after creating the tag ref. */
 export interface GitGraphAddTagResult {
@@ -368,6 +380,43 @@ export interface GitGraphAddTagResult {
     /** Fully dereferenced commit the tag points at after the write. */
     readonly targetHash: string;
     readonly annotated: boolean;
+}
+/**
+ * Push exactly one existing tag ref to explicitly selected configured remotes.
+ * The Host pins the checked tag object as the source and uses the complete tag
+ * ref as the destination. A same-named branch cannot be substituted.
+ */
+export interface GitGraphPushTagRequest {
+    readonly ref: string;
+    /** Object observed in refs/tags when the action was confirmed. */
+    readonly objectHash: string;
+    /** Configured remote names, never URLs or command options. */
+    readonly remotes: readonly string[];
+}
+export interface GitGraphPushTagRemoteResult {
+    readonly remote: string;
+    readonly ok: boolean;
+    /** Sanitized Git reason on failure; null on success. */
+    readonly reason: string | null;
+}
+export interface GitGraphPushTagResult {
+    readonly ref: string;
+    readonly name: string;
+    /** Object actually pushed; read back from Git before the pushes. */
+    readonly objectHash: string;
+    readonly remotes: readonly GitGraphPushTagRemoteResult[];
+}
+/** Upper bound on remotes attempted for one confirmed tag push. */
+export declare const MAX_PUSH_TAG_REMOTES = 32;
+/** Repository-bound defaults exposed by the metadata read for tag dialogs. */
+export type GitGraphTagDialogType = 'annotated' | 'lightweight';
+export interface GitGraphTagConfig {
+    readonly dialogAddTagPushToRemote: boolean;
+    readonly dialogAddTagType: GitGraphTagDialogType;
+    /** True means annotated tags use `git tag -s` and the repository's signer. */
+    readonly signTags: boolean;
+    /** Effective `remote.pushDefault`, or null when unset or unavailable. */
+    readonly pushDefault: string | null;
 }
 /**
  * Rename one direct local branch. The old ref and its observed tip are pinned
@@ -531,6 +580,8 @@ export interface GitGraphCompareRequest {
 export interface GitGraphMetadata {
     readonly tags: GitGraphTag[];
     readonly stashes: GitGraphStash[];
+    /** Effective repository Git configuration used only by the Tag dialogs. */
+    readonly config: GitGraphTagConfig;
 }
 /** Avatar reads are bound to actual commit authors in the current workspace. */
 export declare const MAX_AVATAR_BATCH = 24;

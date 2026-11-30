@@ -17,6 +17,8 @@ import type {
   GitGraphFileDiff,
   GitGraphFileDiffRequest,
   GitGraphFileRequest,
+  GitGraphPushTagRequest,
+  GitGraphPushTagResult,
   GitGraphQuery,
   GitGraphMetadata,
   GitGraphRenameBranchRequest,
@@ -43,6 +45,7 @@ import {
   gitGraphFileDiffInvocation,
   gitGraphFileInvocation,
   gitGraphMetadataInvocation,
+  gitGraphPushTagInvocation,
   gitGraphReadCommitInvocation,
   gitGraphRenameBranchInvocation,
   gitGraphTrackingCheckoutInvocation,
@@ -68,6 +71,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     trackingCheckout: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphTrackingCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphTrackingCheckoutResult>>
     createBranch: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCreateBranchRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCreateBranchResult>>
     addTag: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphAddTagRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphAddTagResult>>
+    pushTag: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphPushTagRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphPushTagResult>>
     renameBranch: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphRenameBranchRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphRenameBranchResult>>
   }
 
@@ -87,6 +91,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'gitGraph/trackingCheckout': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphTrackingCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphTrackingCheckoutResult>>
     'gitGraph/createBranch': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCreateBranchRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCreateBranchResult>>
     'gitGraph/addTag': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphAddTagRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphAddTagResult>>
+    'gitGraph/pushTag': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphPushTagRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphPushTagResult>>
     'gitGraph/renameBranch': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphRenameBranchRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphRenameBranchResult>>
   }
 
@@ -110,6 +115,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'agent:gitGraph/trackingCheckout': (request: GitGraphRepositoryRequest<GitGraphTrackingCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphTrackingCheckoutResult>>
     'agent:gitGraph/createBranch': (request: GitGraphRepositoryRequest<GitGraphCreateBranchRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCreateBranchResult>>
     'agent:gitGraph/addTag': (request: GitGraphRepositoryRequest<GitGraphAddTagRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphAddTagResult>>
+    'agent:gitGraph/pushTag': (request: GitGraphRepositoryRequest<GitGraphPushTagRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphPushTagResult>>
     'agent:gitGraph/renameBranch': (request: GitGraphRepositoryRequest<GitGraphRenameBranchRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphRenameBranchResult>>
   }
 }
@@ -133,6 +139,7 @@ export {
   gitGraphTrackingCheckoutInvocation,
   gitGraphCreateBranchInvocation,
   gitGraphAddTagInvocation,
+  gitGraphPushTagInvocation,
   gitGraphRenameBranchInvocation,
 }
 

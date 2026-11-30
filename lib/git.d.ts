@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import type { GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphDiffHunk, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphInput, GitGraphMetadata, GitGraphRepositories, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryId, GitGraphSignature, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTree, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from './domain.js';
+import type { GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphDiffHunk, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphInput, GitGraphMetadata, GitGraphPushTagRequest, GitGraphPushTagResult, GitGraphRepositories, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryId, GitGraphSignature, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTagConfig, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTree, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from './domain.js';
 import type { AvatarAuthor } from './avatars.js';
 /** Minimal execution identity shared by the tool and the independent view. */
 export interface GitGraphExecutionContext {
@@ -41,12 +41,18 @@ export declare class GitCreateBranchError extends GitGraphError {
     readonly category: GitCreateBranchFailure;
     constructor(category: GitCreateBranchFailure, message: string, options?: ErrorOptions);
 }
-/** Stable failure categories for creating a tag at a commit. */
-export type GitAddTagFailure = 'not-repository' | 'invalid-target' | 'missing-commit' | 'tag-exists' | 'failed';
-/** A tag refusal. A colliding tag is never force-replaced. */
+/** Stable failure categories for creating or replacing a tag at a commit. */
+export type GitAddTagFailure = 'not-repository' | 'invalid-target' | 'missing-commit' | 'tag-exists' | 'tag-moved' | 'failed';
+/** A tag refusal. Only an explicit confirmed overwrite can replace a tag. */
 export declare class GitAddTagError extends GitGraphError {
     readonly category: GitAddTagFailure;
     constructor(category: GitAddTagFailure, message: string, options?: ErrorOptions);
+}
+/** Stable failure categories for pushing one exact tag ref. */
+export type GitPushTagFailure = 'not-repository' | 'invalid-target' | 'tag-missing' | 'tag-moved' | 'invalid-remote' | 'failed';
+export declare class GitPushTagError extends GitGraphError {
+    readonly category: GitPushTagFailure;
+    constructor(category: GitPushTagFailure, message: string, options?: ErrorOptions);
 }
 /** Stable failure categories for renaming a local branch. */
 export type GitRenameBranchFailure = 'not-repository' | 'invalid-target' | 'branch-missing' | 'branch-moved' | 'branch-exists' | 'worktree-occupied' | 'failed';
@@ -199,10 +205,23 @@ export declare function createBranch(ctx: Context, root: string, request: GitGra
 /**
  * Create one tag at an exact commit. Annotated messages are passed through a
  * temporary file with `--cleanup=verbatim`, so multiline UTF-8 text is not
- * cleaned or option-parsed. The command is explicitly non-forcing and
- * non-signing; both the name and final ref are read back from Git.
+ * cleaned or option-parsed. `gitgraph.signTags=true` uses Git's normal `-s`
+ * signing path; otherwise every form explicitly disables signing. A collision
+ * is refused unless the user's overwrite request pins the existing tag object.
+ *
+ * Adapted from mhutchie/vscode-git-graph (MIT), src/dataSource.ts addTag at
+ * 881a9e613045bacbbadf8940f6b6c5b8bd699335, with DSH readback/refusal guards.
  */
 export declare function addTag(ctx: Context, root: string, request: GitGraphAddTagRequest, signal: AbortSignal): Promise<GitGraphAddTagResult>;
+/** Remove ANSI controls and URL userinfo before a Git reason reaches the UI. */
+export declare function sanitizePushReason(error: unknown): string;
+/**
+ * Push one exact tag ref to explicitly selected configured remotes. Each remote
+ * gets one non-forced push from the confirmed object to the complete tag ref.
+ * Explicit flags prevent repository push settings from adding other refs.
+ * Remote failures are returned per remote; a stale local tag stops the batch.
+ */
+export declare function pushTag(ctx: Context, root: string, request: GitGraphPushTagRequest, signal: AbortSignal): Promise<GitGraphPushTagResult>;
 /**
  * Rename one direct local branch through Git's own non-force rename command.
  * The old ref and observed tip are bound to the confirmation, a branch checked
@@ -247,6 +266,8 @@ export declare function loadWorkingTreeChanges(ctx: Context, cwd: string, signal
 export declare function loadWorkingTreeFile(ctx: Context, cwd: string, request: GitGraphWorkingTreeFileRequest, signal: AbortSignal): Promise<GitGraphFileDiff>;
 /** Compare two commits (left → right) and return file status/line counts. */
 export declare function loadCompare(ctx: Context, cwd: string, request: GitGraphCompareRequest, signal: AbortSignal): Promise<GitGraphCompareResult>;
+/** Read only the repository-bound Tag dialog settings; private key material is never read. */
+export declare function loadTagConfig(ctx: Context, cwd: string, signal: AbortSignal): Promise<GitGraphTagConfig>;
 /** Load repository-level metadata (tags + stashes) for the on-demand view. */
 export declare function loadMetadata(ctx: Context, cwd: string, signal: AbortSignal): Promise<GitGraphMetadata>;
 /** Resolve identity from Git, never from an email or URL supplied by the browser. */

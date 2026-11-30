@@ -20,6 +20,8 @@ import type {
   GitGraphFileRequest,
   GitGraphQuery,
   GitGraphMetadata,
+  GitGraphPushTagRequest,
+  GitGraphPushTagResult,
   GitGraphSnapshot,
   GitGraphWorkingTreeChanges,
   GitGraphWorkingTreeFileRequest,
@@ -34,7 +36,7 @@ import type {
   GitGraphTrackingCheckoutRequest,
   GitGraphTrackingCheckoutResult,
 } from './domain.ts'
-import { addRepository, addTag as addTagAtCommit, checkoutLocalBranch, checkoutRemoteTrackingBranch, createBranch as createBranchAtCommit, GitAddTagError, GitCheckoutError, GitCreateBranchError, GitGraphError, GitObjectMissingError, GitOutputLimitError, GitRenameBranchError, GitRepositoryAddError, GitSubmoduleUnavailableError, GitTrackingCheckoutError, loadAvatarAuthors, loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadMetadata, loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, renameBranch as renameLocalBranch, resolveCheckoutRoot, resolveRepository } from './git.ts'
+import { addRepository, addTag as addTagAtCommit, checkoutLocalBranch, checkoutRemoteTrackingBranch, createBranch as createBranchAtCommit, GitAddTagError, GitCheckoutError, GitCreateBranchError, GitGraphError, GitObjectMissingError, GitOutputLimitError, GitPushTagError, GitRenameBranchError, GitRepositoryAddError, GitSubmoduleUnavailableError, GitTrackingCheckoutError, loadAvatarAuthors, loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadMetadata, loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, pushTag as pushTagRef, renameBranch as renameLocalBranch, resolveCheckoutRoot, resolveRepository } from './git.ts'
 import { AvatarStore } from './avatars.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -65,7 +67,13 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'gitGraph/create-branch-failed': Record<string, never>
     'gitGraph/invalid-tag-target': Record<string, never>
     'gitGraph/tag-exists': Record<string, never>
+    'gitGraph/tag-moved': Record<string, never>
     'gitGraph/tag-failed': Record<string, never>
+    'gitGraph/invalid-push-target': Record<string, never>
+    'gitGraph/push-tag-missing': Record<string, never>
+    'gitGraph/push-tag-moved': Record<string, never>
+    'gitGraph/invalid-push-remote': Record<string, never>
+    'gitGraph/push-tag-failed': Record<string, never>
     'gitGraph/invalid-rename-target': Record<string, never>
     'gitGraph/branch-missing': Record<string, never>
     'gitGraph/branch-moved': Record<string, never>
@@ -91,7 +99,7 @@ function checkoutWorkspaceOf(agent: Agent): string {
 interface ActiveCheckout {
   readonly key: string
   readonly work: Promise<GitGraphCheckoutResult | GitGraphTrackingCheckoutResult | GitGraphCreateBranchResult
-    | GitGraphAddTagResult | GitGraphRenameBranchResult>
+    | GitGraphAddTagResult | GitGraphPushTagResult | GitGraphRenameBranchResult>
 }
 
 const CHECKOUT_ERROR_CODES = {
@@ -128,7 +136,17 @@ const ADD_TAG_ERROR_CODES = {
   'invalid-target': 'gitGraph/invalid-tag-target',
   'missing-commit': 'gitGraph/missing-object',
   'tag-exists': 'gitGraph/tag-exists',
+  'tag-moved': 'gitGraph/tag-moved',
   'failed': 'gitGraph/tag-failed',
+} as const
+
+const PUSH_TAG_ERROR_CODES = {
+  'not-repository': 'gitGraph/not-repository',
+  'invalid-target': 'gitGraph/invalid-push-target',
+  'tag-missing': 'gitGraph/push-tag-missing',
+  'tag-moved': 'gitGraph/push-tag-moved',
+  'invalid-remote': 'gitGraph/invalid-push-remote',
+  'failed': 'gitGraph/push-tag-failed',
 } as const
 
 const RENAME_BRANCH_ERROR_CODES = {
@@ -368,6 +386,41 @@ export class GitGraphRemoteService extends TypertRemoteService {
     throw new RemoteError('gitGraph/tag-failed', message, {}, { cause: error })
   }
 
+  /** Map a push-tag refusal without logging remote URLs or credential text. */
+  private pushTagFailure(error: unknown, signal: AbortSignal, timeout: AbortSignal): never {
+    if (signal.aborted) {
+      this.log.info('push tag cancelled')
+      signal.throwIfAborted()
+      throw signal.reason
+    }
+    if (timeout.aborted) {
+      this.log.warn('push tag rejected: timeout')
+      throw new RemoteError('gitGraph/timeout', '推送 Tag 超时，远端最终状态未知，请刷新或重试', {}, { cause: error })
+    }
+    if (error instanceof RemoteError) {
+      this.log.warn('push tag rejected: %s', error.code)
+      throw error
+    }
+    if (error instanceof GitPushTagError) {
+      this.log.warn('push tag rejected: %s', error.category)
+      throw new RemoteError(PUSH_TAG_ERROR_CODES[error.category], error.message, {}, { cause: error })
+    }
+    if (error instanceof GitAddTagError) {
+      this.log.warn('push tag rejected: tag-%s', error.category)
+      throw new RemoteError(ADD_TAG_ERROR_CODES[error.category], error.message, {}, { cause: error })
+    }
+    if (error instanceof GitSubmoduleUnavailableError) {
+      this.log.warn('push tag rejected: submodule-unavailable')
+      throw new RemoteError('gitGraph/submodule-unavailable', error.message, {}, { cause: error })
+    }
+    if (error instanceof GitCheckoutError) {
+      this.log.warn('push tag rejected: %s', error.category)
+      throw new RemoteError(CHECKOUT_ERROR_CODES[error.category], error.message, {}, { cause: error })
+    }
+    this.log.warn('push tag rejected: failed')
+    const message = error instanceof Error ? error.message : String(error)
+    throw new RemoteError('gitGraph/push-tag-failed', message, {}, { cause: error })
+  }
   /** Map a branch-rename refusal while keeping the actual Git result visible. */
   private renameBranchFailure(error: unknown, signal: AbortSignal, timeout: AbortSignal): never {
     if (signal.aborted) {
@@ -564,6 +617,47 @@ export class GitGraphRemoteService extends TypertRemoteService {
       }
     } catch (error: unknown) {
       this.addTagFailure(error, signal, timeout)
+    }
+  }
+
+  /**
+   * Push one confirmed local tag ref to explicitly selected configured remotes.
+   * The same per-worktree guard serializes it with local writes; Git performs a
+   * normal non-forced push and each remote gets its own read result.
+   */
+  async pushTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphPushTagRequest>, signal: AbortSignal): Promise<GitGraphPushTagResult> {
+    const timeout = AbortSignal.timeout(60_000)
+    const operation = AbortSignal.any([signal, timeout])
+    const input = request.input
+    this.log.info('push tag requested: %s to %d remote(s)', input.ref, input.remotes.length)
+    try {
+      const cwd = checkoutWorkspaceOf(agent)
+      const targetPath = await resolveRepository(this.hostContext, cwd, request.repository, operation)
+      const root = await resolveCheckoutRoot(this.hostContext, targetPath, operation)
+      if (request.repository !== null && root !== targetPath) {
+        throw new GitSubmoduleUnavailableError('所选子模块已不可用，请刷新仓库列表')
+      }
+      const key = `push-tag:${input.ref}:${input.objectHash}:${input.remotes.join('\u0000')}`
+      const active = this.checkouts.get(root)
+      if (active !== undefined) {
+        if (active.key === key) {
+          this.log.debug('push tag duplicate joined: %s', input.ref)
+          return await active.work as GitGraphPushTagResult
+        }
+        throw new RemoteError('gitGraph/checkout-busy', '该仓库已有另一个写入操作正在进行，请稍后重试', {})
+      }
+      const work = pushTagRef(this.hostContext, root, input, operation)
+      this.checkouts.set(root, { key, work })
+      try {
+        const result = await work
+        this.log.info('push tag result: %s (%s)', result.ref,
+          result.remotes.map(remote => `${remote.remote}:${remote.ok ? 'ok' : 'failed'}`).join(','))
+        return result
+      } finally {
+        if (this.checkouts.get(root)?.work === work) this.checkouts.delete(root)
+      }
+    } catch (error: unknown) {
+      this.pushTagFailure(error, signal, timeout)
     }
   }
 

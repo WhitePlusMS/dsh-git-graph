@@ -31,6 +31,8 @@ import type {
   GitGraphFileRequest,
   GitGraphInput,
   GitGraphMetadata,
+  GitGraphPushTagRequest,
+  GitGraphPushTagResult,
   GitGraphRef,
   GitGraphRepositories,
   GitGraphRenameBranchRequest,
@@ -43,13 +45,14 @@ import type {
   GitGraphSnapshot,
   GitGraphStash,
   GitGraphTag,
+  GitGraphTagConfig,
   GitGraphTrackingCheckoutRequest,
   GitGraphTrackingCheckoutResult,
   GitGraphWorkingTree,
   GitGraphWorkingTreeChanges,
   GitGraphWorkingTreeFileRequest,
 } from './domain.ts'
-import { branchRef, COMMIT_HASH_PATTERN, isRepositoryPath, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_REPOSITORY_PATH_LENGTH, MAX_REPOSITORY_SCAN_DEPTH, MAX_SEARCH_COMMITS, parseRepositoryId, remoteTrackingNameFromRef, repositoryId, tagNameFromRef, tagRefFromName, WORKTREE_HASH } from './domain.ts'
+import { branchRef, COMMIT_HASH_PATTERN, isRepositoryPath, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_PUSH_TAG_REMOTES, MAX_REPOSITORY_PATH_LENGTH, MAX_REPOSITORY_SCAN_DEPTH, MAX_SEARCH_COMMITS, parseRepositoryId, remoteTrackingNameFromRef, repositoryId, tagNameFromRef, tagRefFromName, WORKTREE_HASH } from './domain.ts'
 import type { AvatarAuthor } from './avatars.ts'
 
 const LOG_FORMAT = '%H%x00%P%x00%aN%x00%aE%x00%aI%x00%cI%x00%s%x00%D'
@@ -158,16 +161,29 @@ export class GitCreateBranchError extends GitGraphError {
   }
 }
 
-/** Stable failure categories for creating a tag at a commit. */
-export type GitAddTagFailure = 'not-repository' | 'invalid-target' | 'missing-commit' | 'tag-exists' | 'failed'
+/** Stable failure categories for creating or replacing a tag at a commit. */
+export type GitAddTagFailure = 'not-repository' | 'invalid-target' | 'missing-commit' | 'tag-exists' | 'tag-moved' | 'failed'
 
-/** A tag refusal. A colliding tag is never force-replaced. */
+/** A tag refusal. Only an explicit confirmed overwrite can replace a tag. */
 export class GitAddTagError extends GitGraphError {
   readonly category: GitAddTagFailure
 
   constructor(category: GitAddTagFailure, message: string, options?: ErrorOptions) {
     super(message, options)
     this.name = 'GitAddTagError'
+    this.category = category
+  }
+}
+
+/** Stable failure categories for pushing one exact tag ref. */
+export type GitPushTagFailure = 'not-repository' | 'invalid-target' | 'tag-missing' | 'tag-moved' | 'invalid-remote' | 'failed'
+
+export class GitPushTagError extends GitGraphError {
+  readonly category: GitPushTagFailure
+
+  constructor(category: GitPushTagFailure, message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'GitPushTagError'
     this.category = category
   }
 }
@@ -223,15 +239,36 @@ function outputOf(handle: SubprocessHandle, stream: 'stdout' | 'stderr'): string
   return result.text
 }
 
+interface GitRunOptions {
+  /** Signed tag creation must use the user's normal Git signing configuration. */
+  readonly allowSignedTag?: boolean
+  /** Only the explicit push-tag path may reach a configured transport. */
+  readonly allowTransport?: boolean
+  /** Local transport may leave a helper holding a pipe after the ref is updated. */
+  readonly graceMs?: number
+}
+
 function runGit(ctx: Context, cwd: string, args: readonly string[], signal: AbortSignal, allowedExitCodes?: readonly number[]): Promise<GitCommandResult>
 function runGit<T>(ctx: Context, cwd: string, args: readonly string[], signal: AbortSignal, allowedExitCodes: readonly number[], readStdout: (handle: SubprocessHandle) => Promise<T>): Promise<GitCommandResult<T>>
-async function runGit<T>(
+function runGit(
+  ctx: Context,
+  cwd: string,
+  args: readonly string[],
+  signal: AbortSignal,
+  allowedExitCodes: readonly number[] = [0],
+  readStdout?: (handle: SubprocessHandle) => Promise<string>,
+): Promise<GitCommandResult> {
+  return runGitWithOptions(ctx, cwd, args, signal, allowedExitCodes, readStdout, {})
+}
+
+async function runGitWithOptions<T>(
   ctx: Context,
   cwd: string,
   args: readonly string[],
   signal: AbortSignal,
   allowedExitCodes: readonly number[] = [0],
   readStdout?: (handle: SubprocessHandle) => Promise<T>,
+  options: GitRunOptions = {},
 ): Promise<GitCommandResult<string | T>> {
   signal.throwIfAborted()
   let handle: SubprocessHandle
@@ -241,17 +278,30 @@ async function runGit<T>(
       // honor GIT_NO_LAZY_FETCH. Keep read commands local, including in partial clones.
       argv: ['git', '--no-pager', '--no-optional-locks', '--literal-pathspecs',
         '-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false', '-c', 'diff.suppressBlankEmpty=false',
-        // A write must never start an interactive/configured tag signature.
-        '-c', 'tag.gpgSign=false', '-c', 'tag.forceSignAnnotated=false', '-c', 'commit.gpgSign=false', ...args],
+        // Ordinary writes must never start an interactive/configured tag signature.
+        ...(options.allowSignedTag === true
+          ? []
+          : ['-c', 'tag.gpgSign=false', '-c', 'tag.forceSignAnnotated=false', '-c', 'commit.gpgSign=false']),
+        ...args],
       cwd,
       // DSH strips inherited GIT_CONFIG_KEY_n entries, so ignore their surviving count.
-      env: { ...GIT_LOCAL_ENV, GIT_CONFIG_COUNT: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', LC_ALL: 'C' },
+      env: {
+        ...GIT_LOCAL_ENV,
+        GIT_CONFIG_COUNT: '0',
+        GIT_NO_LAZY_FETCH: '1',
+        // Reads stay strictly local. The explicit UI push is the only command
+        // allowed to reach a configured remote, and only over these transports.
+        GIT_ALLOW_PROTOCOL: options.allowTransport === true ? 'file:https:ssh' : '',
+        GIT_TERMINAL_PROMPT: '0',
+        ...(options.allowTransport === true ? { SSH_ASKPASS_REQUIRE: 'never' } : {}),
+        LC_ALL: 'C',
+      },
       stdio: {
         stdin: 'ignore',
         stdout: readStdout === undefined ? { maxBytes: OUTPUT_MAX_BYTES } : 'pipe',
         stderr: { maxBytes: STDERR_MAX_BYTES },
       },
-      graceMs: GRACE_MS,
+      graceMs: options.graceMs ?? GRACE_MS,
       signal,
     }
     handle = ctx.subprocess.spawn(spec)
@@ -1093,6 +1143,7 @@ export async function loadTags(ctx: Context, cwd: string, signal: AbortSignal): 
     tags.push({
       name: ref.slice('refs/tags/'.length),
       annotated,
+      objectHash,
       ...(targetHash === undefined ? {} : { targetHash }),
       ...(targetKind === undefined ? {} : { targetType: targetKind }),
       detail: annotated ? {
@@ -1760,8 +1811,9 @@ function currentBranchRef(result: GitCommandResult): string | null {
 
 /** Pin checkout commands to the already-resolved worktree, including submodule gitfiles. */
 function checkoutGit(ctx: Context, root: string, args: readonly string[], signal: AbortSignal,
-  allowedExitCodes?: readonly number[]): Promise<GitCommandResult> {
-  return runGit(ctx, root, [`--git-dir=${resolve(root, '.git')}`, `--work-tree=${root}`, ...args], signal, allowedExitCodes)
+  allowedExitCodes: readonly number[] = [0], options: GitRunOptions = {}): Promise<GitCommandResult> {
+  return runGitWithOptions(ctx, root, [`--git-dir=${resolve(root, '.git')}`, `--work-tree=${root}`, ...args],
+    signal, allowedExitCodes, undefined, options)
 }
 
 /**
@@ -1974,6 +2026,7 @@ async function tagState(ctx: Context, root: string, ref: string, signal: AbortSi
     const objectHash = rawObjectHash.trim()
     if (name === null || !COMMIT_HASH_PATTERN.test(objectHash)) return undefined
     const annotated = objectType.trim() === 'tag'
+    if (!annotated && objectType.trim() !== 'commit') return undefined
     const targetHash = (rawTargetHash.trim() || objectHash).toLowerCase()
     if (!COMMIT_HASH_PATTERN.test(targetHash)) return undefined
     if (targetType.trim().length > 0 && targetType.trim() !== 'commit') return undefined
@@ -1989,8 +2042,12 @@ function tagNameFailure(reason: string, cause?: unknown): GitAddTagError {
 /**
  * Create one tag at an exact commit. Annotated messages are passed through a
  * temporary file with `--cleanup=verbatim`, so multiline UTF-8 text is not
- * cleaned or option-parsed. The command is explicitly non-forcing and
- * non-signing; both the name and final ref are read back from Git.
+ * cleaned or option-parsed. `gitgraph.signTags=true` uses Git's normal `-s`
+ * signing path; otherwise every form explicitly disables signing. A collision
+ * is refused unless the user's overwrite request pins the existing tag object.
+ *
+ * Adapted from mhutchie/vscode-git-graph (MIT), src/dataSource.ts addTag at
+ * 881a9e613045bacbbadf8940f6b6c5b8bd699335, with DSH readback/refusal guards.
  */
 export async function addTag(
   ctx: Context,
@@ -2012,32 +2069,72 @@ export async function addTag(
   if (objectType.stdout.trim() !== 'commit') throw tagNameFailure(`所选对象不是提交：${target}`)
 
   const existing = await checkoutGit(ctx, root, ['show-ref', '--verify', '--quiet', ref], signal, [0, 1])
+  let existingState: GitGraphAddTagResult | undefined
   if (existing.exitCode === 0) {
-    const current = await tagState(ctx, root, ref, signal).catch(() => undefined)
-    const actual = current === undefined ? '' : `，当前指向 ${current.targetHash.slice(0, 12)}`
-    throw addTagFailure('tag-exists', `Tag ${name} 已存在${actual}。未修改它的对象和指向，请换一个名称后重试`)
+    existingState = await tagState(ctx, root, ref, signal).catch(() => undefined)
+    const actual = existingState === undefined ? '' : `，当前指向 ${existingState.targetHash.slice(0, 12)}`
+    if (request.force !== true) {
+      throw addTagFailure('tag-exists', `Tag ${name} 已存在${actual}。未修改它的对象和指向，请确认覆盖或换一个名称`)
+    }
+    if (request.expectedObjectHash === undefined || !COMMIT_HASH_PATTERN.test(request.expectedObjectHash)) {
+      throw addTagFailure('tag-moved', `Tag ${name} 的覆盖确认没有绑定旧对象，未修改它的对象和指向`)
+    }
+    if (existingState === undefined) {
+      throw addTagFailure('tag-moved', `Tag ${name} 已不是可安全替换的 Tag 对象，未修改它的对象和指向`)
+    }
+    if (existingState.objectHash.toLowerCase() !== request.expectedObjectHash.toLowerCase()) {
+      throw addTagFailure('tag-moved',
+        `Tag ${name} 在确认后已变化（当前对象 ${existingState.objectHash.slice(0, 12)}），未覆盖`)
+    }
+  } else if (request.force === true) {
+    throw addTagFailure('tag-moved', `Tag ${name} 已不存在，覆盖确认已陈旧，未创建或修改任何 Tag`)
   }
 
+  const config = await loadTagConfig(ctx, root, signal)
   let messageDirectory: string | undefined
   try {
-    const args = ['tag', '--no-sign']
+    const args = ['tag']
+    if (request.force === true) args.push('-f')
     if (request.annotated) {
       messageDirectory = await mkdtemp(join(tmpdir(), 'dsh-git-tag-'))
       const messageFile = join(messageDirectory, 'message')
-      await writeFile(messageFile, request.message ?? '', 'utf8')
-      args.push('-a', '--cleanup=verbatim', '-F', messageFile)
+      const messageText = request.message ?? ''
+      // Git appends a signature directly after the message. It must start on a
+      // new line or `git verify-tag` reports "no signature found". Unsigned
+      // annotated tags keep the message byte for byte.
+      await writeFile(messageFile, config.signTags && !messageText.endsWith('\n') ? `${messageText}\n` : messageText, 'utf8')
+      if (config.signTags) args.push('-s')
+      else args.push('-a', '--no-sign')
+      args.push('--cleanup=verbatim', '-F', messageFile)
+    } else {
+      args.push('--no-sign')
     }
     args.push('--', name, target)
-    await checkoutGit(ctx, root, args, signal)
+    // Reinspect immediately before the only replacing command. `git tag -f`
+    // has no compare-and-swap form, so the earlier pinned object is rechecked
+    // and the final state is verified after the write as the other half of the
+    // stale-confirmation guard.
+    if (request.force === true) {
+      const latest = await tagState(ctx, root, ref, signal)
+      if (latest === undefined || latest.objectHash.toLowerCase() !== request.expectedObjectHash?.toLowerCase()) {
+        throw addTagFailure('tag-moved', `Tag ${name} 在写入前发生变化，未覆盖`)
+      }
+    }
+    await checkoutGit(ctx, root, args, signal, [0],
+      config.signTags && request.annotated ? { allowSignedTag: true } : {})
   } catch (error: unknown) {
+    if (error instanceof GitAddTagError) throw error
     const current = await tagState(ctx, root, ref, signal).catch(() => undefined)
     const message = error instanceof Error ? error.message : String(error)
     if (/already exists|tag .* already exists/iu.test(message)) {
       const actual = current === undefined ? '' : `，当前指向 ${current.targetHash.slice(0, 12)}`
-      throw addTagFailure('tag-exists', `Tag ${name} 已存在${actual}。未修改它的对象和指向，请换一个名称后重试`, error)
+      throw addTagFailure('tag-exists', `Tag ${name} 已存在${actual}。未修改它的对象和指向，请确认覆盖或换一个名称`, error)
     }
     if (/not a valid tag name|invalid ref|refusing to create|not a valid ref/iu.test(message)) {
       throw tagNameFailure(`Git 拒绝非法 Tag 名 ${name}：${message}`, error)
+    }
+    if (config.signTags && request.annotated) {
+      throw addTagFailure('failed', `签名并创建 Tag ${name} 失败，Git 未留下可用的新 Tag：${message}`, error)
     }
     const actual = current === undefined
       ? 'Git 未留下可读取的 Tag'
@@ -2063,6 +2160,90 @@ export async function addTag(
   return state
 }
 
+function pushTagFailure(category: GitPushTagFailure, reason: string, cause?: unknown): GitPushTagError {
+  return new GitPushTagError(category, reason, cause === undefined ? undefined : { cause })
+}
+
+/** Remove ANSI controls and URL userinfo before a Git reason reaches the UI. */
+export function sanitizePushReason(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error)
+  const redacted = raw
+    .replace(/\u001b\[[0-9;]*m/gu, '')
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/giu, '$1***@')
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+:[^\s/@]+@/giu, '$1***@')
+    .trim()
+  return redacted.length > 2000 ? `${redacted.slice(0, 2000)}…` : redacted
+}
+
+/** Verify that a push target is one configured remote name, never a URL/option. */
+function validatePushRemotes(requested: readonly string[], configured: readonly string[]): string[] {
+  if (requested.length === 0 || requested.length > MAX_PUSH_TAG_REMOTES || new Set(requested).size !== requested.length) {
+    throw pushTagFailure('invalid-remote', '请选择 1 到 32 个互不重复的已配置远端')
+  }
+  const remotes: string[] = []
+  for (const remote of requested) {
+    if (remote.length === 0 || remote.length > 256 || remote.startsWith('-')
+      || /[\u0000-\u0020\u007f]/u.test(remote) || !configured.includes(remote)) {
+      throw pushTagFailure('invalid-remote', '所选远端不是当前仓库已配置的远端，未执行推送')
+    }
+    remotes.push(remote)
+  }
+  return remotes
+}
+
+/**
+ * Push one exact tag ref to explicitly selected configured remotes. Each remote
+ * gets one non-forced push from the confirmed object to the complete tag ref.
+ * Explicit flags prevent repository push settings from adding other refs.
+ * Remote failures are returned per remote; a stale local tag stops the batch.
+ */
+export async function pushTag(
+  ctx: Context,
+  root: string,
+  request: GitGraphPushTagRequest,
+  signal: AbortSignal,
+): Promise<GitGraphPushTagResult> {
+  const name = tagNameFromRef(request.ref)
+  if (name === null || !COMMIT_HASH_PATTERN.test(request.objectHash)) {
+    throw pushTagFailure('invalid-target', '只能推送合法的 refs/tags 引用和完整对象 Hash')
+  }
+  if (request.remotes.length === 0 || request.remotes.length > MAX_PUSH_TAG_REMOTES) {
+    throw pushTagFailure('invalid-remote', '请选择 1 到 32 个已配置远端')
+  }
+  const configuredResult = await runGit(ctx, root, ['remote'], signal)
+  const configured = configuredResult.stdout.split(/\r?\n/u).filter(value => value.length > 0)
+  const remotes = validatePushRemotes(request.remotes, configured)
+
+  const inspected = await tagState(ctx, root, request.ref, signal)
+  if (inspected === undefined) throw pushTagFailure('tag-missing', `Tag ${name} 已不存在或不是可推送的提交目标`)
+  if (inspected.objectHash.toLowerCase() !== request.objectHash.toLowerCase()) {
+    throw pushTagFailure('tag-moved',
+      `Tag ${name} 在确认后已变化（当前对象 ${inspected.objectHash.slice(0, 12)}），未推送`)
+  }
+
+  const results: GitGraphPushTagResult['remotes'][number][] = []
+  for (let index = 0; index < remotes.length; index += 1) {
+    signal.throwIfAborted()
+    const latest = await tagState(ctx, root, request.ref, signal)
+    if (latest === undefined || latest.objectHash !== inspected.objectHash) {
+      const reason = `Tag ${name} 在推送前发生变化，未推送`
+      for (const remote of remotes.slice(index)) results.push({ remote, ok: false, reason })
+      break
+    }
+    const remote = remotes[index]!
+    try {
+      await runGitWithOptions(ctx, root, ['push', '--quiet', '--no-progress',
+        '--no-follow-tags', '--recurse-submodules=no', '--', remote,
+        `${inspected.objectHash}:${request.ref}`], signal,
+        [0], undefined, { allowTransport: true, graceMs: 100 })
+      results.push({ remote, ok: true, reason: null })
+    } catch (error: unknown) {
+      if (signal.aborted) signal.throwIfAborted()
+      results.push({ remote, ok: false, reason: sanitizePushReason(error) })
+    }
+  }
+  return { ref: request.ref, name, objectHash: inspected.objectHash, remotes: results }
+}
 function renameBranchFailure(category: GitRenameBranchFailure, reason: string,
   cause?: unknown): GitRenameBranchError {
   return new GitRenameBranchError(category, reason, cause === undefined ? undefined : { cause })
@@ -2816,13 +2997,37 @@ export async function loadCompare(
   }
 }
 
+/** Read only the repository-bound Tag dialog settings; private key material is never read. */
+export async function loadTagConfig(ctx: Context, cwd: string, signal: AbortSignal): Promise<GitGraphTagConfig> {
+  const result = await runGit(ctx, cwd, ['config', '--null', '--get-regexp', '^(gitgraph\\..*|remote\\.pushdefault)$'], signal, [0, 1])
+  let pushToRemote = false
+  let type: 'annotated' | 'lightweight' = 'annotated'
+  let signTags = false
+  let pushDefault: string | null = null
+  for (const record of result.stdout.split('\u0000')) {
+    if (record.length === 0) continue
+    const split = record.indexOf('\n')
+    if (split < 0) continue
+    const key = record.slice(0, split).toLowerCase()
+    const value = record.slice(split + 1).trim()
+    if (key === 'gitgraph.dialogaddtagpushtoremote') pushToRemote = /^(?:true|yes|on|1)$/iu.test(value)
+    else if (key === 'gitgraph.dialogaddtagtype') {
+      if (/^lightweight$/iu.test(value)) type = 'lightweight'
+      else if (/^annotated$/iu.test(value)) type = 'annotated'
+    } else if (key === 'gitgraph.signtags') signTags = /^(?:true|yes|on|1)$/iu.test(value)
+    else if (key === 'remote.pushdefault') pushDefault = value.length > 0 ? value : null
+  }
+  return { dialogAddTagPushToRemote: pushToRemote, dialogAddTagType: type, signTags, pushDefault }
+}
+
 /** Load repository-level metadata (tags + stashes) for the on-demand view. */
 export async function loadMetadata(ctx: Context, cwd: string, signal: AbortSignal): Promise<GitGraphMetadata> {
-  const [tags, stashes] = await Promise.all([
+  const [tags, stashes, config] = await Promise.all([
     loadTags(ctx, cwd, signal),
     loadStashes(ctx, cwd, signal),
+    loadTagConfig(ctx, cwd, signal),
   ])
-  return { tags, stashes }
+  return { tags, stashes, config }
 }
 
 /** Resolve identity from Git, never from an email or URL supplied by the browser. */

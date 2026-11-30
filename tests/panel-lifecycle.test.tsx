@@ -84,7 +84,7 @@ function harness<T, R>(): ReaderHarness<T, R> {
 }
 
 const CONTENT: GitGraphFileContent = { hash: 'a'.repeat(40), path: 'a.txt', kind: 'text', text: 'hello\n', size: 6, truncated: false }
-const METADATA: GitGraphMetadata = { tags: [], stashes: [] }
+const METADATA: GitGraphMetadata = { tags: [], stashes: [], config: { dialogAddTagPushToRemote: false, dialogAddTagType: 'annotated', signTags: false, pushDefault: null } }
 const ok = <T,>(value: T): RemoteResult<T> => ({ ok: true, value }) as RemoteResult<T>
 const failed = <T,>(message: string): RemoteResult<T> => ({ ok: false, error: { code: 'gateway/internal', message } }) as unknown as RemoteResult<T>
 
@@ -409,7 +409,7 @@ describe('MetadataStrip — reads only when expanded, also driven by readRevisio
     expect(reads.at(1).aborted()).toBe(false)
 
     // The cancelled read's late reply must not paint; the new one lands.
-    await reads.at(0).settle(ok({ tags: [{ name: 'stale' } as never], stashes: [] }))
+    await reads.at(0).settle(ok({ tags: [{ name: 'stale' } as never], stashes: [], config: METADATA.config }))
     await reads.at(1).settle(ok(METADATA))
     expect(host.textContent).toContain(en['metadata.empty'])
     expect(host.textContent).not.toContain('stale')

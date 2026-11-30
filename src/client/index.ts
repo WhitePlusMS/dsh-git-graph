@@ -70,6 +70,7 @@ export function apply(ctx: Context): void {
           trackingCheckout: async (input, signal) => (await remote(signal)).trackingCheckout(sessionId, { repository, input }, signal),
           createBranch: async (input, signal) => (await remote(signal)).createBranch(sessionId, { repository, input }, signal),
           addTag: async (input, signal) => (await remote(signal)).addTag(sessionId, { repository, input }, signal),
+          pushTag: async (input, signal) => (await remote(signal)).pushTag(sessionId, { repository, input }, signal),
           renameBranch: async (input, signal) => (await remote(signal)).renameBranch(sessionId, { repository, input }, signal),
         }),
       }

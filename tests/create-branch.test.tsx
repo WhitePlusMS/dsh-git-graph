@@ -79,7 +79,7 @@ function harness(): Harness {
       read: async (_request: GitGraphQuery) => ok(SNAPSHOT),
       readCommit: async ({ hash }) => ok(detailsFor(hash)),
       readFile: unused, readFileDiff: unused, readWorkingTree: unused, readWorkingTreeFile: unused,
-      metadata: async () => ok({ tags: [], stashes: [] }),
+      metadata: async () => ok({ tags: [], stashes: [], config: { dialogAddTagPushToRemote: false, dialogAddTagType: 'annotated', signTags: false, pushDefault: null } }),
       compare: unused, checkout: unused, trackingCheckout: unused,
       createBranch: async (request, _signal) => {
         requests.push(request)

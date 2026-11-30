@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { afterAll, describe, expect, it } from 'vitest'
-import { addTag, GitAddTagError, GitRenameBranchError, renameBranch } from '../src/git.ts'
+import { addTag, GitAddTagError, GitPushTagError, GitRenameBranchError, loadTagConfig, pushTag, renameBranch } from '../src/git.ts'
 
 const workspace = mkdtempSync(join(tmpdir(), 'dsh-graph-tag-rename-'))
 const signal = new AbortController().signal
@@ -174,6 +174,116 @@ describe('create Tag at an exact commit', () => {
     }
     expect(git(repo, ['for-each-ref', '--format=%(refname)', 'refs/tags/-force'])).toBe('')
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(head)
+  })
+  it('replaces only the exact confirmed tag object and rejects stale or non-tag targets', async () => {
+    const repo = initRepo('tag-overwrite')
+    const base = commitFile(repo, 'file.txt', 'base\n', 'base')
+    const head = commitFile(repo, 'file.txt', 'head\n', 'head')
+    git(repo, ['tag', 'existing', base])
+    const oldObject = git(repo, ['rev-parse', 'refs/tags/existing'])
+    const tree = git(repo, ['rev-parse', `${head}^{tree}`])
+    git(repo, ['tag', 'tree-object', tree])
+    const treeObject = git(repo, ['rev-parse', 'refs/tags/tree-object'])
+    const gitProcess = realSubprocess()
+
+    const stale = await rejected(addTag(gitProcess.ctx, repo, {
+      commitHash: head, tagName: 'existing', annotated: false, force: true, expectedObjectHash: 'f'.repeat(40),
+    }, signal))
+    expect(stale).toBeInstanceOf(GitAddTagError)
+    expect((stale as GitAddTagError).category).toBe('tag-moved')
+    expect(git(repo, ['rev-parse', 'refs/tags/existing'])).toBe(oldObject)
+
+    const nonTag = await rejected(addTag(gitProcess.ctx, repo, {
+      commitHash: head, tagName: 'tree-object', annotated: false, force: true, expectedObjectHash: treeObject,
+    }, signal))
+    expect(nonTag).toBeInstanceOf(GitAddTagError)
+    expect((nonTag as GitAddTagError).category).toBe('tag-moved')
+    expect(git(repo, ['rev-parse', 'refs/tags/tree-object'])).toBe(treeObject)
+
+    const replaced = await addTag(gitProcess.ctx, repo, {
+      commitHash: head, tagName: 'existing', annotated: false, force: true, expectedObjectHash: oldObject,
+    }, signal)
+    expect(replaced).toMatchObject({ name: 'existing', objectHash: head, targetHash: head, annotated: false })
+    expect(git(repo, ['rev-parse', 'refs/tags/existing'])).toBe(head)
+    const replacingCall = gitProcess.calls.find(argv => argv.includes('tag') && argv.includes('-f'))
+    expect(replacingCall).toEqual(expect.arrayContaining(['tag', '-f', '--no-sign', '--', 'existing', head]))
+  })
+
+  it('reads only the three repository Tag settings and push default', async () => {
+    const repo = initRepo('tag-config')
+    commitFile(repo, 'file.txt', 'base\n', 'base')
+    git(repo, ['config', 'gitgraph.dialogAddTagPushToRemote', 'true'])
+    git(repo, ['config', 'gitgraph.dialogAddTagType', 'Lightweight'])
+    git(repo, ['config', 'gitgraph.signTags', 'true'])
+    git(repo, ['config', 'remote.pushDefault', 'backup'])
+    const gitProcess = realSubprocess()
+
+    expect(await loadTagConfig(gitProcess.ctx, repo, signal)).toEqual({
+      dialogAddTagPushToRemote: true,
+      dialogAddTagType: 'lightweight',
+      signTags: true,
+      pushDefault: 'backup',
+    })
+    git(repo, ['config', '--unset', 'gitgraph.dialogAddTagPushToRemote'])
+    git(repo, ['config', '--unset', 'gitgraph.dialogAddTagType'])
+    git(repo, ['config', '--unset', 'gitgraph.signTags'])
+    git(repo, ['config', '--unset', 'remote.pushDefault'])
+    expect(await loadTagConfig(gitProcess.ctx, repo, signal)).toEqual({
+      dialogAddTagPushToRemote: false,
+      dialogAddTagType: 'annotated',
+      signTags: false,
+      pushDefault: null,
+    })
+  })
+
+  it('pushes the exact tag ref to configured remotes without force and reports per-remote rejection', async () => {
+    const repo = initRepo('tag-push')
+    const base = commitFile(repo, 'file.txt', 'base\n', 'base')
+    const head = commitFile(repo, 'file.txt', 'head\n', 'head')
+    const remote = join(workspace, 'tag-push-remote.git')
+    mkdirSync(remote)
+    git(remote, ['init', '--bare', '-q'])
+    git(repo, ['remote', 'add', 'origin', remote])
+    git(repo, ['tag', 'release', head])
+    git(repo, ['tag', '-a', 'unselected', '-m', 'Leave this tag local', base])
+    git(repo, ['config', 'push.followTags', 'true'])
+    const objectHash = git(repo, ['rev-parse', 'refs/tags/release'])
+    const gitProcess = realSubprocess()
+
+    const pushed = await pushTag(gitProcess.ctx, repo, {
+      ref: 'refs/tags/release', objectHash, remotes: ['origin'],
+    }, signal)
+    expect(pushed.remotes).toEqual([{ remote: 'origin', ok: true, reason: null }])
+    expect(git(remote, ['rev-parse', 'refs/tags/release'])).toBe(objectHash)
+    expect(git(remote, ['for-each-ref', '--format=%(refname)'])).toBe('refs/tags/release')
+    const pushCall = gitProcess.calls.find(argv => argv.includes('push'))
+    expect(pushCall?.slice(-3)).toEqual(['--', 'origin', `${objectHash}:refs/tags/release`])
+    expect(pushCall?.some(argv => argv === '-f' || argv === '--force')).toBe(false)
+
+    // Git rejects a configured mirror when an explicit tag refspec is given.
+    git(repo, ['config', 'remote.origin.mirror', 'true'])
+    const mirror = await pushTag(gitProcess.ctx, repo, {
+      ref: 'refs/tags/release', objectHash, remotes: ['origin'],
+    }, signal)
+    expect(mirror.remotes[0]).toMatchObject({ remote: 'origin', ok: false })
+    expect(git(remote, ['for-each-ref', '--format=%(refname)'])).toBe('refs/tags/release')
+    git(repo, ['config', '--unset', 'remote.origin.mirror'])
+
+    // The remote keeps a different object; a normal tag update must be
+    // rejected and the remote ref must remain untouched.
+    git(remote, ['update-ref', 'refs/tags/release', base])
+    const rejectedPush = await pushTag(gitProcess.ctx, repo, {
+      ref: 'refs/tags/release', objectHash, remotes: ['origin'],
+    }, signal)
+    expect(rejectedPush.remotes[0]).toMatchObject({ remote: 'origin', ok: false })
+    expect(rejectedPush.remotes[0]?.reason).toMatch(/push|reject|fast-forward|更新|拒绝/iu)
+    expect(git(remote, ['rev-parse', 'refs/tags/release'])).toBe(base)
+
+    const invalid = await rejected(pushTag(gitProcess.ctx, repo, {
+      ref: 'refs/tags/release', objectHash, remotes: ['--upload-pack=evil'],
+    }, signal))
+    expect(invalid).toBeInstanceOf(GitPushTagError)
+    expect((invalid as GitPushTagError).category).toBe('invalid-remote')
   })
 })
 

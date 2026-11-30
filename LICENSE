@@ -19,3 +19,17 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Third-party attribution
+-----------------------
+
+Portions of the Tag creation, overwrite-confirmation and push interaction are
+adapted from mhutchie/vscode-git-graph:
+
+  https://github.com/mhutchie/vscode-git-graph
+  Commit 881a9e613045bacbbadf8940f6b6c5b8bd699335
+  Copyright (c) 2019-present, mhutchie
+  Licensed under the MIT License.
+
+The upstream copyright and permission notice apply to those adapted portions.
+This project's LICENSE is included in the published package.

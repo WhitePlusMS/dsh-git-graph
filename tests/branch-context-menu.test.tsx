@@ -293,8 +293,10 @@ describe('branch context menu', () => {
     renderView(view.props())
     await settle()
 
+    // A tag label suppresses the browser menu; without loaded tag metadata and
+    // configured remotes there is no push action to show.
     const tag = refButton(HASH_A, 'v1')
-    expect(openContextMenu(tag)).toBe(true)
+    expect(openContextMenu(tag)).toBe(false)
     expect(menu()).toBeNull()
     expect(writeText).not.toHaveBeenCalled()
 

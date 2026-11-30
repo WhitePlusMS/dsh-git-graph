@@ -81,7 +81,7 @@ function harness(): Harness {
       read: async request => { reads.push(request); return ok(SNAPSHOT) },
       readCommit: async ({ hash }) => ok(detailsFor(hash)),
       readFile: unused, readFileDiff: unused, readWorkingTree: unused, readWorkingTreeFile: unused,
-      metadata: async () => ok({ tags: [], stashes: [] }),
+      metadata: async () => ok({ tags: [], stashes: [], config: { dialogAddTagPushToRemote: false, dialogAddTagType: 'annotated', signTags: false, pushDefault: null } }),
       compare: async request => { compares.push(request); return ok({ baseHash: request.baseHash, targetHash: request.targetHash, changes: [] }) },
       checkout: unused,
       trackingCheckout: async request => {
