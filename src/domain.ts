@@ -405,6 +405,31 @@ export function localBranchRefFromName(name: string): string | null {
 }
 
 /**
+ * Return the exact short name for a full tag ref, or null when it is not a
+ * syntactically valid ref under refs/tags. Tag names are otherwise preserved
+ * byte for byte, including Unicode and slashes; an option-like leading dash is
+ * rejected so it can never become a command-line option.
+ */
+export function tagNameFromRef(ref: string): string | null {
+  if (!ref.startsWith('refs/tags/')) return null
+  const name = ref.slice('refs/tags/'.length)
+  if (name.length === 0 || name.startsWith('-') || name.endsWith('.')
+    || /[\u0000-\u0020\u007f~^:?*\[\\]/u.test(name)
+    || name.includes('//') || name.includes('..') || name.includes('@{')) return null
+  for (const component of name.split('/')) {
+    if (component.length === 0 || component.startsWith('.') || component.endsWith('.lock')) return null
+  }
+  return name
+}
+
+/** Translate a short tag name into its exact full ref. */
+export function tagRefFromName(name: string): string | null {
+  if (name.length === 0) return null
+  const ref = `refs/tags/${name}`
+  return tagNameFromRef(ref) === name ? ref : null
+}
+
+/**
  * Create one local branch at an exact commit through an explicit confirmation.
  * No other ref, the index or the working tree is touched unless `checkout` is
  * true; that path uses the same guarded switch as existing-branch checkout.
@@ -432,6 +457,62 @@ export interface GitGraphCreateBranchResult {
   readonly checkout: boolean
   /** Whether HEAD is actually on the new branch after the operation. */
   readonly checkedOut: boolean
+}
+
+/**
+ * Create one tag at an exact commit. Annotated tags carry a verbatim message;
+ * lightweight tags create only the ref. No existing tag is replaced.
+ */
+export interface GitGraphAddTagRequest {
+  /** Exact full 40- or 64-character commit hash shown in the confirmation. */
+  readonly commitHash: string
+  /** Exact tag name, preserved byte for byte in refs/tags. */
+  readonly tagName: string
+  readonly annotated: boolean
+  /** Annotated tag message, preserved verbatim; omitted for lightweight tags. */
+  readonly message?: string
+}
+
+/** State read back from Git after creating the tag ref. */
+export interface GitGraphAddTagResult {
+  /** Exact `refs/tags/...` ref Git created. */
+  readonly ref: string
+  /** Short tag name, matching the ref suffix. */
+  readonly name: string
+  /** Annotated tag object hash, or the target commit for a lightweight tag. */
+  readonly objectHash: string
+  /** Fully dereferenced commit the tag points at after the write. */
+  readonly targetHash: string
+  readonly annotated: boolean
+}
+
+/**
+ * Rename one direct local branch. The old ref and its observed tip are pinned
+ * so a moved or removed branch is never renamed from stale confirmation data.
+ */
+export interface GitGraphRenameBranchRequest {
+  /** Exact old `refs/heads/...` ref shown in the confirmation. */
+  readonly ref: string
+  /** Tip observed when the confirmation opened. */
+  readonly expectedHash: string
+  /** Exact short local branch name to move to. */
+  readonly newBranchName: string
+}
+
+/** State Git actually produced after renaming a local branch. */
+export interface GitGraphRenameBranchResult {
+  readonly oldRef: string
+  /** Exact new `refs/heads/...` ref. */
+  readonly ref: string
+  readonly branch: string
+  /** Actual tip of the renamed branch. */
+  readonly commitHash: string
+  /** Actual HEAD commit after the rename; null when HEAD is unborn. */
+  readonly head: string | null
+  /** Whether the source branch was checked out in this worktree. */
+  readonly wasCurrent: boolean
+  /** Actual upstream preserved by Git, never inferred from the request. */
+  readonly upstream: string | null
 }
 
 /**

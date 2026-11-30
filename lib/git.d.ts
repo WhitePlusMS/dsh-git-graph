@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import type { GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphDiffHunk, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphInput, GitGraphMetadata, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryId, GitGraphSignature, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTree, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from './domain.js';
+import type { GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphDiffHunk, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphInput, GitGraphMetadata, GitGraphRepositories, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryId, GitGraphSignature, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTree, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from './domain.js';
 import type { AvatarAuthor } from './avatars.js';
 /** Minimal execution identity shared by the tool and the independent view. */
 export interface GitGraphExecutionContext {
@@ -40,6 +40,20 @@ export type GitCreateBranchFailure = 'not-repository' | 'invalid-target' | 'miss
 export declare class GitCreateBranchError extends GitGraphError {
     readonly category: GitCreateBranchFailure;
     constructor(category: GitCreateBranchFailure, message: string, options?: ErrorOptions);
+}
+/** Stable failure categories for creating a tag at a commit. */
+export type GitAddTagFailure = 'not-repository' | 'invalid-target' | 'missing-commit' | 'tag-exists' | 'failed';
+/** A tag refusal. A colliding tag is never force-replaced. */
+export declare class GitAddTagError extends GitGraphError {
+    readonly category: GitAddTagFailure;
+    constructor(category: GitAddTagFailure, message: string, options?: ErrorOptions);
+}
+/** Stable failure categories for renaming a local branch. */
+export type GitRenameBranchFailure = 'not-repository' | 'invalid-target' | 'branch-missing' | 'branch-moved' | 'branch-exists' | 'worktree-occupied' | 'failed';
+/** A rename refusal; the old and new refs are left exactly as Git reports them. */
+export declare class GitRenameBranchError extends GitGraphError {
+    readonly category: GitRenameBranchFailure;
+    constructor(category: GitRenameBranchFailure, message: string, options?: ErrorOptions);
 }
 /**
  * A tracking checkout refusal. A message beginning with `部分成功` carries the
@@ -182,6 +196,20 @@ export declare function checkoutLocalBranch(ctx: Context, root: string, request:
  * on branch syntax, collisions, occupancy and working-tree safety.
  */
 export declare function createBranch(ctx: Context, root: string, request: GitGraphCreateBranchRequest, signal: AbortSignal): Promise<GitGraphCreateBranchResult>;
+/**
+ * Create one tag at an exact commit. Annotated messages are passed through a
+ * temporary file with `--cleanup=verbatim`, so multiline UTF-8 text is not
+ * cleaned or option-parsed. The command is explicitly non-forcing and
+ * non-signing; both the name and final ref are read back from Git.
+ */
+export declare function addTag(ctx: Context, root: string, request: GitGraphAddTagRequest, signal: AbortSignal): Promise<GitGraphAddTagResult>;
+/**
+ * Rename one direct local branch through Git's own non-force rename command.
+ * The old ref and observed tip are bound to the confirmation, a branch checked
+ * out in another worktree is refused, and Git remains responsible for HEAD,
+ * reflog, branch configuration and upstream.
+ */
+export declare function renameBranch(ctx: Context, root: string, request: GitGraphRenameBranchRequest, signal: AbortSignal): Promise<GitGraphRenameBranchResult>;
 /**
  * Create and check out a local branch from one exact remote-tracking ref, or
  * explicitly switch to an existing same-named branch without touching its

@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
-import type { GitGraphAvatarRequest, GitGraphAvatarResult, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommitDetails, GitGraphCommitRequest, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphSnapshot, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest, GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.js';
+import type { GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphAvatarRequest, GitGraphAvatarResult, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommitDetails, GitGraphCommitRequest, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphSnapshot, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest, GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.js';
 declare module '@deepseek-ai/dsh-typert-protocol' {
     interface RemoteErrorDetailsMap {
         'gitGraph/missing-object': Record<string, never>;
@@ -28,6 +28,14 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
         'gitGraph/invalid-create-branch-target': Record<string, never>;
         'gitGraph/create-branch-exists': Record<string, never>;
         'gitGraph/create-branch-failed': Record<string, never>;
+        'gitGraph/invalid-tag-target': Record<string, never>;
+        'gitGraph/tag-exists': Record<string, never>;
+        'gitGraph/tag-failed': Record<string, never>;
+        'gitGraph/invalid-rename-target': Record<string, never>;
+        'gitGraph/branch-missing': Record<string, never>;
+        'gitGraph/branch-moved': Record<string, never>;
+        'gitGraph/rename-branch-exists': Record<string, never>;
+        'gitGraph/rename-branch-failed': Record<string, never>;
     }
 }
 /** Host service for the session-bound graph reads and explicit local checkout. */
@@ -60,6 +68,10 @@ export declare class GitGraphRemoteService extends TypertRemoteService {
     private trackingCheckoutFailure;
     /** Map a create-branch refusal without parsing stderr or exposing paths. */
     private createBranchFailure;
+    /** Map a tag refusal without parsing stderr or exposing paths. */
+    private addTagFailure;
+    /** Map a branch-rename refusal while keeping the actual Git result visible. */
+    private renameBranchFailure;
     /**
      * Check out one exact local branch. Root resolution is repeated per request
      * so the guard and the Git command refer to the same real worktree.
@@ -78,4 +90,15 @@ export declare class GitGraphRemoteService extends TypertRemoteService {
      * local and tracking checkout prevents create from racing either of them.
      */
     createBranch(agent: Agent, request: GitGraphRepositoryRequest<GitGraphCreateBranchRequest>, signal: AbortSignal): Promise<GitGraphCreateBranchResult>;
+    /**
+     * Create one local tag at a confirmed commit. Resolution, session scope,
+     * submodule boundary and the per-worktree write guard are shared with the
+     * branch writes, so a tag cannot race a checkout in the same worktree.
+     */
+    addTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphAddTagRequest>, signal: AbortSignal): Promise<GitGraphAddTagResult>;
+    /**
+     * Rename one confirmed local branch through Git's own non-force rename.
+     * The same per-worktree guard serializes it with branch checkout and create.
+     */
+    renameBranch(agent: Agent, request: GitGraphRepositoryRequest<GitGraphRenameBranchRequest>, signal: AbortSignal): Promise<GitGraphRenameBranchResult>;
 }

@@ -2,6 +2,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {
+  GitGraphAddTagRequest,
+  GitGraphAddTagResult,
   GitGraphAvatarRequest,
   GitGraphAvatarResult,
   GitGraphCheckoutRequest,
@@ -25,12 +27,14 @@ import type {
   GitGraphAddRepositoryResult,
   GitGraphRepositories,
   GitGraphRepositoriesRequest,
+  GitGraphRenameBranchRequest,
+  GitGraphRenameBranchResult,
   GitGraphRepositoryRequest,
   GitGraphRepositoryScope,
   GitGraphTrackingCheckoutRequest,
   GitGraphTrackingCheckoutResult,
 } from './domain.ts'
-import { addRepository, checkoutLocalBranch, checkoutRemoteTrackingBranch, createBranch as createBranchAtCommit, GitCheckoutError, GitCreateBranchError, GitGraphError, GitObjectMissingError, GitOutputLimitError, GitRepositoryAddError, GitSubmoduleUnavailableError, GitTrackingCheckoutError, loadAvatarAuthors, loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadMetadata, loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, resolveCheckoutRoot, resolveRepository } from './git.ts'
+import { addRepository, addTag as addTagAtCommit, checkoutLocalBranch, checkoutRemoteTrackingBranch, createBranch as createBranchAtCommit, GitAddTagError, GitCheckoutError, GitCreateBranchError, GitGraphError, GitObjectMissingError, GitOutputLimitError, GitRenameBranchError, GitRepositoryAddError, GitSubmoduleUnavailableError, GitTrackingCheckoutError, loadAvatarAuthors, loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadMetadata, loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, renameBranch as renameLocalBranch, resolveCheckoutRoot, resolveRepository } from './git.ts'
 import { AvatarStore } from './avatars.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -59,6 +63,14 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'gitGraph/invalid-create-branch-target': Record<string, never>
     'gitGraph/create-branch-exists': Record<string, never>
     'gitGraph/create-branch-failed': Record<string, never>
+    'gitGraph/invalid-tag-target': Record<string, never>
+    'gitGraph/tag-exists': Record<string, never>
+    'gitGraph/tag-failed': Record<string, never>
+    'gitGraph/invalid-rename-target': Record<string, never>
+    'gitGraph/branch-missing': Record<string, never>
+    'gitGraph/branch-moved': Record<string, never>
+    'gitGraph/rename-branch-exists': Record<string, never>
+    'gitGraph/rename-branch-failed': Record<string, never>
   }
 }
 
@@ -78,7 +90,8 @@ function checkoutWorkspaceOf(agent: Agent): string {
 
 interface ActiveCheckout {
   readonly key: string
-  readonly work: Promise<GitGraphCheckoutResult | GitGraphTrackingCheckoutResult | GitGraphCreateBranchResult>
+  readonly work: Promise<GitGraphCheckoutResult | GitGraphTrackingCheckoutResult | GitGraphCreateBranchResult
+    | GitGraphAddTagResult | GitGraphRenameBranchResult>
 }
 
 const CHECKOUT_ERROR_CODES = {
@@ -108,6 +121,24 @@ const CREATE_BRANCH_ERROR_CODES = {
   'worktree-occupied': 'gitGraph/worktree-occupied',
   'conflict': 'gitGraph/checkout-conflict',
   'failed': 'gitGraph/create-branch-failed',
+} as const
+
+const ADD_TAG_ERROR_CODES = {
+  'not-repository': 'gitGraph/not-repository',
+  'invalid-target': 'gitGraph/invalid-tag-target',
+  'missing-commit': 'gitGraph/missing-object',
+  'tag-exists': 'gitGraph/tag-exists',
+  'failed': 'gitGraph/tag-failed',
+} as const
+
+const RENAME_BRANCH_ERROR_CODES = {
+  'not-repository': 'gitGraph/not-repository',
+  'invalid-target': 'gitGraph/invalid-rename-target',
+  'branch-missing': 'gitGraph/branch-missing',
+  'branch-moved': 'gitGraph/branch-moved',
+  'branch-exists': 'gitGraph/rename-branch-exists',
+  'worktree-occupied': 'gitGraph/worktree-occupied',
+  'failed': 'gitGraph/rename-branch-failed',
 } as const
 
 /** Host service for the session-bound graph reads and explicit local checkout. */
@@ -305,6 +336,70 @@ export class GitGraphRemoteService extends TypertRemoteService {
     throw new RemoteError('gitGraph/create-branch-failed', message, {}, { cause: error })
   }
 
+  /** Map a tag refusal without parsing stderr or exposing paths. */
+  private addTagFailure(error: unknown, signal: AbortSignal, timeout: AbortSignal): never {
+    if (signal.aborted) {
+      this.log.info('add tag cancelled')
+      signal.throwIfAborted()
+      throw signal.reason
+    }
+    if (timeout.aborted) {
+      this.log.warn('add tag rejected: timeout')
+      throw new RemoteError('gitGraph/timeout', '创建 Tag 超时，最终状态未知，请刷新确认', {}, { cause: error })
+    }
+    if (error instanceof RemoteError) {
+      this.log.warn('add tag rejected: %s', error.code)
+      throw error
+    }
+    if (error instanceof GitAddTagError) {
+      this.log.warn('add tag rejected: %s', error.category)
+      throw new RemoteError(ADD_TAG_ERROR_CODES[error.category], error.message, {}, { cause: error })
+    }
+    if (error instanceof GitSubmoduleUnavailableError) {
+      this.log.warn('add tag rejected: submodule-unavailable')
+      throw new RemoteError('gitGraph/submodule-unavailable', error.message, {}, { cause: error })
+    }
+    if (error instanceof GitCheckoutError) {
+      this.log.warn('add tag rejected: %s', error.category)
+      throw new RemoteError(CHECKOUT_ERROR_CODES[error.category], error.message, {}, { cause: error })
+    }
+    this.log.warn('add tag rejected: failed')
+    const message = error instanceof Error ? error.message : String(error)
+    throw new RemoteError('gitGraph/tag-failed', message, {}, { cause: error })
+  }
+
+  /** Map a branch-rename refusal while keeping the actual Git result visible. */
+  private renameBranchFailure(error: unknown, signal: AbortSignal, timeout: AbortSignal): never {
+    if (signal.aborted) {
+      this.log.info('rename branch cancelled')
+      signal.throwIfAborted()
+      throw signal.reason
+    }
+    if (timeout.aborted) {
+      this.log.warn('rename branch rejected: timeout')
+      throw new RemoteError('gitGraph/timeout', '重命名分支超时，最终状态未知，请刷新确认', {}, { cause: error })
+    }
+    if (error instanceof RemoteError) {
+      this.log.warn('rename branch rejected: %s', error.code)
+      throw error
+    }
+    if (error instanceof GitRenameBranchError) {
+      this.log.warn('rename branch rejected: %s', error.category)
+      throw new RemoteError(RENAME_BRANCH_ERROR_CODES[error.category], error.message, {}, { cause: error })
+    }
+    if (error instanceof GitSubmoduleUnavailableError) {
+      this.log.warn('rename branch rejected: submodule-unavailable')
+      throw new RemoteError('gitGraph/submodule-unavailable', error.message, {}, { cause: error })
+    }
+    if (error instanceof GitCheckoutError) {
+      this.log.warn('rename branch rejected: %s', error.category)
+      throw new RemoteError(CHECKOUT_ERROR_CODES[error.category], error.message, {}, { cause: error })
+    }
+    this.log.warn('rename branch rejected: failed')
+    const message = error instanceof Error ? error.message : String(error)
+    throw new RemoteError('gitGraph/rename-branch-failed', message, {}, { cause: error })
+  }
+
   /**
    * Check out one exact local branch. Root resolution is repeated per request
    * so the guard and the Git command refer to the same real worktree.
@@ -428,6 +523,88 @@ export class GitGraphRemoteService extends TypertRemoteService {
       }
     } catch (error: unknown) {
       this.createBranchFailure(error, signal, timeout)
+    }
+  }
+
+  /**
+   * Create one local tag at a confirmed commit. Resolution, session scope,
+   * submodule boundary and the per-worktree write guard are shared with the
+   * branch writes, so a tag cannot race a checkout in the same worktree.
+   */
+  async addTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphAddTagRequest>, signal: AbortSignal): Promise<GitGraphAddTagResult> {
+    const timeout = AbortSignal.timeout(30_000)
+    const operation = AbortSignal.any([signal, timeout])
+    const input = request.input
+    this.log.info('add tag requested: %s at %s (annotated=%s)',
+      input.tagName, input.commitHash.slice(0, 12), input.annotated)
+    try {
+      const cwd = checkoutWorkspaceOf(agent)
+      const targetPath = await resolveRepository(this.hostContext, cwd, request.repository, operation)
+      const root = await resolveCheckoutRoot(this.hostContext, targetPath, operation)
+      if (request.repository !== null && root !== targetPath) {
+        throw new GitSubmoduleUnavailableError('所选子模块已不可用，请刷新仓库列表')
+      }
+      const key = `tag:${input.tagName}:${input.commitHash}:${input.annotated}:${input.message ?? ''}`
+      const active = this.checkouts.get(root)
+      if (active !== undefined) {
+        if (active.key === key) {
+          this.log.debug('add tag duplicate joined: %s', input.tagName)
+          return await active.work as GitGraphAddTagResult
+        }
+        throw new RemoteError('gitGraph/checkout-busy', '该仓库已有另一个写入操作正在进行，请稍后重试', {})
+      }
+      const work = addTagAtCommit(this.hostContext, root, input, operation)
+      this.checkouts.set(root, { key, work })
+      try {
+        const result = await work
+        this.log.info('add tag result: %s at %s (annotated=%s)', result.ref, result.targetHash, result.annotated)
+        return result
+      } finally {
+        if (this.checkouts.get(root)?.work === work) this.checkouts.delete(root)
+      }
+    } catch (error: unknown) {
+      this.addTagFailure(error, signal, timeout)
+    }
+  }
+
+  /**
+   * Rename one confirmed local branch through Git's own non-force rename.
+   * The same per-worktree guard serializes it with branch checkout and create.
+   */
+  async renameBranch(agent: Agent, request: GitGraphRepositoryRequest<GitGraphRenameBranchRequest>, signal: AbortSignal): Promise<GitGraphRenameBranchResult> {
+    const timeout = AbortSignal.timeout(30_000)
+    const operation = AbortSignal.any([signal, timeout])
+    const input = request.input
+    this.log.info('rename branch requested: %s -> %s at %s',
+      input.ref, input.newBranchName, input.expectedHash.slice(0, 12))
+    try {
+      const cwd = checkoutWorkspaceOf(agent)
+      const targetPath = await resolveRepository(this.hostContext, cwd, request.repository, operation)
+      const root = await resolveCheckoutRoot(this.hostContext, targetPath, operation)
+      if (request.repository !== null && root !== targetPath) {
+        throw new GitSubmoduleUnavailableError('所选子模块已不可用，请刷新仓库列表')
+      }
+      const key = `rename:${input.ref}:${input.expectedHash}:${input.newBranchName}`
+      const active = this.checkouts.get(root)
+      if (active !== undefined) {
+        if (active.key === key) {
+          this.log.debug('rename branch duplicate joined: %s', input.ref)
+          return await active.work as GitGraphRenameBranchResult
+        }
+        throw new RemoteError('gitGraph/checkout-busy', '该仓库已有另一个写入操作正在进行，请稍后重试', {})
+      }
+      const work = renameLocalBranch(this.hostContext, root, input, operation)
+      this.checkouts.set(root, { key, work })
+      try {
+        const result = await work
+        this.log.info('rename branch result: %s -> %s (%s, upstream=%s)',
+          result.oldRef, result.ref, result.wasCurrent ? 'current' : 'other', result.upstream ?? 'none')
+        return result
+      } finally {
+        if (this.checkouts.get(root)?.work === work) this.checkouts.delete(root)
+      }
+    } catch (error: unknown) {
+      this.renameBranchFailure(error, signal, timeout)
     }
   }
 }

@@ -7,8 +7,8 @@ import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import type { InvocationDescriptor } from '@deepseek-ai/dsh-typert-protocol'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
-  loadCompare, loadCommitDetails, loadFile, loadFileDiff, loadMetadata,
-  loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile,
+  addTag, loadCompare, loadCommitDetails, loadFile, loadFileDiff, loadMetadata,
+  loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, renameBranch,
 } from '../src/git.ts'
 import { AvatarStore } from '../src/avatars.ts'
 import { gitGraphHostDescriptors } from '../src/typert.host.ts'
@@ -322,5 +322,26 @@ describe('shapes the hand-written samples never contained', () => {
     // every hand-written sample kept passing.
     expect(detail?.taggerEmail).toBe('<tag@example.com>')
     expect(detail?.signature).toBeNull()
+  })
+})
+
+describe('real tag and rename write results cross both faces', () => {
+  it('addTag: a real annotated result, including its distinct object hash', async () => {
+    const request = { commitHash: tip, tagName: 'wire/发布', annotated: true, message: '第一行\n第二行' }
+    const result = await addTag(ctx, repo, request, signal)
+    expect(result).toMatchObject({ ref: 'refs/tags/wire/发布', name: 'wire/发布', targetHash: tip, annotated: true })
+    expect(result.objectHash).not.toBe(result.targetHash)
+    assertBothFaces('addTag', { repository: null, input: request }, result)
+  })
+
+  it('renameBranch: a real non-current result with its actual tip and HEAD', async () => {
+    git(repo, ['branch', 'wire-rename', base])
+    const request = { ref: 'refs/heads/wire-rename', expectedHash: base, newBranchName: 'wire-renamed' }
+    const result = await renameBranch(ctx, repo, request, signal)
+    expect(result).toMatchObject({
+      oldRef: 'refs/heads/wire-rename', ref: 'refs/heads/wire-renamed', branch: 'wire-renamed',
+      commitHash: base, wasCurrent: false, upstream: null,
+    })
+    assertBothFaces('renameBranch', { repository: null, input: request }, result)
   })
 })

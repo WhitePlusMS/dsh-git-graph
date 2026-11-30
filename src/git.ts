@@ -9,6 +9,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SubprocessHandle, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import type {
+  GitGraphAddTagRequest,
+  GitGraphAddTagResult,
   GitGraphBranch,
   GitGraphBranchFocus,
   GitGraphCheckoutRequest,
@@ -31,6 +33,8 @@ import type {
   GitGraphMetadata,
   GitGraphRef,
   GitGraphRepositories,
+  GitGraphRenameBranchRequest,
+  GitGraphRenameBranchResult,
   GitGraphRepositoriesRequest,
   GitGraphRepository,
   GitGraphRepositoryId,
@@ -45,7 +49,7 @@ import type {
   GitGraphWorkingTreeChanges,
   GitGraphWorkingTreeFileRequest,
 } from './domain.ts'
-import { branchRef, COMMIT_HASH_PATTERN, isRepositoryPath, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_REPOSITORY_PATH_LENGTH, MAX_REPOSITORY_SCAN_DEPTH, MAX_SEARCH_COMMITS, parseRepositoryId, remoteTrackingNameFromRef, repositoryId, WORKTREE_HASH } from './domain.ts'
+import { branchRef, COMMIT_HASH_PATTERN, isRepositoryPath, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_REPOSITORY_PATH_LENGTH, MAX_REPOSITORY_SCAN_DEPTH, MAX_SEARCH_COMMITS, parseRepositoryId, remoteTrackingNameFromRef, repositoryId, tagNameFromRef, tagRefFromName, WORKTREE_HASH } from './domain.ts'
 import type { AvatarAuthor } from './avatars.ts'
 
 const LOG_FORMAT = '%H%x00%P%x00%aN%x00%aE%x00%aI%x00%cI%x00%s%x00%D'
@@ -154,6 +158,41 @@ export class GitCreateBranchError extends GitGraphError {
   }
 }
 
+/** Stable failure categories for creating a tag at a commit. */
+export type GitAddTagFailure = 'not-repository' | 'invalid-target' | 'missing-commit' | 'tag-exists' | 'failed'
+
+/** A tag refusal. A colliding tag is never force-replaced. */
+export class GitAddTagError extends GitGraphError {
+  readonly category: GitAddTagFailure
+
+  constructor(category: GitAddTagFailure, message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'GitAddTagError'
+    this.category = category
+  }
+}
+
+/** Stable failure categories for renaming a local branch. */
+export type GitRenameBranchFailure =
+  | 'not-repository'
+  | 'invalid-target'
+  | 'branch-missing'
+  | 'branch-moved'
+  | 'branch-exists'
+  | 'worktree-occupied'
+  | 'failed'
+
+/** A rename refusal; the old and new refs are left exactly as Git reports them. */
+export class GitRenameBranchError extends GitGraphError {
+  readonly category: GitRenameBranchFailure
+
+  constructor(category: GitRenameBranchFailure, message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'GitRenameBranchError'
+    this.category = category
+  }
+}
+
 /**
  * A tracking checkout refusal. A message beginning with `部分成功` carries the
  * state Git actually produced; retries must inspect that state instead of
@@ -201,7 +240,9 @@ async function runGit<T>(
       // The protocol allowlist also blocks transport on Git versions that do not
       // honor GIT_NO_LAZY_FETCH. Keep read commands local, including in partial clones.
       argv: ['git', '--no-pager', '--no-optional-locks', '--literal-pathspecs',
-        '-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false', '-c', 'diff.suppressBlankEmpty=false', ...args],
+        '-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false', '-c', 'diff.suppressBlankEmpty=false',
+        // A write must never start an interactive/configured tag signature.
+        '-c', 'tag.gpgSign=false', '-c', 'tag.forceSignAnnotated=false', '-c', 'commit.gpgSign=false', ...args],
       cwd,
       // DSH strips inherited GIT_CONFIG_KEY_n entries, so ignore their surviving count.
       env: { ...GIT_LOCAL_ENV, GIT_CONFIG_COUNT: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', LC_ALL: 'C' },
@@ -1917,19 +1958,302 @@ export async function createBranch(
   }
 }
 
+function addTagFailure(category: GitAddTagFailure, reason: string, cause?: unknown): GitAddTagError {
+  return new GitAddTagError(category, reason, cause === undefined ? undefined : { cause })
+}
+
+/** Read one exact tag from Git after a write; a prefix match never stands in for it. */
+async function tagState(ctx: Context, root: string, ref: string, signal: AbortSignal): Promise<GitGraphAddTagResult | undefined> {
+  const listed = await checkoutGit(ctx, root, ['for-each-ref',
+    '--format=%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)', ref], signal)
+  for (const line of listed.stdout.split(/\r?\n/u)) {
+    const [actualRef = '', rawObjectHash = '', objectType = '', rawTargetHash = '', targetType = ''] =
+      line.split('\u0000')
+    if (actualRef !== ref) continue
+    const name = tagNameFromRef(actualRef)
+    const objectHash = rawObjectHash.trim()
+    if (name === null || !COMMIT_HASH_PATTERN.test(objectHash)) return undefined
+    const annotated = objectType.trim() === 'tag'
+    const targetHash = (rawTargetHash.trim() || objectHash).toLowerCase()
+    if (!COMMIT_HASH_PATTERN.test(targetHash)) return undefined
+    if (targetType.trim().length > 0 && targetType.trim() !== 'commit') return undefined
+    return { ref: actualRef, name, objectHash: objectHash.toLowerCase(), targetHash, annotated }
+  }
+  return undefined
+}
+
+function tagNameFailure(reason: string, cause?: unknown): GitAddTagError {
+  return addTagFailure('invalid-target', reason, cause)
+}
+
+/**
+ * Create one tag at an exact commit. Annotated messages are passed through a
+ * temporary file with `--cleanup=verbatim`, so multiline UTF-8 text is not
+ * cleaned or option-parsed. The command is explicitly non-forcing and
+ * non-signing; both the name and final ref are read back from Git.
+ */
+export async function addTag(
+  ctx: Context,
+  root: string,
+  request: GitGraphAddTagRequest,
+  signal: AbortSignal,
+): Promise<GitGraphAddTagResult> {
+  const name = request.tagName
+  const ref = tagRefFromName(name)
+  if (ref === null || !COMMIT_HASH_PATTERN.test(request.commitHash)) {
+    throw tagNameFailure('只能以合法 Tag 名和完整 40/64 位提交 Hash 创建 Tag')
+  }
+  const target = request.commitHash.toLowerCase()
+  const checkedName = await checkoutGit(ctx, root, ['check-ref-format', ref], signal, [0, 1, 128])
+  if (checkedName.exitCode !== 0) throw tagNameFailure(`Git 拒绝非法 Tag 名：${name}`)
+
+  const objectType = await checkoutGit(ctx, root, ['cat-file', '-t', target], signal, [0, 1, 128])
+  if (objectType.exitCode !== 0) throw addTagFailure('missing-commit', `所选提交对象不存在：${target}`)
+  if (objectType.stdout.trim() !== 'commit') throw tagNameFailure(`所选对象不是提交：${target}`)
+
+  const existing = await checkoutGit(ctx, root, ['show-ref', '--verify', '--quiet', ref], signal, [0, 1])
+  if (existing.exitCode === 0) {
+    const current = await tagState(ctx, root, ref, signal).catch(() => undefined)
+    const actual = current === undefined ? '' : `，当前指向 ${current.targetHash.slice(0, 12)}`
+    throw addTagFailure('tag-exists', `Tag ${name} 已存在${actual}。未修改它的对象和指向，请换一个名称后重试`)
+  }
+
+  let messageDirectory: string | undefined
+  try {
+    const args = ['tag', '--no-sign']
+    if (request.annotated) {
+      messageDirectory = await mkdtemp(join(tmpdir(), 'dsh-git-tag-'))
+      const messageFile = join(messageDirectory, 'message')
+      await writeFile(messageFile, request.message ?? '', 'utf8')
+      args.push('-a', '--cleanup=verbatim', '-F', messageFile)
+    }
+    args.push('--', name, target)
+    await checkoutGit(ctx, root, args, signal)
+  } catch (error: unknown) {
+    const current = await tagState(ctx, root, ref, signal).catch(() => undefined)
+    const message = error instanceof Error ? error.message : String(error)
+    if (/already exists|tag .* already exists/iu.test(message)) {
+      const actual = current === undefined ? '' : `，当前指向 ${current.targetHash.slice(0, 12)}`
+      throw addTagFailure('tag-exists', `Tag ${name} 已存在${actual}。未修改它的对象和指向，请换一个名称后重试`, error)
+    }
+    if (/not a valid tag name|invalid ref|refusing to create|not a valid ref/iu.test(message)) {
+      throw tagNameFailure(`Git 拒绝非法 Tag 名 ${name}：${message}`, error)
+    }
+    const actual = current === undefined
+      ? 'Git 未留下可读取的 Tag'
+      : `实际 Tag 指向 ${current.targetHash.slice(0, 12)}`
+    throw addTagFailure('failed', `创建 Tag ${name} 失败（${actual}）：${message}`, error)
+  } finally {
+    if (messageDirectory !== undefined) {
+      await unlink(join(messageDirectory, 'message')).catch(() => undefined)
+      await rmdir(messageDirectory).catch(() => undefined)
+    }
+  }
+
+  const state = await tagState(ctx, root, ref, signal)
+  if (state === undefined) throw addTagFailure('failed', `Git 报告成功但无法回读 Tag ${name}，请刷新核实`)
+  if (state.targetHash !== target) {
+    throw addTagFailure('failed',
+      `部分成功：Tag ${name} 已存在，但实际指向 ${state.targetHash.slice(0, 12)}，不是请求的 ${target.slice(0, 12)}；请刷新核实`)
+  }
+  if (state.annotated !== request.annotated) {
+    throw addTagFailure('failed',
+      `部分成功：Tag ${name} 已创建，但实际类型为${state.annotated ? '附注' : '轻量'}；请刷新核实`)
+  }
+  return state
+}
+
+function renameBranchFailure(category: GitRenameBranchFailure, reason: string,
+  cause?: unknown): GitRenameBranchError {
+  return new GitRenameBranchError(category, reason, cause === undefined ? undefined : { cause })
+}
+
+function sameWorktreePath(left: string, right: string): boolean {
+  return process.platform === 'win32'
+    ? left.replaceAll('\\', '/').toLowerCase() === right.replaceAll('\\', '/').toLowerCase()
+    : left === right
+}
+
+/**
+ * Ask Git which worktree currently has this branch. Renaming a branch checked
+ * out elsewhere would update that other worktree's HEAD, so it is refused
+ * before this process writes anything.
+ */
+async function worktreeBranchOccupant(ctx: Context, root: string, ref: string,
+  signal: AbortSignal): Promise<string | undefined> {
+  const listed = await checkoutGit(ctx, root, ['worktree', 'list', '--porcelain', '-z'], signal)
+  let worktree: string | undefined
+  let branch: string | undefined
+  const inspect = async (): Promise<string | undefined> => {
+    const current = worktree
+    if (branch !== ref || current === undefined) return undefined
+    const actual = await realpath(current).catch(() => resolve(current))
+    return sameWorktreePath(actual, root) ? undefined : current
+  }
+  for (const token of listed.stdout.split('\u0000')) {
+    if (token.length === 0) {
+      const occupant = await inspect()
+      if (occupant !== undefined) return occupant
+      worktree = undefined
+      branch = undefined
+      continue
+    }
+    if (token.startsWith('worktree ')) worktree = token.slice('worktree '.length)
+    else if (token.startsWith('branch ')) branch = token.slice('branch '.length)
+  }
+  return inspect()
+}
+
+interface RenameBranchState {
+  readonly oldBranch: GitGraphBranch | undefined
+  readonly branch: GitGraphBranch | undefined
+  readonly head: string | null
+  readonly currentRef: string | null
+  readonly upstream: string | null
+}
+
+async function renameBranchState(ctx: Context, root: string, oldRef: string, newRef: string,
+  signal: AbortSignal): Promise<RenameBranchState> {
+  const [oldBranch, branch, head, current, upstream] = await Promise.all([
+    branchByRef(ctx, root, oldRef, signal),
+    branchByRef(ctx, root, newRef, signal),
+    checkoutGit(ctx, root, ['rev-parse', '--verify', 'HEAD'], signal, [0, 1, 128]),
+    checkoutGit(ctx, root, ['symbolic-ref', '--quiet', 'HEAD'], signal, [0, 1]),
+    upstreamOf(ctx, root, newRef, signal),
+  ])
+  return {
+    oldBranch,
+    branch,
+    head: head.exitCode === 0 ? head.stdout.trim() : null,
+    currentRef: currentBranchRef(current),
+    upstream,
+  }
+}
+
+function mapRenameBranchError(error: unknown, oldName: string, newName: string): GitRenameBranchError {
+  if (error instanceof GitRenameBranchError) return error
+  const message = error instanceof Error ? error.message : String(error)
+  if (/already exists|a branch named .* already exists/iu.test(message)) {
+    return renameBranchFailure('branch-exists',
+      `本地分支 ${newName} 已存在。未修改旧分支 ${oldName}，请换一个名称后重试`, error)
+  }
+  if (/already used by worktree|is already checked out at|checked out at/iu.test(message)) {
+    return renameBranchFailure('worktree-occupied',
+      `本地分支 ${oldName} 已在另一个 Git worktree 中检出，未重命名`, error)
+  }
+  if (/no branch named|not found|cannot rename branch/iu.test(message)) {
+    return renameBranchFailure('branch-missing', `本地分支 ${oldName} 已不存在，未重命名`, error)
+  }
+  if (/not a valid branch name|invalid reference/iu.test(message)) {
+    return renameBranchFailure('invalid-target', `新分支名 ${newName} 无效：${message}`, error)
+  }
+  return renameBranchFailure('failed', `重命名分支 ${oldName} 为 ${newName} 失败：${message}`, error)
+}
+
+/**
+ * Rename one direct local branch through Git's own non-force rename command.
+ * The old ref and observed tip are bound to the confirmation, a branch checked
+ * out in another worktree is refused, and Git remains responsible for HEAD,
+ * reflog, branch configuration and upstream.
+ */
+export async function renameBranch(
+  ctx: Context,
+  root: string,
+  request: GitGraphRenameBranchRequest,
+  signal: AbortSignal,
+): Promise<GitGraphRenameBranchResult> {
+  const oldName = localBranchNameFromRef(request.ref)
+  const newName = request.newBranchName
+  const newRef = localBranchRefFromName(newName)
+  if (oldName === null || newRef === null || !COMMIT_HASH_PATTERN.test(request.expectedHash)) {
+    throw renameBranchFailure('invalid-target', '只能以完整本地分支 ref、已知 tip 和合法新分支名重命名')
+  }
+  if (oldName === newName) throw renameBranchFailure('invalid-target', '新分支名必须与旧分支不同')
+  const expected = request.expectedHash.toLowerCase()
+  const old = await branchByRef(ctx, root, request.ref, signal)
+  if (old === undefined) {
+    throw renameBranchFailure('branch-missing', `本地分支 ${oldName} 已不存在或不是直接引用，未重命名`)
+  }
+  if (old.hash.toLowerCase() !== expected) {
+    throw renameBranchFailure('branch-moved',
+      `本地分支 ${oldName} 的 tip 已从 ${expected.slice(0, 12)} 变为 ${old.hash.slice(0, 12)}，未重命名`)
+  }
+
+  const existing = await checkoutGit(ctx, root, ['show-ref', '--verify', '--quiet', newRef], signal, [0, 1])
+  if (existing.exitCode === 0) {
+    throw renameBranchFailure('branch-exists',
+      `本地分支 ${newName} 已存在。未修改旧分支 ${oldName}，请换一个名称后重试`)
+  }
+
+  const currentBefore = currentBranchRef(await checkoutGit(ctx, root, ['symbolic-ref', '--quiet', 'HEAD'], signal, [0, 1]))
+  const occupant = await worktreeBranchOccupant(ctx, root, request.ref, signal)
+  if (occupant !== undefined) {
+    throw renameBranchFailure('worktree-occupied',
+      `本地分支 ${oldName} 已在另一个 Git worktree 中检出（${occupant}），未重命名`)
+  }
+  const upstreamBefore = await upstreamOf(ctx, root, request.ref, signal)
+
+  try {
+    await checkoutGit(ctx, root, ['branch', '-m', '--', oldName, newName], signal)
+  } catch (error: unknown) {
+    const state = await renameBranchState(ctx, root, request.ref, newRef, signal).catch(() => undefined)
+    const mapped = mapRenameBranchError(error, oldName, newName)
+    if (mapped.category !== 'failed' || state === undefined) throw mapped
+    const reason = error instanceof Error ? error.message : String(error)
+    throw renameBranchFailure('failed',
+      `重命名 ${oldName} 的状态不完整：旧引用 ${state.oldBranch === undefined ? '不存在' : `tip ${state.oldBranch.hash.slice(0, 12)}`}，` +
+      `新引用 ${state.branch === undefined ? '不存在' : `tip ${state.branch.hash.slice(0, 12)}`}，` +
+      `HEAD ${state.head?.slice(0, 12) ?? '无'}；未删除或改写任何引用，请刷新核实。命令：${reason}`, error)
+  }
+
+  const state = await renameBranchState(ctx, root, request.ref, newRef, signal)
+  if (state.branch === undefined || state.oldBranch !== undefined) {
+    throw renameBranchFailure('failed',
+      `Git 报告成功但引用状态不符合预期：旧引用${state.oldBranch === undefined ? '已消失' : '仍存在'}，` +
+      `新引用${state.branch === undefined ? '不存在' : '已存在'}；请刷新核实`)
+  }
+  if (state.branch.hash.toLowerCase() !== expected) {
+    throw renameBranchFailure('failed',
+      `新分支 ${newName} 的实际 tip 为 ${state.branch.hash.slice(0, 12)}，不是已知的 ${expected.slice(0, 12)}；请刷新核实`)
+  }
+  const wasCurrent = currentBefore === request.ref
+  if ((wasCurrent && state.currentRef !== newRef)
+    || (!wasCurrent && state.currentRef !== currentBefore)) {
+    throw renameBranchFailure('failed',
+      `部分成功：本地分支已重命名为 ${newName}，但实际 HEAD 为 ${state.currentRef ?? '游离 HEAD'}；请刷新核实`)
+  }
+  if (state.upstream !== upstreamBefore) {
+    throw renameBranchFailure('failed',
+      `部分成功：本地分支已重命名为 ${newName}，但 upstream 从 ${upstreamBefore ?? '无'} 变为 ${state.upstream ?? '无'}；请刷新核实`)
+  }
+  return {
+    oldRef: request.ref,
+    ref: newRef,
+    branch: newName,
+    commitHash: state.branch.hash,
+    head: state.head,
+    wasCurrent,
+    upstream: state.upstream,
+  }
+}
+
 /** Read one exact local or remote-tracking branch from a pinned worktree. */
 async function branchByRef(ctx: Context, root: string, ref: string, signal: AbortSignal): Promise<GitGraphBranch | undefined> {
   const listed = await checkoutGit(ctx, root, ['for-each-ref', `--format=${BRANCH_FORMAT}`, ref], signal)
   return parseBranches(listed.stdout, null).find(branch => branchRef(branch) === ref)
 }
 
-/** The short upstream Git reports for a local branch, never inferred by this module. */
+/** The short upstream Git reports for an exact local branch, never inferred here. */
 async function upstreamOf(ctx: Context, root: string, localRef: string, signal: AbortSignal): Promise<string | null> {
   const listed = await checkoutGit(ctx, root, [
-    'for-each-ref', '--format=%(upstream:short)%00%(upstream)', localRef,
+    'for-each-ref', '--format=%(refname)%00%(upstream:short)%00%(upstream)', localRef,
   ], signal)
-  const [short = '', full = ''] = listed.stdout.trimEnd().split('\u0000')
-  return short.trim().length > 0 ? short.trim() : full.trim().length > 0 ? full.trim() : null
+  for (const line of listed.stdout.split(/\r?\n/u)) {
+    const [actualRef = '', short = '', full = ''] = line.split('\u0000')
+    if (actualRef !== localRef) continue
+    return short.trim().length > 0 ? short.trim() : full.trim().length > 0 ? full.trim() : null
+  }
+  return null
 }
 
 /** The configured remote that owns an exact remote-tracking ref, longest first. */

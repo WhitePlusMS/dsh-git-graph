@@ -41,6 +41,8 @@ const cases: ReadonlyArray<{ method: string; request: unknown; result: unknown }
   { method: 'checkout', request: { ref: 'refs/heads/feature' }, result: { ref: 'refs/heads/feature', branch: 'feature', head: hash, alreadyCurrent: false } },
   { method: 'trackingCheckout', request: { ref: 'refs/remotes/origin/feature', localBranch: 'tracking-feature', expectedHash: other, mode: 'create' }, result: { ref: 'refs/remotes/origin/feature', remoteHash: other, branch: 'tracking-feature', head: other, upstream: 'origin/feature', alreadyCurrent: false, created: true } },
   { method: 'createBranch', request: { commitHash: other, branchName: 'release/from-commit', checkout: true }, result: { ref: 'refs/heads/release/from-commit', branch: 'release/from-commit', commitHash: other, head: other, checkout: true, checkedOut: true } },
+  { method: 'addTag', request: { commitHash: other, tagName: '发布/v1.0', annotated: true, message: '第一行\n第二行' }, result: { ref: 'refs/tags/发布/v1.0', name: '发布/v1.0', objectHash: hash, targetHash: other, annotated: true } },
+  { method: 'renameBranch', request: { ref: 'refs/heads/feature', expectedHash: other, newBranchName: 'feature-renamed' }, result: { oldRef: 'refs/heads/feature', ref: 'refs/heads/feature-renamed', branch: 'feature-renamed', commitHash: other, head: other, wasCurrent: true, upstream: 'origin/feature' } },
 ]
 
 function descriptor(list: readonly InvocationDescriptor[], method: string): InvocationDescriptor {
@@ -92,6 +94,32 @@ describe('Host / Client contract parity', () => {
       expect(() => codec.create().parse({ repository: null, input: { ref: 'refs/heads/feature', cwd: '/other' } })).toThrow()
       expect(() => codec.create().parse({ repository: null, input: { ref: 'refs/heads/feature', command: 'switch' } })).toThrow()
       expect(() => checkout.result.mode === 'strict' && checkout.result.create().parse({ ref: 'refs/heads/feature', branch: 'main', head: hash, alreadyCurrent: false })).toThrow()
+    }
+  })
+
+  it('validates tag names, annotation messages and exact rename identities on both faces', () => {
+    for (const list of [gitGraphHostDescriptors, gitGraphDescriptors]) {
+      const tagCodec = descriptor(list, 'addTag').parameters.find(parameter => parameter.wire === 'request')?.codec
+      const renameCodec = descriptor(list, 'renameBranch').parameters.find(parameter => parameter.wire === 'request')?.codec
+      if (tagCodec?.mode !== 'strict' || renameCodec?.mode !== 'strict') throw new Error('Strict codecs required')
+      for (const tagName of ['v1', 'release/2026', '发布/v1.0', '@']) {
+        expect(() => tagCodec.create().parse({ repository: null, input: { commitHash: hash, tagName, annotated: false } })).not.toThrow()
+      }
+      for (const tagName of ['', '-force', '--force', 'bad name', 'a..b', 'topic.lock', '.hidden', 'refs/tags/a b']) {
+        expect(() => tagCodec.create().parse({ repository: null, input: { commitHash: hash, tagName, annotated: false } })).toThrow()
+      }
+      expect(() => tagCodec.create().parse({ repository: null, input: { commitHash: hash, tagName: 'v1', annotated: true } })).toThrow()
+      expect(() => tagCodec.create().parse({ repository: null, input: { commitHash: hash, tagName: 'v1', annotated: true, message: 'line\nline' } })).not.toThrow()
+      expect(() => tagCodec.create().parse({ repository: null, input: { commitHash: hash, tagName: 'v1', annotated: false, message: 'ignored' } })).not.toThrow()
+
+      for (const ref of ['refs/heads/main', 'refs/heads/release/2026']) {
+        expect(() => renameCodec.create().parse({ repository: null, input: { ref, expectedHash: hash, newBranchName: 'renamed' } })).not.toThrow()
+      }
+      for (const ref of ['main', 'refs/remotes/origin/main', 'refs/tags/v1', 'refs/heads/-bad']) {
+        expect(() => renameCodec.create().parse({ repository: null, input: { ref, expectedHash: hash, newBranchName: 'renamed' } })).toThrow()
+      }
+      expect(() => renameCodec.create().parse({ repository: null, input: { ref: 'refs/heads/main', expectedHash: hash, newBranchName: '-bad' } })).toThrow()
+      expect(() => renameCodec.create().parse({ repository: null, input: { ref: 'refs/heads/main', expectedHash: hash, newBranchName: 'renamed', force: true } })).toThrow()
     }
   })
 

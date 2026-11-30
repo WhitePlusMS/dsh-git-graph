@@ -1,7 +1,7 @@
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { InvocationDescriptor, TypertSchema } from '@deepseek-ai/dsh-typert-protocol'
-import type { GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphBranch, GitGraphBranchFocus, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphDiffLine, GitGraphFileDiff, GitGraphQuery, GitGraphRef, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphRepoState, GitGraphSnapshot, GitGraphSort, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.ts'
-import { isRepositoryId, isRepositoryPath, COMMIT_HASH_PATTERN, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_REPOSITORY_PATH_LENGTH, MAX_REPOSITORY_SCAN_DEPTH, remoteTrackingNameFromRef, WORKTREE_HASH } from './domain.ts'
+import type { GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphBranch, GitGraphBranchFocus, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphDiffLine, GitGraphFileDiff, GitGraphQuery, GitGraphRef, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphRepoState, GitGraphSnapshot, GitGraphSort, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.ts'
+import { isRepositoryId, isRepositoryPath, COMMIT_HASH_PATTERN, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_REPOSITORY_PATH_LENGTH, MAX_REPOSITORY_SCAN_DEPTH, remoteTrackingNameFromRef, tagNameFromRef, tagRefFromName, WORKTREE_HASH } from './domain.ts'
 
 // Namespace for this package's Remote contributions. It equals the npm package
 // name: scripts/verify-package.mjs asserts TYPERT_REMOTE.package === manifest.name.
@@ -461,6 +461,76 @@ function parseCreateBranchResult(value: unknown): GitGraphCreateBranchResult {
 export const gitGraphCreateBranchRequestSchema: TypertSchema<GitGraphCreateBranchRequest> = { parse: parseCreateBranchRequest }
 export const gitGraphCreateBranchResultSchema: TypertSchema<GitGraphCreateBranchResult> = { parse: parseCreateBranchResult }
 
+function parseAddTagRequest(value: unknown): GitGraphAddTagRequest {
+  const object = objectAt(value, '$')
+  rejectUnknown(object, ['commitHash', 'tagName', 'annotated', 'message'], '$')
+  const tagName = stringAt(object.tagName, '$.tagName')
+  if (tagRefFromName(tagName) === null) fail('$.tagName', 'a valid short tag name')
+  const annotated = booleanAt(object.annotated, '$.annotated')
+  if (annotated) stringAt(object.message, '$.message')
+  else if (Object.hasOwn(object, 'message')) stringAt(object.message, '$.message')
+  return {
+    commitHash: hashStringAt(object.commitHash, '$.commitHash'),
+    tagName,
+    annotated,
+    ...(Object.hasOwn(object, 'message') ? { message: stringAt(object.message, '$.message') } : {}),
+  }
+}
+
+function parseAddTagResult(value: unknown): GitGraphAddTagResult {
+  const object = objectAt(value, '$')
+  rejectUnknown(object, ['ref', 'name', 'objectHash', 'targetHash', 'annotated'], '$')
+  const ref = stringAt(object.ref, '$.ref')
+  const name = tagNameFromRef(ref)
+  if (name === null || stringAt(object.name, '$.name') !== name) fail('$.name', 'the short name of $.ref')
+  return {
+    ref,
+    name,
+    objectHash: hashStringAt(object.objectHash, '$.objectHash'),
+    targetHash: hashStringAt(object.targetHash, '$.targetHash'),
+    annotated: booleanAt(object.annotated, '$.annotated'),
+  }
+}
+
+export const gitGraphAddTagRequestSchema: TypertSchema<GitGraphAddTagRequest> = { parse: parseAddTagRequest }
+export const gitGraphAddTagResultSchema: TypertSchema<GitGraphAddTagResult> = { parse: parseAddTagResult }
+
+function parseRenameBranchRequest(value: unknown): GitGraphRenameBranchRequest {
+  const object = objectAt(value, '$')
+  rejectUnknown(object, ['ref', 'expectedHash', 'newBranchName'], '$')
+  const ref = stringAt(object.ref, '$.ref')
+  if (localBranchNameFromRef(ref) === null) fail('$.ref', 'a valid full refs/heads/... branch ref')
+  const newBranchName = stringAt(object.newBranchName, '$.newBranchName')
+  if (localBranchRefFromName(newBranchName) === null) fail('$.newBranchName', 'a valid short local branch name')
+  return {
+    ref,
+    expectedHash: hashStringAt(object.expectedHash, '$.expectedHash'),
+    newBranchName,
+  }
+}
+
+function parseRenameBranchResult(value: unknown): GitGraphRenameBranchResult {
+  const object = objectAt(value, '$')
+  rejectUnknown(object, ['oldRef', 'ref', 'branch', 'commitHash', 'head', 'wasCurrent', 'upstream'], '$')
+  const oldRef = stringAt(object.oldRef, '$.oldRef')
+  if (localBranchNameFromRef(oldRef) === null) fail('$.oldRef', 'a valid full refs/heads/... branch ref')
+  const ref = stringAt(object.ref, '$.ref')
+  const branch = localBranchNameFromRef(ref)
+  if (branch === null || stringAt(object.branch, '$.branch') !== branch) fail('$.branch', 'the short name of $.ref')
+  return {
+    oldRef,
+    ref,
+    branch,
+    commitHash: hashStringAt(object.commitHash, '$.commitHash'),
+    head: object.head === null ? null : hashStringAt(object.head, '$.head'),
+    wasCurrent: booleanAt(object.wasCurrent, '$.wasCurrent'),
+    upstream: nullableStringAt(object.upstream, '$.upstream'),
+  }
+}
+
+export const gitGraphRenameBranchRequestSchema: TypertSchema<GitGraphRenameBranchRequest> = { parse: parseRenameBranchRequest }
+export const gitGraphRenameBranchResultSchema: TypertSchema<GitGraphRenameBranchResult> = { parse: parseRenameBranchResult }
+
 function parseTrackingCheckoutRequest(value: unknown): GitGraphTrackingCheckoutRequest {
   const object = objectAt(value, '$')
   rejectUnknown(object, ['ref', 'localBranch', 'expectedHash', 'mode'], '$')
@@ -825,6 +895,16 @@ export const gitGraphCreateBranchInvocation = createGitGraphInvocation({
   schemas: { input: repositoryRequestSchema(gitGraphCreateBranchRequestSchema), result: gitGraphCreateBranchResultSchema, sessionId: sessionIdSchema },
 })
 
+export const gitGraphAddTagInvocation = createGitGraphInvocation({
+  method: 'addTag', inputSymbol: 'GitGraphAddTagRequest', resultSymbol: 'GitGraphAddTagResult',
+  schemas: { input: repositoryRequestSchema(gitGraphAddTagRequestSchema), result: gitGraphAddTagResultSchema, sessionId: sessionIdSchema },
+})
+
+export const gitGraphRenameBranchInvocation = createGitGraphInvocation({
+  method: 'renameBranch', inputSymbol: 'GitGraphRenameBranchRequest', resultSymbol: 'GitGraphRenameBranchResult',
+  schemas: { input: repositoryRequestSchema(gitGraphRenameBranchRequestSchema), result: gitGraphRenameBranchResultSchema, sessionId: sessionIdSchema },
+})
+
 export const gitGraphDescriptors = [
   gitGraphRepositoriesInvocation,
   gitGraphAddRepositoryInvocation,
@@ -843,4 +923,6 @@ export const gitGraphDescriptors = [
   gitGraphCheckoutInvocation,
   gitGraphTrackingCheckoutInvocation,
   gitGraphCreateBranchInvocation,
+  gitGraphAddTagInvocation,
+  gitGraphRenameBranchInvocation,
 ] as const

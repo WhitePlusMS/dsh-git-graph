@@ -1,0 +1,272 @@
+import { spawn, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import type { Context } from '@deepseek-ai/cordis'
+import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
+import { afterAll, describe, expect, it } from 'vitest'
+import { addTag, GitAddTagError, GitRenameBranchError, renameBranch } from '../src/git.ts'
+
+const workspace = mkdtempSync(join(tmpdir(), 'dsh-graph-tag-rename-'))
+const signal = new AbortController().signal
+
+function gitRaw(cwd: string, args: string[]): string {
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8' })
+  if (result.status !== 0) throw new Error(`git ${args[0]}: ${result.stderr}`)
+  return result.stdout
+}
+
+function git(cwd: string, args: string[]): string {
+  return gitRaw(cwd, args).trimEnd()
+}
+
+function initRepo(name: string): string {
+  const repo = join(workspace, name)
+  mkdirSync(repo)
+  git(repo, ['init', '-q', '-b', 'main'])
+  git(repo, ['config', 'user.name', 'Tag Rename Test'])
+  git(repo, ['config', 'user.email', 'tag-rename@example.com'])
+  git(repo, ['config', 'core.autocrlf', 'false'])
+  return repo
+}
+
+function commitFile(repo: string, path: string, content: string, message: string): string {
+  writeFileSync(join(repo, path), content)
+  git(repo, ['add', '--', path])
+  git(repo, ['commit', '-q', '-m', message])
+  return git(repo, ['rev-parse', 'HEAD'])
+}
+
+interface Spawned {
+  readonly ctx: Context
+  readonly calls: string[][]
+}
+
+function realSubprocess(beforeSpawn?: (spec: SubprocessSpawnSpec) => void, calls: string[][] = []): Spawned {
+  const subprocess = {
+    spawn(spec: SubprocessSpawnSpec) {
+      calls.push([...spec.argv])
+      beforeSpawn?.(spec)
+      const env = { ...process.env, ...spec.env }
+      for (const [name, value] of Object.entries(spec.env ?? {})) {
+        if (value === undefined) delete env[name]
+      }
+      const child = spawn(spec.argv[0]!, spec.argv.slice(1), { cwd: spec.cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
+      let out = ''
+      let err = ''
+      if (spec.stdio.stdout !== 'pipe') child.stdout.setEncoding('utf8').on('data', (chunk: string) => { out += chunk })
+      child.stderr.setEncoding('utf8').on('data', (chunk: string) => { err += chunk })
+      const abort = () => child.kill()
+      spec.signal?.addEventListener('abort', abort, { once: true })
+      const done = new Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>((resolveDone, reject) => {
+        child.once('error', reject)
+        child.once('close', (exitCode, processSignal) => {
+          spec.signal?.removeEventListener('abort', abort)
+          resolveDone({ exitCode, signal: processSignal })
+        })
+      })
+      return {
+        done,
+        stdout: child.stdout,
+        terminate: abort,
+        collected: {
+          stdout: { readFrom: () => ({ text: out, lossy: false }) },
+          stderr: { readFrom: () => ({ text: err, lossy: false }) },
+        },
+      }
+    },
+  }
+  return { ctx: { subprocess } as unknown as Context, calls }
+}
+
+async function rejected<T>(promise: Promise<T>): Promise<unknown> {
+  return promise.then(() => { throw new Error('expected rejection') }, (cause: unknown) => cause)
+}
+
+afterAll(() => rmSync(workspace, { recursive: true, force: true }))
+
+describe('create Tag at an exact commit', () => {
+  it('creates a lightweight tag only, preserving HEAD, index and files', async () => {
+    const repo = initRepo('tag-lightweight')
+    const base = commitFile(repo, 'file.txt', 'base\n', 'base')
+    const head = commitFile(repo, 'file.txt', 'main\n', 'main')
+    // A prefix-sharing tag must not be mistaken for the ref created below.
+    git(repo, ['tag', '轻量/发布-1-suffix', head])
+    writeFileSync(join(repo, 'untracked.txt'), 'local\n')
+    const index = readFileSync(join(repo, '.git', 'index'))
+    const gitProcess = realSubprocess()
+
+    const result = await addTag(gitProcess.ctx, repo, {
+      commitHash: base, tagName: '轻量/发布-1', annotated: false,
+    }, signal)
+
+    expect(result).toEqual({
+      ref: 'refs/tags/轻量/发布-1', name: '轻量/发布-1', objectHash: base, targetHash: base, annotated: false,
+    })
+    expect(git(repo, ['rev-parse', 'refs/tags/轻量/发布-1'])).toBe(base)
+    expect(git(repo, ['rev-parse', 'HEAD'])).toBe(head)
+    expect(git(repo, ['branch', '--show-current'])).toBe('main')
+    expect(git(repo, ['status', '--porcelain'])).toBe('?? untracked.txt')
+    expect(readFileSync(join(repo, '.git', 'index')).equals(index)).toBe(true)
+    expect(readFileSync(join(repo, 'file.txt'), 'utf8')).toBe('main\n')
+    const tagCall = gitProcess.calls.find(argv => argv.includes('tag') && argv.includes('--no-sign'))
+    expect(tagCall).toBeDefined()
+    expect(tagCall).toEqual(expect.arrayContaining([
+      `--git-dir=${resolve(repo, '.git')}`, `--work-tree=${repo}`,
+      '-c', 'tag.gpgSign=false', '-c', 'tag.forceSignAnnotated=false',
+    ]))
+    expect(tagCall?.slice(-5)).toEqual(['tag', '--no-sign', '--', '轻量/发布-1', base])
+    expect(gitProcess.calls.some(argv => argv.includes('-f') || argv.includes('--force'))).toBe(false)
+  })
+
+  it('preserves a multiline UTF-8 annotated message verbatim and never auto-signs', async () => {
+    const repo = initRepo('tag-annotated')
+    const commit = commitFile(repo, 'file.txt', 'base\n', 'base')
+    git(repo, ['config', 'tag.gpgSign', 'true'])
+    git(repo, ['config', 'tag.forceSignAnnotated', 'true'])
+    const message = '第一行\n\n第三行  \n# 不是注释\n'
+    const gitProcess = realSubprocess()
+
+    const result = await addTag(gitProcess.ctx, repo, {
+      commitHash: commit, tagName: '发布/v1.0', annotated: true, message,
+    }, signal)
+
+    expect(result.annotated).toBe(true)
+    expect(result.targetHash).toBe(commit)
+    expect(result.objectHash).not.toBe(commit)
+    expect(git(repo, ['cat-file', '-t', result.objectHash])).toBe('tag')
+    expect(git(repo, ['rev-parse', 'refs/tags/发布/v1.0^{commit}'])).toBe(commit)
+    const raw = gitRaw(repo, ['cat-file', 'tag', 'refs/tags/发布/v1.0'])
+    expect(raw.slice(raw.indexOf('\n\n') + 2)).toBe(message)
+    expect(raw).not.toContain('BEGIN PGP SIGNATURE')
+    expect(raw).not.toContain('BEGIN SSH SIGNATURE')
+    const tagCall = gitProcess.calls.find(argv => argv.includes('--cleanup=verbatim'))
+    expect(tagCall).toEqual(expect.arrayContaining(['-F']))
+    expect(tagCall?.slice(-5)).toEqual(['-F', expect.any(String), '--', '发布/v1.0', commit])
+  })
+
+  it('never overwrites a colliding tag and rejects invalid or non-commit targets', async () => {
+    const repo = initRepo('tag-conflict')
+    const base = commitFile(repo, 'file.txt', 'base\n', 'base')
+    const head = commitFile(repo, 'file.txt', 'main\n', 'main')
+    git(repo, ['tag', 'existing', base])
+    const originalObject = git(repo, ['rev-parse', 'refs/tags/existing'])
+    const tree = git(repo, ['rev-parse', 'HEAD^{tree}'])
+    const gitProcess = realSubprocess()
+
+    const collision = await rejected(addTag(gitProcess.ctx, repo, {
+      commitHash: head, tagName: 'existing', annotated: true, message: 'replace',
+    }, signal))
+    expect(collision).toBeInstanceOf(GitAddTagError)
+    expect((collision as GitAddTagError).category).toBe('tag-exists')
+    expect(git(repo, ['rev-parse', 'refs/tags/existing'])).toBe(originalObject)
+    expect(git(repo, ['rev-parse', 'refs/tags/existing^{commit}'])).toBe(base)
+
+    for (const request of [
+      { commitHash: head, tagName: '-force', annotated: false },
+      { commitHash: head, tagName: 'bad name', annotated: false },
+      { commitHash: tree, tagName: 'tree-target', annotated: false },
+      { commitHash: 'f'.repeat(40), tagName: 'missing-target', annotated: false },
+    ]) {
+      const error = await rejected(addTag(gitProcess.ctx, repo, request, signal))
+      expect(error).toBeInstanceOf(GitAddTagError)
+      expect((error as GitAddTagError).category).toBe(request.tagName === 'missing-target' ? 'missing-commit' : 'invalid-target')
+    }
+    expect(git(repo, ['for-each-ref', '--format=%(refname)', 'refs/tags/-force'])).toBe('')
+    expect(git(repo, ['rev-parse', 'HEAD'])).toBe(head)
+  })
+})
+
+describe('rename a local branch', () => {
+  it('renames the current branch, keeps HEAD/index/files and preserves upstream and branch config', async () => {
+    const repo = initRepo('rename-current')
+    const head = commitFile(repo, 'file.txt', 'main\n', 'main')
+    writeFileSync(join(repo, 'untracked.txt'), 'local\n')
+    git(repo, ['update-ref', 'refs/remotes/origin/main', head])
+    git(repo, ['config', 'branch.main.remote', 'origin'])
+    git(repo, ['config', 'branch.main.merge', 'refs/heads/main'])
+    git(repo, ['config', 'remote.origin.url', 'https://example.com/repo.git'])
+    git(repo, ['config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*'])
+    const index = readFileSync(join(repo, '.git', 'index'))
+    const gitProcess = realSubprocess()
+
+    const result = await renameBranch(gitProcess.ctx, repo, {
+      ref: 'refs/heads/main', expectedHash: head, newBranchName: 'renamed',
+    }, signal)
+
+    expect(result).toMatchObject({
+      oldRef: 'refs/heads/main', ref: 'refs/heads/renamed', branch: 'renamed',
+      commitHash: head, head, wasCurrent: true, upstream: 'origin/main',
+    })
+    expect(git(repo, ['branch', '--show-current'])).toBe('renamed')
+    expect(git(repo, ['rev-parse', 'HEAD'])).toBe(head)
+    expect(git(repo, ['for-each-ref', '--format=%(upstream:short)', 'refs/heads/renamed'])).toBe('origin/main')
+    expect(git(repo, ['config', '--get', 'branch.renamed.remote'])).toBe('origin')
+    expect(git(repo, ['config', '--get', 'branch.renamed.merge'])).toBe('refs/heads/main')
+    expect(git(repo, ['branch', '--list', 'main'])).toBe('')
+    expect(git(repo, ['status', '--porcelain'])).toBe('?? untracked.txt')
+    expect(readFileSync(join(repo, '.git', 'index')).equals(index)).toBe(true)
+    expect(readFileSync(join(repo, 'file.txt'), 'utf8')).toBe('main\n')
+    const renameCall = gitProcess.calls.find(argv => argv.includes('branch') && argv.includes('-m'))
+    expect(renameCall?.slice(-5)).toEqual(['branch', '-m', '--', 'main', 'renamed'])
+  })
+
+  it('renames a non-current branch without changing HEAD and refuses collisions and moved tips', async () => {
+    const repo = initRepo('rename-other')
+    const base = commitFile(repo, 'file.txt', 'base\n', 'base')
+    git(repo, ['branch', 'topic', base])
+    const head = commitFile(repo, 'file.txt', 'main\n', 'main')
+    git(repo, ['branch', 'occupied-name', base])
+    const gitProcess = realSubprocess()
+
+    const collision = await rejected(renameBranch(gitProcess.ctx, repo, {
+      ref: 'refs/heads/topic', expectedHash: base, newBranchName: 'occupied-name',
+    }, signal))
+    expect(collision).toBeInstanceOf(GitRenameBranchError)
+    expect((collision as GitRenameBranchError).category).toBe('branch-exists')
+    expect(git(repo, ['rev-parse', 'refs/heads/topic'])).toBe(base)
+    expect(git(repo, ['rev-parse', 'refs/heads/occupied-name'])).toBe(base)
+
+    const moved = await rejected(renameBranch(gitProcess.ctx, repo, {
+      ref: 'refs/heads/topic', expectedHash: 'f'.repeat(40), newBranchName: 'topic-renamed',
+    }, signal))
+    expect((moved as GitRenameBranchError).category).toBe('branch-moved')
+    expect(git(repo, ['rev-parse', 'refs/heads/topic'])).toBe(base)
+    expect(git(repo, ['branch', '--list', 'topic-renamed'])).toBe('')
+    expect(git(repo, ['rev-parse', 'HEAD'])).toBe(head)
+
+    const result = await renameBranch(gitProcess.ctx, repo, {
+      ref: 'refs/heads/topic', expectedHash: base, newBranchName: 'topic-renamed',
+    }, signal)
+    expect(result).toMatchObject({
+      oldRef: 'refs/heads/topic', ref: 'refs/heads/topic-renamed', branch: 'topic-renamed',
+      commitHash: base, head, wasCurrent: false, upstream: null,
+    })
+    expect(git(repo, ['rev-parse', 'refs/heads/topic-renamed'])).toBe(base)
+    expect(git(repo, ['branch', '--show-current'])).toBe('main')
+    expect(git(repo, ['rev-parse', 'HEAD'])).toBe(head)
+  })
+
+  it('refuses a source branch checked out in another worktree before writing', async () => {
+    const repo = initRepo('rename-worktree')
+    const base = commitFile(repo, 'file.txt', 'base\n', 'base')
+    git(repo, ['branch', 'shared', base])
+    commitFile(repo, 'file.txt', 'main\n', 'main')
+    const worktree = join(workspace, 'rename-worktree-occupant')
+    git(repo, ['worktree', 'add', '-q', worktree, 'shared'])
+    const gitProcess = realSubprocess()
+
+    const error = await rejected(renameBranch(gitProcess.ctx, repo, {
+      ref: 'refs/heads/shared', expectedHash: base, newBranchName: 'shared-renamed',
+    }, signal))
+    expect(error).toBeInstanceOf(GitRenameBranchError)
+    expect((error as GitRenameBranchError).category).toBe('worktree-occupied')
+    expect(git(repo, ['rev-parse', 'refs/heads/shared'])).toBe(base)
+    expect(git(repo, ['branch', '--list', 'shared-renamed'])).toBe('')
+    expect(git(worktree, ['branch', '--show-current'])).toBe('shared')
+    expect(git(worktree, ['rev-parse', 'HEAD'])).toBe(base)
+    expect(gitProcess.calls.some(argv => argv.includes('-m'))).toBe(false)
+
+    git(repo, ['worktree', 'remove', '--force', worktree])
+  })
+})

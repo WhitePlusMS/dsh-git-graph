@@ -180,7 +180,7 @@ function menu(): HTMLElement | null {
   return host.querySelector<HTMLElement>('[data-git-graph-context-menu]')
 }
 
-function menuItem(action: 'focus' | 'copy'): HTMLButtonElement {
+function menuItem(action: 'focus' | 'rename' | 'copy'): HTMLButtonElement {
   return required(menu()?.querySelector<HTMLButtonElement>(`[data-branch-action="${action}"]`) ?? null)
 }
 
@@ -314,7 +314,8 @@ describe('branch context menu', () => {
     act(() => { source.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true })) })
     expect(menu()).not.toBeNull()
     const first = menuItem('focus')
-    const second = menuItem('copy')
+    const second = menuItem('rename')
+    const last = menuItem('copy')
     expect(document.activeElement).toBe(first)
 
     pressKey('ArrowDown')
@@ -323,7 +324,7 @@ describe('branch context menu', () => {
     pressKey('ArrowUp')
     expect(document.activeElement).toBe(first)
     pressKey('End')
-    expect(document.activeElement).toBe(second)
+    expect(document.activeElement).toBe(last)
     pressKey('Home')
     expect(document.activeElement).toBe(first)
 
