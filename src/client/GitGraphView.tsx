@@ -159,10 +159,6 @@ interface TagDetailState {
   readonly tag: GitGraphTag
 }
 
-interface StashDetailState {
-  readonly stash: GitGraphStash
-}
-
 interface CommitHover {
   readonly hash: string
   readonly point: FloatingPoint
@@ -171,7 +167,7 @@ interface CommitHover {
 type OpenFileMenu = (change: GitGraphFileChange, source: HTMLElement, point: FloatingPoint,
   scope: FileMenuScope, fallback?: () => HTMLElement | null) => boolean
 type OpenTag = (name: string) => boolean
-type OpenStash = (hash: string) => boolean
+type OpenStash = (hash: string) => void
 
 const BranchMenuContext = createContext<OpenBranchMenu | undefined>(undefined)
 const BranchCheckoutContext = createContext<BranchCheckoutActions | undefined>(undefined)
@@ -805,7 +801,8 @@ function RefBadges({ refs, commitHash, currentBranch, remotes, combine, checkout
           && trackingActions?.canTrack(branch) === true ? branch : undefined
         return (
           <span key={`${ref.kind}:${ref.name}`} className={css.ref} data-kind={ref.kind} data-combined={joined.length > 0} title={[ref.name, ...joined.map(remote => remote.name)].join('\n')}>
-            <CopyButton value={ref.name} label={checkoutTarget !== undefined ? t('branch.checkoutLabel', { name: ref.name }) : t('refs.copy', { name: ref.name })} className={css.refCopy}
+            <CopyButton value={ref.name} label={stashTarget ? t('stash.open', { selector: ref.name.replace(/^refs\//u, '') })
+              : checkoutTarget !== undefined ? t('branch.checkoutLabel', { name: ref.name }) : t('refs.copy', { name: ref.name })} className={css.refCopy}
               copy={checkoutTarget === undefined && !stashTarget && !(ref.kind === 'tag' && openTag !== undefined)} branch={branch}
               tagRef={ref.kind === 'tag' ? ref.name : undefined}
               stashRef={stashTarget ? commitHash : undefined}
@@ -1317,15 +1314,19 @@ function FileTree({ changes, onOpenFile, scope }: {
 type FileListKind = 'list' | 'tree'
 
 /** Flat path list rendering, kept as an alternative to the tree view. */
-function FlatFileList({ changes, onOpenFile, scope }: {
+function FlatFileList({ changes, onOpenFile, scope, expanded }: {
   readonly changes: readonly GitGraphFileChange[]
   readonly onOpenFile: (change: GitGraphFileChange) => void
   readonly scope?: FileMenuScope | undefined
+  readonly expanded?: { readonly change: GitGraphFileChange; readonly content: ReactNode } | undefined
 }) {
   return (
     <ul className={css.fileList}>
       {changes.map((change, index) => (
-        <FileLeaf key={`${change.type}-${change.oldPath}-${change.newPath}-${index}`} change={change} name={change.newPath} onOpenFile={onOpenFile} scope={scope} />
+        <Fragment key={`${change.type}-${change.oldPath}-${change.newPath}-${index}`}>
+          <FileLeaf change={change} name={change.newPath} onOpenFile={onOpenFile} scope={scope} />
+          {expanded?.change === change && <li>{expanded.content}</li>}
+        </Fragment>
       ))}
     </ul>
   )
@@ -2128,9 +2129,10 @@ export function MetadataStrip({ readMetadata, readRevision, onOpenTag, onOpenSta
             <span className={css.metadataLabel}>{t('metadata.stashes')}</span>
             {metadata.stashes.map(stash => (
               <span key={stash.hash} className={css.metaStash} title={`${stash.message} · ${stash.author}`}>
-                <CopyButton value={stash.selector} label={t('refs.copy', { name: stash.selector })} className={css.metaCopy}
+                <CopyButton value={stash.selector} label={onOpenStash === undefined ? t('refs.copy', { name: stash.selector })
+                  : t('stash.open', { selector: stash.selector.replace(/^refs\//u, '') })} className={css.metaCopy}
                   stashRef={stash.hash} copy={onOpenStash === undefined}
-                  {...(onOpenStash === undefined ? {} : { onClick: () => { onOpenStash(stash) } })}>{stash.selector} · {stash.hash.slice(0, 8)}</CopyButton>
+                  {...(onOpenStash === undefined ? {} : { onClick: () => { onOpenStash(stash) } })}>{stash.selector.replace(/^refs\//u, '')}</CopyButton>
               </span>
             ))}
           </div>
@@ -2190,6 +2192,7 @@ function TagDetailsPanel({ tag, onClose, onLocate }: {
 }
 
 interface StashView {
+  readonly stash: GitGraphStash
   readonly baseHash: string
   readonly indexHash: string | null
   readonly untrackedHash: string | null
@@ -2198,16 +2201,15 @@ interface StashView {
   readonly untrackedChanges: readonly GitGraphFileChange[]
 }
 
-function StashDetailsPanel({ stash, stashes, readCommit, compare, readFileDiff, readFile, onClose, onNavigate, onLocate }: {
-  readonly stash: GitGraphStash
-  readonly stashes: readonly GitGraphStash[]
+function StashDetailsPanel({ hash, metadata, readCommit, compare, readFileDiff, readFile, readRevision, onClose }: {
+  readonly hash: string
+  readonly metadata: GitGraphReaders['metadata']
   readonly readCommit: GitGraphReaders['readCommit']
   readonly compare: GitGraphReaders['compare']
   readonly readFileDiff: GitGraphReaders['readFileDiff']
   readonly readFile: GitGraphReaders['readFile']
+  readonly readRevision: number
   readonly onClose: () => void
-  readonly onNavigate: (hash: string) => void
-  readonly onLocate: (hash: string) => void
 }) {
   const t = useText()
   const [details, setDetails] = useState<StashView>()
@@ -2221,24 +2223,34 @@ function StashDetailsPanel({ stash, stashes, readCommit, compare, readFileDiff, 
     setError(undefined)
     setFile(undefined)
     void (async () => {
+      // Reflog selectors can be renumbered. Verify the selected full hash on every open.
+      const entries = await metadata(controller.signal)
+      if (cancelled) return
+      if (!entries.ok) throw new Error(entries.error.message)
+      const stash = entries.value.stashes.find(entry => entry.hash === hash)
+      if (stash === undefined) throw new Error(t('stash.missing'))
       const stashCommit = await readCommit({ hash: stash.hash }, controller.signal)
       if (cancelled) return
       if (!stashCommit.ok) throw new Error(stashCommit.error.message)
       const baseHash = stashCommit.value.parents[0] ?? stash.baseHash
       const indexHash = stashCommit.value.parents[1] ?? null
       const untrackedHash = stashCommit.value.parents[2] ?? stash.untrackedFilesHash
-      const [index, untracked] = await Promise.all([
+      const [worktree, index, untracked] = await Promise.all([
+        // A staged-only edit belongs under the index, so compare the saved worktree to that index.
+        indexHash === null ? Promise.resolve(undefined) : compare({ baseHash: indexHash, targetHash: stash.hash }, controller.signal),
         indexHash === null ? Promise.resolve(undefined) : compare({ baseHash, targetHash: indexHash }, controller.signal),
         untrackedHash === null ? Promise.resolve(undefined) : readCommit({ hash: untrackedHash }, controller.signal),
       ])
       if (cancelled) return
+      if (worktree !== undefined && !worktree.ok) throw new Error(worktree.error.message)
       if (index !== undefined && !index.ok) throw new Error(index.error.message)
       if (untracked !== undefined && !untracked.ok) throw new Error(untracked.error.message)
       setDetails({
+        stash,
         baseHash,
         indexHash,
         untrackedHash,
-        worktreeChanges: stashCommit.value.fileChanges,
+        worktreeChanges: worktree !== undefined && worktree.ok ? worktree.value.changes : stashCommit.value.fileChanges,
         indexChanges: index !== undefined && index.ok ? index.value.changes : [],
         untrackedChanges: untracked !== undefined && untracked.ok ? untracked.value.fileChanges : [],
       })
@@ -2246,64 +2258,57 @@ function StashDetailsPanel({ stash, stashes, readCommit, compare, readFileDiff, 
       if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause))
     })
     return () => { cancelled = true; controller.abort() }
-  }, [compare, readCommit, revision, stash.baseHash, stash.hash, stash.untrackedFilesHash])
+  }, [compare, hash, metadata, readCommit, readRevision, revision, t])
 
-  const index = stashes.findIndex(entry => entry.hash === stash.hash)
-  const newer = index > 0 ? stashes[index - 1] : undefined
-  const older = index >= 0 && index + 1 < stashes.length ? stashes[index + 1] : undefined
+  if (error !== undefined) return <div className={css.error} role="alert" data-stash-error>
+    {t('details.error', { message: error })}<button type="button" className={css.secondaryButton} onClick={() => setRevision(current => current + 1)}>{t('common.retry')}</button>
+  </div>
+  if (details === undefined) return <div className={css.pending} role="status" data-stash-loading>{t('details.loading')}</div>
 
-  // Do not expose the detail identity until its exact hash has been read and
-  // verified. This prevents a selector with the same description from being
-  // acted on while a replacement is still in flight.
-  if (details === undefined && error === undefined) {
-    return <div className={css.pending} data-stash-loading>{t('metadata.loading')}</div>
-  }
-
-  const section = (title: string, hash: string | null | undefined, changes: readonly GitGraphFileChange[], baseHash: string | undefined, targetHash: string) => (
+  const { stash, baseHash, indexHash, untrackedHash, worktreeChanges, indexChanges, untrackedChanges } = details
+  const selector = stash.selector.replace(/^refs\//u, '')
+  const section = (title: string, changes: readonly GitGraphFileChange[], base: string | undefined, target: string) => changes.length > 0 && (
     <div className={css.stashSection}>
-      <div className={css.fileChangesHeaderRow}>
-        <span className={css.fileChangesTitle}>{title} ({changes.length})</span>
-        {hash !== null && hash !== undefined && <CopyButton value={hash} label={t('common.copyHash')} />}
-      </div>
-      {hash !== null && hash !== undefined && <div className={`${css.mono} ${css.fileViewerMeta}`}>{hash}</div>}
-      {changes.length === 0 ? <div className={css.pending}>{t('stash.none')}</div>
-        : <FileChangesView changes={changes} view="list" scope={{ origin: 'stash', stashHash: stash.hash,
-          ...(baseHash === undefined ? {} : { baseHash }), historyHash: targetHash, historySide: 'new',
-          ...(baseHash === undefined ? {} : { compareBaseHash: baseHash }) }}
-          onOpenFile={change => setFile({ change, hash: targetHash, ...(baseHash === undefined ? {} : { baseHash }) })} />}
+      <div className={css.fileChangesTitle}>{title}</div>
+      <FlatFileList changes={changes} scope={{ origin: 'stash', stashHash: hash,
+        ...(base === undefined ? {} : { baseHash: base, compareBaseHash: base }), historyHash: target, historySide: 'new' }}
+        onOpenFile={change => setFile({ change, hash: target, ...(base === undefined ? {} : { baseHash: base }) })}
+        expanded={file?.hash === target ? { change: file.change, content: <FileViewer key={`${target}:${file.change.newPath}`}
+          hash={target} baseHash={file.baseHash} change={file.change} readFileDiff={readFileDiff} readFile={readFile}
+          onClose={() => setFile(undefined)} /> } : undefined} />
     </div>
   )
+  const hashFields = [
+    [t('stash.hash'), hash, t('stash.copyHash')],
+    [t('stash.base'), baseHash, t('common.copyHash')],
+    [t('stash.index'), indexHash, t('common.copyHash')],
+    [t('stash.untracked'), untrackedHash, t('common.copyHash')],
+  ] as const
 
   return (
-    <section className={css.stashDetails} data-stash-details aria-label={t('stash.detailsAria', { selector: stash.selector })}>
+    <section className={css.detailsPanel} data-stash-details aria-label={t('stash.detailsAria', { selector })}>
       <div className={css.detailsHeading}>
-        <strong>{stash.selector}</strong>
+        <strong>{selector}</strong>
         <span className={css.detailsActions}>
-          <CopyButton value={stash.selector} label={t('stash.copySelector')} />
-          <CopyButton value={stash.hash} label={t('stash.copyHash')} />
-          <button type="button" className={css.secondaryButton} onClick={() => onLocate(stash.hash)}>{t('stash.locate')}</button>
-          <button type="button" className={css.secondaryButton} disabled={newer === undefined} onClick={() => { if (newer !== undefined) onNavigate(newer.hash) }}>{t('stash.newer')}</button>
-          <button type="button" className={css.secondaryButton} disabled={older === undefined} onClick={() => { if (older !== undefined) onNavigate(older.hash) }}>{t('stash.older')}</button>
           <button type="button" className={css.secondaryButton} onClick={onClose}>{t('common.close')}</button>
         </span>
       </div>
-      <dl className={css.detailsList}>
-        <dt>{t('stash.hash')}</dt><dd className={css.mono}>{stash.hash}</dd>
-        <dt>{t('stash.base')}</dt><dd className={css.mono}>{details?.baseHash ?? stash.baseHash}</dd>
-        <dt>{t('stash.index')}</dt><dd className={css.mono}>{details?.indexHash ?? t('stash.none')}</dd>
-        <dt>{t('stash.untracked')}</dt><dd className={css.mono}>{details?.untrackedHash ?? t('stash.none')}</dd>
-        <dt>{t('details.author')}</dt><dd>{stash.author} &lt;{stash.email}&gt; · {formatDate(stash.date)}</dd>
-        <dt>{t('details.message')}</dt><dd>{stash.message}</dd>
-      </dl>
-      {error !== undefined && <div className={css.error} role="alert" data-stash-error>{t('stash.missing')}: {error}<button type="button" className={css.secondaryButton} onClick={() => setRevision(current => current + 1)}>{t('common.retry')}</button></div>}
-      {details !== undefined && <>
-        {section(t('stash.worktreeChanges'), details.baseHash, details.worktreeChanges, details.baseHash, stash.hash)}
-        {section(t('stash.indexChanges'), details.indexHash, details.indexChanges, details.baseHash, details.indexHash ?? stash.hash)}
-        {section(t('stash.untrackedChanges'), details.untrackedHash, details.untrackedChanges, undefined, details.untrackedHash ?? stash.hash)}
-      </>}
-      {file !== undefined && <FileViewer key={`${file.hash}:${file.change.newPath}`}
-        hash={file.hash} baseHash={file.baseHash} change={file.change} readFileDiff={readFileDiff} readFile={readFile}
-        onClose={() => setFile(undefined)} />}
+      {section(indexChanges.length + untrackedChanges.length === 0 ? t('details.files', { count: worktreeChanges.length })
+        : t('stash.worktreeChanges'), worktreeChanges, indexHash ?? baseHash, hash)}
+      {indexHash !== null && section(t('stash.indexChanges'), indexChanges, baseHash, indexHash)}
+      {untrackedHash !== null && section(t('stash.untrackedChanges'), untrackedChanges, undefined, untrackedHash)}
+      {worktreeChanges.length + indexChanges.length + untrackedChanges.length === 0 && <div className={css.pending}>{t('stash.noFiles')}</div>}
+      <details className={css.message}>
+        <summary>{t('stash.more')}</summary>
+        <dl className={css.detailsList}>
+          <dt>{t('details.author')}</dt><dd>{stash.author} &lt;{stash.email}&gt; · {formatDate(stash.date)}</dd>
+          <dt>{t('details.message')}</dt><dd>{stash.message}</dd>
+          <dt>{t('stash.selector')}</dt><dd><CopyButton value={stash.selector} label={t('stash.copySelector')}>{selector}</CopyButton></dd>
+          {hashFields.map(([label, value, copyLabel]) => value === null ? null : <Fragment key={label}>
+            <dt>{label}</dt><dd className={`${css.parentRow} ${css.mono}`}><code>{value}</code><CopyButton value={value} label={copyLabel} /></dd>
+          </Fragment>)}
+        </dl>
+      </details>
     </section>
   )
 }
@@ -3001,11 +3006,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const [checkoutNotice, setCheckoutNotice] = useState<CheckoutNotice>()
   const [display, setDisplay] = useState<GitGraphDisplaySettings>(DEFAULT_DISPLAY_SETTINGS)
   const [sheet, setSheet] = useState<SheetKind>()
-  // Tag, stash and file actions use one precise selected object each; none of
-  // them infer an entry from a mutable selector.
   const [graphMetadata, setGraphMetadata] = useState<GitGraphMetadata>()
   const [tagDetail, setTagDetail] = useState<TagDetailState>()
-  const [stashDetail, setStashDetail] = useState<StashDetailState>()
   const [fileMenu, setFileMenu] = useState<FileMenuState>()
   const [worktreeCompareBase, setWorktreeCompareBase] = useState<string>()
   const [worktreeCompareFile, setWorktreeCompareFile] = useState<GitGraphFileChange>()
@@ -3400,6 +3402,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const invalidateLocate = useCallback(() => {
     locateSequence.current += 1
     pendingRowFocus.current = undefined
+    locateController.current?.abort()
     // Only a pending locate is owned by the context-menu generation. Opening a
     // menu must not abort an independent ordinary refresh.
     if (queryLocate.current !== undefined) {
@@ -3466,7 +3469,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const openTagDetail = useCallback((name: string) => {
     const { controller, sequence } = beginDetailRead()
     setTagDetail(undefined)
-    setStashDetail(undefined)
     setNavigationHint(t('metadata.loading'))
     void metadata(controller.signal).then(result => {
       if (controller.signal.aborted || sequence !== detailSequence.current) return
@@ -3481,7 +3483,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         return
       }
       setTagDetail({ tag })
-      setStashDetail(undefined)
       setSheet(undefined)
       setFileMenu(undefined)
       setNavigationHint(undefined)
@@ -3492,46 +3493,11 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     })
     return true
   }, [beginDetailRead, metadata, t])
-
-  const openStashByHash = useCallback((hash: string) => {
-    // Re-read the reflog on every open. A stale selector/number is not enough
-    // to identify an entry: only the same full hash still present now may open.
-    const { controller, sequence } = beginDetailRead()
-    setTagDetail(undefined)
-    setStashDetail(undefined)
-    setNavigationHint(t('metadata.loading'))
-    void metadata(controller.signal).then(result => {
-      if (controller.signal.aborted || sequence !== detailSequence.current) return
-      if (!result.ok) {
-        setNavigationHint(t('metadata.error', { message: result.error.message }))
-        return
-      }
-      setGraphMetadata(result.value)
-      const loaded = result.value.stashes.find(candidate => candidate.hash === hash)
-      if (loaded === undefined) {
-        setNavigationHint(t('stash.missing'))
-        return
-      }
-      setStashDetail({ stash: loaded })
-      setTagDetail(undefined)
-      setSheet(undefined)
-      setFileMenu(undefined)
-      setNavigationHint(undefined)
-    }).catch(cause => {
-      if (!controller.signal.aborted && sequence === detailSequence.current) {
-        setNavigationHint(t('metadata.error', { message: cause instanceof Error ? cause.message : String(cause) }))
-      }
-    })
-    return true
-  }, [beginDetailRead, metadata, t])
-
-  const openStashDetail = useCallback((stash: GitGraphStash) => openStashByHash(stash.hash), [openStashByHash])
 
   const closeDetail = useCallback(() => {
     detailController.current?.abort()
     detailSequence.current += 1
     setTagDetail(undefined)
-    setStashDetail(undefined)
   }, [])
 
   const absoluteRepositoryPath = (root: string, path: string): string => {
@@ -3634,7 +3600,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     }
   }
 
-  const locateExactHash = useCallback((raw: string) => {
+  const locateExactHash = useCallback((raw: string, stashSelector?: string) => {
     const hash = raw.trim().toLocaleLowerCase()
     autoSelected.current = false
     if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(hash)) {
@@ -3642,7 +3608,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       return
     }
     cancelGraphRead()
-    locateController.current?.abort()
     const controller = new AbortController()
     locateController.current = controller
     const sequence = ++locationSequence.current
@@ -3655,7 +3620,11 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       setWorktreeCompareBase(undefined)
       setSheet(undefined)
       setHiddenHashes(current => current.filter(item => item !== hash))
-      setLocatedRows(inspection.rows)
+      // A reflog entry outside the loaded page may have no Git decoration.
+      // Preserve its kind until the inline card verifies the hash against the reflog.
+      setLocatedRows(stashSelector === undefined ? inspection.rows : inspection.rows.map(row => row.hash === hash
+        ? { ...row, refs: [...row.refs.filter(ref => ref.kind !== 'stash'), { kind: 'stash', name: stashSelector }] }
+        : row))
       locatedHash.current = hash
       setSelectedHash(hash)
       pendingScroll.current = hash
@@ -3731,6 +3700,21 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setSelectedHash(hash)
     pendingScroll.current = hash
     pendingRowFocus.current = hash
+  }
+  const openStashByHash: OpenStash = hash => {
+    closeDetail()
+    selectCommit(hash)
+  }
+  const openStashDetail = (stash: GitGraphStash) => {
+    closeDetail()
+    if (!visibleCommits.some(commit => commit.hash === stash.hash)) {
+      locateExactHash(stash.hash, stash.selector)
+    } else if (selectedHash === stash.hash) {
+      invalidateLocate()
+      revealGraphRow(panelRef.current, stash.hash)?.focus({ preventScroll: true })
+    } else {
+      jumpToParent(stash.hash)
+    }
   }
   const closeComparison = () => {
     const restore = comparison?.returnHash
@@ -4437,6 +4421,9 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   }
 
   const selectedCommit = visibleCommits.find(commit => commit.hash === selectedHash)
+  const selectedStash = selectedCommit !== undefined && (selectedCommit.refs.some(ref => ref.kind === 'stash')
+    || graphMetadata?.stashes.some(stash => stash.hash === selectedCommit.hash) === true
+    || locatedRows.some(row => row.hash === selectedCommit.hash && row.refs.some(ref => ref.kind === 'stash')))
   const tabbableHash = selectedCommit?.hash ?? visibleCommits[0]?.hash
   const visibleHashes = new Set(visibleCommits.map(commit => commit.hash))
   const loadedHashes = new Set(allCommits.map(commit => commit.hash))
@@ -4601,13 +4588,19 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       onClose={() => setShowWorkingTree(false)} onOpenFile={path => setWorkingTreeFile(path)} />
     {workingTreeFile !== undefined && <WorkingTreeFileViewer key={`${workingTreeFile}:${readRevision}`} path={workingTreeFile} readWorkingTreeFile={readWorkingTreeFile} onClose={() => setWorkingTreeFile(undefined)} />}
   </> : selectedCommit === undefined || snapshot === undefined ? null : <>
-    <CommitDetails key={selectedCommit.hash} currentBranch={snapshot.branch} remotes={snapshot.remotes} display={display} readRevision={readRevision}
+    {selectedStash ? <StashDetailsPanel key={selectedCommit.hash} hash={selectedCommit.hash} metadata={metadata} readCommit={readCommit}
+      compare={compare} readFileDiff={readFileDiff} readFile={readFile} readRevision={readRevision}
+      onClose={() => {
+        autoSelected.current = false
+        selectCommit(selectedCommit.hash)
+        revealGraphRow(panelRef.current, selectedCommit.hash)?.focus({ preventScroll: true })
+      }} /> : <CommitDetails key={selectedCommit.hash} currentBranch={snapshot.branch} remotes={snapshot.remotes} display={display} readRevision={readRevision}
       avatar={display.showAvatars ? authorAvatars.images.get(avatarEmail(selectedCommit.email)) : undefined}
       commit={selectedCommit} readCommit={readCommit} compareActive={comparison?.targetHash === selectedCommit.hash}
       onCompare={() => comparison?.targetHash === selectedCommit.hash ? closeComparison() : setComparison({ targetHash: selectedCommit.hash, returnHash: selectedCommit.hash })}
       onParentJump={jumpToParent} parentState={parentState}
       onChildJump={jumpToParent} children={selectedChildren}
-      onOpenFile={(hash, change) => setViewingFile({ hash, change })} />
+      onOpenFile={(hash, change) => setViewingFile({ hash, change })} />}
     {viewingFile !== undefined && viewingFile.hash === selectedCommit.hash && <FileViewer key={`${viewingFile.hash}:${viewingFile.change.newPath}:${readRevision}`}
       hash={viewingFile.hash} baseHash={viewingFile.baseHash ?? selectedCommit.parents[0]} change={viewingFile.change} readFileDiff={readFileDiff} readFile={readFile} onClose={() => setViewingFile(undefined)} />}
     {comparison?.targetHash === selectedCommit.hash && <ComparePanel key={`${comparison.baseHash ?? 'auto'}:${selectedCommit.hash}:${readRevision}`}
@@ -4920,13 +4913,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         )}
         {tagDetail !== undefined && <TagDetailsPanel tag={tagDetail.tag} onClose={closeDetail}
           onLocate={hash => locateExactHash(hash)} />}
-        {stashDetail !== undefined && snapshot !== undefined && (
-          <StashDetailsPanel key={stashDetail.stash.hash} stash={stashDetail.stash} stashes={graphMetadata?.stashes ?? []}
-            readCommit={readCommit} compare={compare} readFileDiff={readFileDiff} readFile={readFile}
-            onClose={closeDetail}
-            onLocate={hash => locateExactHash(hash)}
-            onNavigate={openStashByHash} />
-        )}
         {snapshot !== undefined && snapshot.state !== 'not-git' && <MetadataStrip readMetadata={metadata} readRevision={readRevision}
           showTags={display.showTags} showStashes={display.showStashes} onOpenTag={openTagDetail} onOpenStash={openStashDetail} />}
       </div>

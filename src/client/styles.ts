@@ -208,7 +208,6 @@ export const css = {
   findStrip: 'dsh-git-graph-find-strip',
   findStripInput: 'dsh-git-graph-find-strip-input',
   tagDetails: 'dsh-git-graph-tag-details',
-  stashDetails: 'dsh-git-graph-stash-details',
   stashSection: 'dsh-git-graph-stash-section',
   reachability: 'dsh-git-graph-reachability',
   diffLayoutToggle: 'dsh-git-graph-diff-layout-toggle',
@@ -1095,8 +1094,7 @@ const CSS = `
   margin-left: auto;
 }
 .dsh-git-graph-details-actions .dsh-git-graph-secondary-button,
-.dsh-git-graph-parent-row .dsh-git-graph-secondary-button,
-.dsh-git-graph-stash-section > .dsh-git-graph-file-changes-header-row .dsh-git-graph-secondary-button {
+.dsh-git-graph-parent-row .dsh-git-graph-secondary-button {
   min-height: 24px;
   padding: 0 8px;
   font-size: 11px;
@@ -1481,8 +1479,7 @@ const CSS = `
   .dsh-git-graph-filter-button > .dsh-git-graph-filter-label { display: none; }
 }
 /* Phase 5–6 surfaces: tag/stash detail, reachability, file menu and split diff. */
-.dsh-git-graph-tag-details,
-.dsh-git-graph-stash-details {
+.dsh-git-graph-tag-details {
   margin: 8px; padding: 10px; border: 1px solid var(--git-graph-border);
   border-radius: 7px; background: var(--git-graph-layer); min-width: 0;
 }
