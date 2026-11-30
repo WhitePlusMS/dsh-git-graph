@@ -182,6 +182,7 @@ const StashOpenContext = createContext<OpenStash | undefined>(undefined)
 const MENU_WIDTH = 192
 const MENU_ITEM_HEIGHT = 32
 const FLOATING_MARGIN = 8
+const COMMIT_HOVER_DELAY = 400
 
 /** Convert an event position into a small fixed menu that never leaves the viewport. */
 function floatingPoint(x: number, y: number, width: number, height: number): { readonly left: number; readonly top: number } {
@@ -1061,7 +1062,7 @@ function GraphReferenceLabels({ layout, metrics, remotes, currentBranch, combine
   </div>
 }
 
-function CommitRow({ commit, selected, tabbable, display, findActive, dimmed = false, onSelect, onCompare, onCommitMenu, currentBranch, hovered, onHover, remotes, avatar }: {
+function CommitRow({ commit, selected, tabbable, display, findActive, dimmed = false, onSelect, onCompare, onCommitMenu, currentBranch, hovered, remotes, avatar }: {
   readonly commit: GitGraphCommit
   readonly selected: boolean
   readonly tabbable: boolean
@@ -1070,10 +1071,9 @@ function CommitRow({ commit, selected, tabbable, display, findActive, dimmed = f
   readonly dimmed?: boolean
   readonly onSelect: () => void
   readonly onCompare: () => boolean
-  readonly onCommitMenu: (event: ReactMouseEvent<HTMLElement>) => void
+  readonly onCommitMenu: (source: HTMLElement, point: FloatingPoint) => boolean
   readonly currentBranch: string | null
   readonly hovered: boolean
-  readonly onHover: (hover: CommitHover | undefined) => void
   readonly remotes: readonly string[]
   readonly avatar: GitGraphAvatar | undefined
 }) {
@@ -1095,15 +1095,18 @@ function CommitRow({ commit, selected, tabbable, display, findActive, dimmed = f
       onContextMenu={event => {
         // Inline reference/copy buttons own their right-click behavior.
         if (event.target instanceof Element && event.target.closest('button, a, input, select, textarea') !== null) return
-        onCommitMenu(event)
+        const box = event.currentTarget.getBoundingClientRect()
+        const point = event.clientX === 0 && event.clientY === 0 ? { x: box.left, y: box.bottom } : { x: event.clientX, y: event.clientY }
+        if (!onCommitMenu(event.currentTarget, point)) return
+        event.preventDefault()
+        event.stopPropagation()
       }}
-      onMouseEnter={event => onHover({ hash: commit.hash, point: { x: event.clientX, y: event.clientY } })} onMouseLeave={() => onHover(undefined)}
       onKeyDown={event => {
         if (event.target === event.currentTarget && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
           const box = event.currentTarget.getBoundingClientRect()
+          if (!onCommitMenu(event.currentTarget, { x: box.left, y: box.bottom })) return
           event.preventDefault()
           event.stopPropagation()
-          onCommitMenu({ currentTarget: event.currentTarget, clientX: box.left, clientY: box.bottom } as unknown as ReactMouseEvent<HTMLElement>)
         } else if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault()
           onSelect()
@@ -2918,9 +2921,15 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const hoverSequence = useRef(0)
   const inspectionCache = useRef(new Map<string, GitGraphCommitInspection>())
   const hoverController = useRef<AbortController>()
-  const hoverClearTimer = useRef<ReturnType<typeof setTimeout>>()
+  const hoverTimer = useRef<ReturnType<typeof setTimeout>>()
+  const hoverTarget = useRef<string>()
   const [hoverPoint, setHoverPoint] = useState<FloatingPoint>()
   const hoverTooltip = useRef<HTMLDivElement>(null)
+  const dismissCommitHover = useCallback(() => {
+    clearTimeout(hoverTimer.current)
+    hoverTarget.current = undefined
+    setHoveredHash(undefined)
+  }, [])
   const locateController = useRef<AbortController>()
   const detailController = useRef<AbortController>()
   const detailSequence = useRef(0)
@@ -3525,6 +3534,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
 
   const openFileMenu = useCallback<OpenFileMenu>((change, source, point, scope, fallback) => {
     if (snapshot === undefined) return false
+    dismissCommitHover()
     invalidateLocate()
     fileMenuFocus.current = undefined
     setBranchMenu(undefined)
@@ -3532,7 +3542,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setSheet(undefined)
     setFileMenu({ change, source, point, fallback: fallback?.() ?? sectionRef.current, ...scope })
     return true
-  }, [invalidateLocate, snapshot])
+  }, [dismissCommitHover, invalidateLocate, snapshot])
 
   const closeFileMenu = useCallback((restoreFocus: boolean) => {
     if (fileMenu === undefined) return
@@ -3842,13 +3852,15 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     // branch rows. Only an exact ref and hash from snapshot.branches is operable.
     const branch = resolveBranch(candidate)
     if (branch === undefined) return false
+    dismissCommitHover()
     invalidateLocate()
     menuFocus.current = undefined
     setCommitMenu(undefined)
+    setFileMenu(undefined)
     setTrackingDialog(undefined)
     setBranchMenu({ branch, source, point, fallback: fallback?.() ?? branchTrigger.current ?? sectionRef.current })
     return true
-  }, [invalidateLocate, resolveBranch])
+  }, [dismissCommitHover, invalidateLocate, resolveBranch])
   const closeBranchMenu = useCallback((restoreFocus: boolean) => {
     if (branchMenu === undefined) return
     if (restoreFocus) menuFocus.current = { source: branchMenu.source, fallback: branchMenu.fallback }
@@ -3877,13 +3889,15 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     fallback?: () => HTMLElement | null) => {
     const exact = snapshot?.commits.find(item => item.hash === commit.hash)
     if (exact === undefined) return false
+    dismissCommitHover()
     invalidateLocate()
     commitMenuFocus.current = undefined
     setBranchMenu(undefined)
+    setFileMenu(undefined)
     setSheet(undefined)
     setCommitMenu({ commit: exact, source, point, fallback: fallback?.() ?? sectionRef.current })
     return true
-  }, [invalidateLocate, snapshot])
+  }, [dismissCommitHover, invalidateLocate, snapshot])
   const closeCommitMenu = useCallback((restoreFocus: boolean) => {
     if (commitMenu === undefined) return
     if (restoreFocus) commitMenuFocus.current = { source: commitMenu.source, fallback: commitMenu.fallback }
@@ -4509,7 +4523,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     return () => controller.abort()
   }, [allCommits, childrenByParent, graphMetadata?.stashes, headAncestors, headAncestorsKnown, hoveredHash, snapshot?.path, readRevision, t])
   useEffect(() => () => {
-    if (hoverClearTimer.current !== undefined) clearTimeout(hoverClearTimer.current)
+    clearTimeout(hoverTimer.current)
     hoverController.current?.abort(); locateController.current?.abort(); detailController.current?.abort()
   }, [])
   useEffect(() => { inspectionCache.current.clear() }, [snapshot?.path, readRevision])
@@ -4565,22 +4579,16 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   }, [hoverPoint, tooltipOpen])
 
   const setHover = (hover: CommitHover | undefined) => {
-    if (hoverClearTimer.current !== undefined) {
-      clearTimeout(hoverClearTimer.current)
-      hoverClearTimer.current = undefined
-    }
-    if (hover !== undefined) {
-      setHoverPoint(current => hover.hash === hoveredHash ? current ?? hover.point : hover.point)
+    if (hover === undefined) { dismissCommitHover(); return }
+    if (branchMenu !== undefined || commitMenu !== undefined || fileMenu !== undefined || trackingDialog !== undefined || sheet !== undefined) return
+    if (hoverTarget.current === hover.hash) return
+    dismissCommitHover()
+    hoverTarget.current = hover.hash
+    // Incidental passes over a node do not render a card or issue a Host read.
+    hoverTimer.current = setTimeout(() => {
+      setHoverPoint(hover.point)
       setHoveredHash(hover.hash)
-      return
-    }
-    // A graph re-render can move the node from under the pointer after search
-    // narrows the page. Keep the already displayed relations briefly so the
-    // exact Host answer is not discarded before it paints.
-    hoverClearTimer.current = setTimeout(() => {
-      hoverClearTimer.current = undefined
-      setHoveredHash(undefined)
-    }, 900)
+    }, COMMIT_HOVER_DELAY)
   }
   const expansion = showWorkingTree ? <>
     <WorkingTreeChangesPanel changes={workingTreeChanges} error={workingTreeError} onRetry={refresh}
@@ -4636,6 +4644,13 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     <TagOpenContext.Provider value={openTagDetail}>
     <StashOpenContext.Provider value={openStashByHash}>
     <section ref={sectionRef} tabIndex={0} aria-label={t('view.title')} aria-busy={loading || checkoutPending !== undefined || trackingPending} style={columnStyle} className={css.card} data-git-graph data-graph-style={display.graphStyle} data-ref-alignment={display.referenceAlignment} data-avatar-loading={authorAvatars.loading} data-checkout-pending={checkoutPending ?? (trackingPending ? 'tracking' : undefined)} data-open-app-capability={externalOpen}
+      onPointerDownCapture={dismissCommitHover} onWheelCapture={dismissCommitHover}
+      onKeyDownCapture={event => { if (event.key === 'Escape') dismissCommitHover() }}
+      onContextMenu={event => {
+        if (!(event.target instanceof Element) || event.target.closest('[data-git-graph-context-menu]') === null) return
+        event.preventDefault()
+        event.stopPropagation()
+      }}
       onMouseMove={event => {
         const node = event.target instanceof Element ? event.target.closest('[data-commit-node]') : null
         const hash = node?.getAttribute('data-commit-node')
@@ -4871,12 +4886,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
                     findActive={highlighted.has(commit.hash)} onSelect={() => selectCommit(commit.hash)}
                     dimmed={(display.dimMerges && commit.parents.length > 1) || (display.dimNonHeadAncestors && headAncestorsKnown && !headAncestors.has(commit.hash))}
                     onCompare={() => compareWithSelected(commit.hash)}
-                    onCommitMenu={event => {
-                      const box = event.currentTarget.getBoundingClientRect()
-                      const point = event.clientX === 0 && event.clientY === 0 ? { x: box.left, y: box.bottom } : { x: event.clientX, y: event.clientY }
-                      openCommitMenu(commit, event.currentTarget, point)
-                    }}
-                    currentBranch={snapshot.branch} hovered={hoveredHash === commit.hash} onHover={setHover} remotes={snapshot.remotes}
+                    onCommitMenu={(source, point) => openCommitMenu(commit, source, point)}
+                    currentBranch={snapshot.branch} hovered={hoveredHash === commit.hash} remotes={snapshot.remotes}
                     avatar={display.showAvatars ? authorAvatars.images.get(avatarEmail(commit.email)) : undefined} />
                     {commit.hash === selectedHash && (
                       <div className={css.inlineDetails} data-inline-details>
