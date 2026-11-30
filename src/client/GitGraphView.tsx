@@ -1011,7 +1011,6 @@ function GraphSvg({ layout, workingTreeChanged, selectedHash, metrics, onSelect,
               }
             }}
           >
-            <title>{`${shortHash(node.commit.hash)} ${node.commit.subject}`}</title>
             <circle className={css.graphHitArea} cx={x} cy={y} r={9} />
             <circle cx={x} cy={y} r={selected ? 5.5 : 4} fill={node.commit.isHead ? 'var(--git-graph-bg)' : colour} stroke={node.commit.isHead ? colour : 'var(--git-graph-bg)'} />
           </g>
