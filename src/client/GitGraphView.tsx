@@ -1432,10 +1432,10 @@ function CommitDetails({ commit, readCommit, compareActive, onCompare, onOpenFil
               <span key={parent} className={css.parentRow} data-parent-row={parent} data-parent-state={state}>
                 <code title={parent}>{parent}</code>
                 {state === 'visible'
-                  ? <button type="button" className={css.linkButton} data-parent-jump={parent}
+                  ? <button type="button" className={css.secondaryButton} data-parent-jump={parent}
                     title={t('details.parentJump', { hash: parent })} onClick={() => onParentJump(parent)}>{t('details.parentJump', { hash: shortHash(parent) })}</button>
                   : <span className={css.parentState} role="status">{t(state === 'hidden' ? 'details.parentHidden' : 'details.parentUnloaded')}</span>}
-                <CopyButton value={parent} label={t('details.parentCopy')} className={css.linkButton} />
+                <CopyButton value={parent} label={t('details.parentCopy')} />
               </span>
             )
           })}
@@ -1445,9 +1445,9 @@ function CommitDetails({ commit, readCommit, compareActive, onCompare, onOpenFil
           <dd className={`${css.mono} ${css.parentList}`} data-child-list>
             {children.map(child => <span key={child} className={css.parentRow} data-child-row={child}>
               <code title={child}>{child}</code>
-              <button type="button" className={css.linkButton} data-child-jump={child}
+              <button type="button" className={css.secondaryButton} data-child-jump={child}
                 title={t('details.childJump', { hash: child })} onClick={() => onChildJump(child)}>{t('details.childJump', { hash: shortHash(child) })}</button>
-              <CopyButton value={child} label={t('common.copyHash')} className={css.linkButton} />
+              <CopyButton value={child} label={t('common.copyHash')} />
             </span>)}
           </dd>
         </>}
@@ -2263,7 +2263,7 @@ function StashDetailsPanel({ stash, stashes, readCommit, compare, readFileDiff, 
     <div className={css.stashSection}>
       <div className={css.fileChangesHeaderRow}>
         <span className={css.fileChangesTitle}>{title} ({changes.length})</span>
-        {hash !== null && hash !== undefined && <CopyButton value={hash} label={t('common.copyHash')} className={css.linkButton} />}
+        {hash !== null && hash !== undefined && <CopyButton value={hash} label={t('common.copyHash')} />}
       </div>
       {hash !== null && hash !== undefined && <div className={`${css.mono} ${css.fileViewerMeta}`}>{hash}</div>}
       {changes.length === 0 ? <div className={css.pending}>{t('stash.none')}</div>

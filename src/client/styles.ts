@@ -1094,7 +1094,13 @@ const CSS = `
   gap: 6px;
   margin-left: auto;
 }
-.dsh-git-graph-details-actions .dsh-git-graph-secondary-button { min-height: 24px; padding: 0 8px; font-size: 11px; }
+.dsh-git-graph-details-actions .dsh-git-graph-secondary-button,
+.dsh-git-graph-parent-row .dsh-git-graph-secondary-button,
+.dsh-git-graph-stash-section > .dsh-git-graph-file-changes-header-row .dsh-git-graph-secondary-button {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+}
 .dsh-git-graph-details-list {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
