@@ -7,7 +7,8 @@ import type { GitGraphRepositories } from '../domain.ts'
 import type { GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphRef, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from '../domain.ts'
 import { branchRef, localBranchNameFromRef, localBranchRefFromName, MAX_BRANCH_FILTER, MAX_COMMITS, remoteTrackingNameFromRef, WORKTREE_HASH } from '../domain.ts'
 import { layoutGraph, type GraphLayout } from './graph-layout.ts'
-import { loadBranchPreferences, saveBranchPreferences, loadDisplaySettings, saveDisplaySettings, DEFAULT_DISPLAY_SETTINGS, COLUMN_LIMITS, clampColumnWidth, type BranchStartup, type CommitColumn, type GitGraphBranchPreset, type GitGraphDisplaySettings, type GraphDateFormat, type GraphLineStyle, type GraphPalette, type GraphRefFilter } from './settings.ts'
+import { loadBranchPreferences, saveBranchPreferences, loadDisplaySettings, saveDisplaySettings, fileChangeReviewKey, DEFAULT_DISPLAY_SETTINGS, COLUMN_LIMITS, clampColumnWidth, type BranchStartup, type CommitColumn, type GitGraphBranchPreset, type GitGraphDisplaySettings, type GraphDateFormat, type GraphLineStyle, type GraphPalette, type GraphRefFilter } from './settings.ts'
+import { useFileReview, type FileReviewState } from './file-review.ts'
 import { commitDate, graphDisplayWidth, graphRowHeight, referenceLabels, visibleColumns } from './presentation.ts'
 import { avatarEmail, useAvatars } from './avatars.ts'
 import { BUILD_ID } from './build-info.ts'
@@ -1226,19 +1227,32 @@ function buildFileTree(changes: readonly GitGraphFileChange[]): FileTreeNode[] {
 }
 
 /** A single changed-file row, shared by the tree leaves and the flat list. */
-function FileLeaf({ change, name, onOpenFile, scope }: {
+function FileLeaf({ change, name, onOpenFile, scope, review }: {
   readonly change: GitGraphFileChange
   readonly name: string
   readonly onOpenFile: (change: GitGraphFileChange) => void
   readonly scope?: FileMenuScope | undefined
+  readonly review?: FileReviewState | undefined
 }) {
   const t = useText()
   const openFileMenu = useContext(FileMenuContext)
   const textFile = change.additions !== null && change.additions !== undefined && change.deletions !== null && change.deletions !== undefined
   const showStats = textFile
   const menuScope = scope ?? { origin: 'commit' as const }
+  const reviewKey = fileChangeReviewKey(change)
+  const reviewLabel = t('review.file', { path: change.newPath })
   return (
     <li className={css.fileLeaf}>
+      {review?.active === true && <input
+        type="checkbox"
+        className={css.fileReviewCheckbox}
+        checked={review.checked.has(reviewKey)}
+        aria-label={reviewLabel}
+        title={reviewLabel}
+        data-file-review-checkbox
+        data-file-review-path={change.newPath}
+        onChange={event => review.onToggle(change, event.currentTarget.checked)}
+      />}
       <button
         type="button"
         className={css.fileRecord}
@@ -1278,10 +1292,11 @@ function FileLeaf({ change, name, onOpenFile, scope }: {
   )
 }
 
-function FileTree({ changes, onOpenFile, scope }: {
+function FileTree({ changes, onOpenFile, scope, review }: {
   readonly changes: readonly GitGraphFileChange[]
   readonly onOpenFile: (change: GitGraphFileChange) => void
   readonly scope?: FileMenuScope | undefined
+  readonly review?: FileReviewState | undefined
 }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
   const nodes = useMemo(() => buildFileTree(changes), [changes])
@@ -1306,7 +1321,7 @@ function FileTree({ changes, onOpenFile, scope }: {
         </li>
       )
     }
-    return <FileLeaf key={node.change.newPath} change={node.change} name={node.name} onOpenFile={onOpenFile} scope={scope} />
+    return <FileLeaf key={node.change.newPath} change={node.change} name={node.name} onOpenFile={onOpenFile} scope={scope} review={review} />
   }
   return <ul className={css.tree} role="tree">{nodes.map(renderNode)}</ul>
 }
@@ -1314,17 +1329,18 @@ function FileTree({ changes, onOpenFile, scope }: {
 type FileListKind = 'list' | 'tree'
 
 /** Flat path list rendering, kept as an alternative to the tree view. */
-function FlatFileList({ changes, onOpenFile, scope, expanded }: {
+function FlatFileList({ changes, onOpenFile, scope, review, expanded }: {
   readonly changes: readonly GitGraphFileChange[]
   readonly onOpenFile: (change: GitGraphFileChange) => void
   readonly scope?: FileMenuScope | undefined
+  readonly review?: FileReviewState | undefined
   readonly expanded?: { readonly change: GitGraphFileChange; readonly content: ReactNode } | undefined
 }) {
   return (
     <ul className={css.fileList}>
       {changes.map((change, index) => (
         <Fragment key={`${change.type}-${change.oldPath}-${change.newPath}-${index}`}>
-          <FileLeaf change={change} name={change.newPath} onOpenFile={onOpenFile} scope={scope} />
+          <FileLeaf change={change} name={change.newPath} onOpenFile={onOpenFile} scope={scope} review={review} />
           {expanded?.change === change && <li>{expanded.content}</li>}
         </Fragment>
       ))}
@@ -1346,19 +1362,41 @@ function ViewToggle({ view, onChange }: {
 }
 
 /** Renders the changed-file area in either the flat list or the folder tree. */
-function FileChangesView({ changes, view, onOpenFile, scope }: {
+function FileChangesView({ changes, view, onOpenFile, scope, review }: {
   readonly changes: readonly GitGraphFileChange[]
   readonly view: FileListKind
   readonly onOpenFile: (change: GitGraphFileChange) => void
   readonly scope?: FileMenuScope | undefined
+  readonly review?: FileReviewState | undefined
 }) {
   return view === 'tree'
-    ? <FileTree changes={changes} onOpenFile={onOpenFile} scope={scope} />
-    : <FlatFileList changes={changes} onOpenFile={onOpenFile} scope={scope} />
+    ? <FileTree changes={changes} onOpenFile={onOpenFile} scope={scope} review={review} />
+    : <FlatFileList changes={changes} onOpenFile={onOpenFile} scope={scope} review={review} />
 }
 
-function CommitDetails({ commit, readCommit, compareActive, onCompare, onOpenFile, onParentJump, onChildJump, children, parentState, currentBranch, remotes, display, avatar, readRevision }: {
+/** Start/end and the real count share the existing secondary-button treatment. */
+function FileReviewControls({ review }: { readonly review: FileReviewState }) {
+  const t = useText()
+  return (
+    <span className={css.fileReviewControls} data-file-review-controls>
+      {review.active && <span className={css.fileReviewCount} role="status" data-file-review-count>
+        {t('review.count', { count: review.count, total: review.total })}
+      </span>}
+      <button type="button" className={css.secondaryButton} data-file-review-toggle
+        data-file-review-action={review.active ? 'end' : 'start'}
+        onClick={review.active ? review.end : review.start}>
+        {t(review.active ? 'review.end' : 'review.start')}
+      </button>
+      {review.storageUnavailable && <span className={css.fileReviewHint} role="status">
+        {t('review.storageUnavailable')}
+      </span>}
+    </span>
+  )
+}
+
+function CommitDetails({ commit, repository, readCommit, compareActive, onCompare, onOpenFile, onParentJump, onChildJump, children, parentState, currentBranch, remotes, display, avatar, readRevision }: {
   readonly commit: GitGraphCommit | undefined
+  readonly repository: string
   readonly readCommit: GitGraphReaders['readCommit']
   readonly compareActive: boolean
   readonly onCompare: () => void
@@ -1378,6 +1416,8 @@ function CommitDetails({ commit, readCommit, compareActive, onCompare, onOpenFil
   const [details, setDetails] = useState<GitGraphCommitDetails>()
   const [detailsError, setDetailsError] = useState<string>()
   const [view, setView] = useState<FileListKind>('tree')
+  const review = useFileReview(repository, 'commit', commit?.parents[0] ?? '', commit?.hash ?? '',
+    details?.fileChanges ?? [])
 
   useEffect(() => {
     setDetails(undefined)
@@ -1473,12 +1513,14 @@ function CommitDetails({ commit, readCommit, compareActive, onCompare, onOpenFil
         <div className={css.fileChanges}>
           <div className={css.fileChangesHeaderRow}>
             <span className={css.fileChangesTitle}>{t('details.files', { count: details.fileChanges.length })}</span>
+            <FileReviewControls review={review} />
             <ViewToggle view={view} onChange={setView} />
           </div>
           <FileChangesView
             changes={details.fileChanges}
             view={view}
             onOpenFile={change => onOpenFile(commit.hash, change)}
+            review={review}
             scope={{ origin: 'commit', hash: commit.hash, baseHash: commit.parents[0], historyHash: commit.hash, historySide: 'new', compareBaseHash: commit.hash }}
           />
         </div>
@@ -1975,8 +2017,13 @@ function WorktreeComparisonPanel({ baseHash, compare, readWorkingTreeFile, onClo
   )
 }
 
-function ComparePanel({ targetHash, initialBaseHash, commits, compare, readFileDiff, readFile, onClose, readRevision }: {
+type CompareRead =
+  | { readonly baseHash: string; readonly targetHash: string; readonly kind: 'ok'; readonly result: GitGraphCompareResult }
+  | { readonly baseHash: string; readonly targetHash: string; readonly kind: 'error'; readonly message: string }
+
+function ComparePanel({ targetHash, repository, initialBaseHash, commits, compare, readFileDiff, readFile, onClose, readRevision }: {
   readonly targetHash: string
+  readonly repository: string
   readonly initialBaseHash?: string | undefined
   readonly commits: readonly GitGraphCommit[]
   readonly compare: GitGraphReaders['compare']
@@ -1989,25 +2036,38 @@ function ComparePanel({ targetHash, initialBaseHash, commits, compare, readFileD
   const candidates = commits.filter(commit => commit.hash !== targetHash)
   const [preferredBase, setPreferredBase] = useState(() => initialBaseHash ?? candidates[0]?.hash)
   const baseHash = (candidates.some(commit => commit.hash === preferredBase) ? preferredBase : candidates[0]?.hash) ?? ''
-  const [result, setResult] = useState<GitGraphCompareResult>()
-  const [error, setError] = useState<string>()
+  const [read, setRead] = useState<CompareRead>()
   const [file, setFile] = useState<GitGraphFileChange>()
   const [view, setView] = useState<FileListKind>('list')
   const [revision, setRevision] = useState(0)
+  const readSequence = useRef(0)
+  // A resolved old request may land after the selector changed. Reading the
+  // state through the current base/target pair keeps that reply and its review
+  // controls out of the new range; the sequence stops it replacing a newer one.
+  const currentRead = read?.baseHash === baseHash && read.targetHash === targetHash ? read : undefined
+  const result = currentRead?.kind === 'ok' ? currentRead.result : undefined
+  const error = currentRead?.kind === 'error' ? currentRead.message : undefined
+  const review = useFileReview(repository, 'comparison', baseHash, targetHash, result?.changes ?? [])
 
   useEffect(() => {
-    setResult(undefined)
-    setError(undefined)
+    const requestBase = baseHash
+    const requestTarget = targetHash
+    const sequence = ++readSequence.current
+    setRead(undefined)
     setFile(undefined)
-    if (baseHash.length === 0 || baseHash === targetHash) return
+    if (requestBase.length === 0 || requestBase === requestTarget) return
     let cancelled = false
     const controller = new AbortController()
-    void compare({ baseHash, targetHash }, controller.signal).then(res => {
-      if (cancelled) return
-      if (res.ok) setResult(res.value)
-      else setError(res.error.message)
+    const current = (): boolean => !cancelled && sequence === readSequence.current
+    void compare({ baseHash: requestBase, targetHash: requestTarget }, controller.signal).then(res => {
+      if (!current()) return
+      if (res.ok) setRead({ baseHash: requestBase, targetHash: requestTarget, kind: 'ok', result: res.value })
+      else setRead({ baseHash: requestBase, targetHash: requestTarget, kind: 'error', message: res.error.message })
     }).catch((cause: unknown) => {
-      if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause))
+      if (current()) {
+        setRead({ baseHash: requestBase, targetHash: requestTarget, kind: 'error',
+          message: cause instanceof Error ? cause.message : String(cause) })
+      }
     })
     return () => { cancelled = true; controller.abort() }
   }, [baseHash, targetHash, compare, revision, readRevision])
@@ -2017,10 +2077,9 @@ function ComparePanel({ targetHash, initialBaseHash, commits, compare, readFileD
       <div className={css.compareRow}>
         <span className={css.fileViewerTitle}>{t('compare.title')}</span>
         <select className={`${css.select} ${css.selectWide}`} value={baseHash} onChange={event => {
-          // Remove old-range files immediately, before the next request effect.
+          // Remove old-range files and controls immediately, before the next request effect.
           setFile(undefined)
-          setResult(undefined)
-          setError(undefined)
+          setRead(undefined)
           setPreferredBase(event.target.value)
         }} aria-label={t('compare.base')}>
           {baseHash.length === 0 && <option value="">{t('compare.selectDifferent')}</option>}
@@ -2039,10 +2098,12 @@ function ComparePanel({ targetHash, initialBaseHash, commits, compare, readFileD
         <div className={css.fileChanges}>
           <div className={css.fileChangesHeaderRow}>
             <span className={css.fileChangesTitle}>{t('compare.files', { count: result.changes.length })}</span>
+            {result.changes.length > 0 && <FileReviewControls review={review} />}
             <ViewToggle view={view} onChange={setView} />
           </div>
           {result.changes.length === 0 && <div className={css.compareHint}>{t('compare.empty')}</div>}
           <FileChangesView changes={result.changes} view={view} onOpenFile={change => setFile(change)}
+            review={review}
             scope={{ origin: 'compare', hash: targetHash, baseHash, historyHash: targetHash, historySide: 'new', compareBaseHash: baseHash }} />
           {file !== undefined && <FileViewer key={`${baseHash}:${targetHash}:${file.newPath}`} hash={targetHash} baseHash={baseHash}
             change={file} readFileDiff={readFileDiff} readFile={readFile} onClose={() => setFile(undefined)} />}
@@ -4594,7 +4655,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         autoSelected.current = false
         selectCommit(selectedCommit.hash)
         revealGraphRow(panelRef.current, selectedCommit.hash)?.focus({ preventScroll: true })
-      }} /> : <CommitDetails key={selectedCommit.hash} currentBranch={snapshot.branch} remotes={snapshot.remotes} display={display} readRevision={readRevision}
+      }} /> : <CommitDetails key={selectedCommit.hash} repository={snapshot.path}
+      currentBranch={snapshot.branch} remotes={snapshot.remotes} display={display} readRevision={readRevision}
       avatar={display.showAvatars ? authorAvatars.images.get(avatarEmail(selectedCommit.email)) : undefined}
       commit={selectedCommit} readCommit={readCommit} compareActive={comparison?.targetHash === selectedCommit.hash}
       onCompare={() => comparison?.targetHash === selectedCommit.hash ? closeComparison() : setComparison({ targetHash: selectedCommit.hash, returnHash: selectedCommit.hash })}
@@ -4604,7 +4666,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     {viewingFile !== undefined && viewingFile.hash === selectedCommit.hash && <FileViewer key={`${viewingFile.hash}:${viewingFile.change.newPath}:${readRevision}`}
       hash={viewingFile.hash} baseHash={viewingFile.baseHash ?? selectedCommit.parents[0]} change={viewingFile.change} readFileDiff={readFileDiff} readFile={readFile} onClose={() => setViewingFile(undefined)} />}
     {comparison?.targetHash === selectedCommit.hash && <ComparePanel key={`${comparison.baseHash ?? 'auto'}:${selectedCommit.hash}:${readRevision}`}
-      readRevision={readRevision} targetHash={selectedCommit.hash} initialBaseHash={comparison.baseHash} commits={snapshot.commits} compare={compare}
+      readRevision={readRevision} repository={snapshot.path} targetHash={selectedCommit.hash}
+      initialBaseHash={comparison.baseHash} commits={snapshot.commits} compare={compare}
       readFileDiff={readFileDiff} readFile={readFile} onClose={closeComparison} />}
     {worktreeCompareBase === selectedCommit.hash && <WorktreeComparisonPanel key={`${selectedCommit.hash}:${readRevision}`}
       baseHash={selectedCommit.hash} compare={compare} readWorkingTreeFile={readWorkingTreeFile}

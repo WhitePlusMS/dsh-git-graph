@@ -2,6 +2,7 @@
  * Client-only display settings keyed by the canonical Git working-tree path.
  */
 
+import type { GitGraphFileChange } from '../domain.ts'
 import { localBranchNameFromRef, MAX_BRANCH_FILTER, MAX_COMMITS, remoteTrackingNameFromRef } from '../domain.ts'
 
 export type GraphDateFormat = 'short' | 'full' | 'local'
@@ -289,4 +290,224 @@ export function saveBranchPreferences(path: string, preferences: GitGraphBranchP
   } catch {
     // Branch filters are best-effort, like display settings.
   }
+}
+
+/* ------------------------------------------------------------------ *
+ * Per-file review progress. A scope is the canonical repository root,
+ * the surface (commit details or an explicit two-commit comparison), and
+ * the full base → target hashes. The surface is part of the identity so a
+ * commit and a comparison of the same hash pair never share progress.
+ * ------------------------------------------------------------------ */
+
+export type FileReviewView = 'commit' | 'comparison'
+
+export interface FileReviewScope {
+  readonly repository: string
+  readonly view: FileReviewView
+  readonly base: string
+  readonly target: string
+}
+
+export type FileReviewLoad =
+  | { readonly kind: 'inactive' }
+  | { readonly kind: 'active'; readonly files: readonly string[] }
+  | { readonly kind: 'unavailable' }
+
+export type FileReviewStart =
+  | { readonly kind: 'active'; readonly files: readonly string[]; readonly saved: boolean }
+  | { readonly kind: 'unavailable' }
+
+export type FileReviewToggle =
+  | { readonly kind: 'active'; readonly files: readonly string[]; readonly saved: boolean }
+  | { readonly kind: 'inactive' }
+  | { readonly kind: 'unavailable' }
+
+interface StoredFileReview {
+  readonly view: FileReviewView
+  readonly base: string
+  readonly target: string
+  readonly files: readonly string[]
+}
+
+const REVIEW_PREFIX = 'dsh-git-graph:r:'
+const MAX_REVIEW_PART = 4096
+const MAX_REVIEW_KEY = MAX_REVIEW_PART * 4
+const MAX_REVIEW_FILES = 100_000
+
+/** Exported so same-origin pages can ignore storage events for other repos. */
+export function fileReviewStorageKey(path: string): string {
+  return `${REVIEW_PREFIX}${path}`
+}
+
+function validReviewPart(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= MAX_REVIEW_PART && !value.includes('\u0000')
+}
+
+function isReviewView(value: unknown): value is FileReviewView {
+  return value === 'commit' || value === 'comparison'
+}
+
+function isChangeType(value: unknown): value is GitGraphFileChange['type'] {
+  return value === 'A' || value === 'M' || value === 'D' || value === 'R' || value === 'T' || value === 'U'
+}
+
+/**
+ * File identity is the change kind and both path sides. Hash-only or new-path
+ * keys would merge a rename with an add and same-named files across folders.
+ */
+export function fileChangeReviewKey(change: Pick<GitGraphFileChange, 'type' | 'oldPath' | 'newPath'>): string {
+  return JSON.stringify([change.type, change.oldPath, change.newPath])
+}
+
+function parseFileReviewKey(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > MAX_REVIEW_KEY) return undefined
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(value)
+  } catch {
+    return undefined
+  }
+  if (!Array.isArray(parsed) || parsed.length !== 3) return undefined
+  const [type, oldPath, newPath] = parsed as readonly unknown[]
+  if (!isChangeType(type) || !validReviewPart(oldPath) || !validReviewPart(newPath)
+    || oldPath.length === 0 || newPath.length === 0) return undefined
+  return value
+}
+
+function sameReviewScope(review: StoredFileReview, scope: FileReviewScope): boolean {
+  return review.view === scope.view && review.base === scope.base && review.target === scope.target
+}
+
+function validScope(scope: FileReviewScope): boolean {
+  return validReviewPart(scope.repository) && scope.repository.length > 0
+    && isReviewView(scope.view) && validReviewPart(scope.base) && validReviewPart(scope.target)
+}
+
+function parseStoredReviews(raw: string): StoredFileReview[] {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return []
+  }
+  if (typeof parsed !== 'object' || parsed === null) return []
+  const version: unknown = Reflect.get(parsed, 'version')
+  const rows: unknown = Reflect.get(parsed, 'reviews')
+  if (version !== 1 || !Array.isArray(rows)) return []
+  const reviews: StoredFileReview[] = []
+  const scopes = new Set<string>()
+  for (const row of rows) {
+    if (typeof row !== 'object' || row === null) continue
+    const view: unknown = Reflect.get(row, 'view')
+    const base: unknown = Reflect.get(row, 'base')
+    const target: unknown = Reflect.get(row, 'target')
+    const entries: unknown = Reflect.get(row, 'files')
+    if (!isReviewView(view) || !validReviewPart(base) || !validReviewPart(target) || !Array.isArray(entries)) continue
+    const identity = JSON.stringify([view, base, target])
+    if (scopes.has(identity)) continue
+    const files: string[] = []
+    const seen = new Set<string>()
+    for (const entry of entries) {
+      const key = parseFileReviewKey(entry)
+      if (key === undefined || seen.has(key)) continue
+      seen.add(key)
+      files.push(key)
+      if (files.length >= MAX_REVIEW_FILES) break
+    }
+    scopes.add(identity)
+    reviews.push({ view, base, target, files })
+  }
+  return reviews
+}
+
+function readStoredReviews(path: string): StoredFileReview[] | undefined {
+  try {
+    const raw = window.localStorage.getItem(fileReviewStorageKey(path))
+    return raw === null ? [] : parseStoredReviews(raw)
+  } catch {
+    return undefined
+  }
+}
+
+/** Restore one review. Missing and malformed data both fall back to inactive. */
+export function loadFileReview(scope: FileReviewScope): FileReviewLoad {
+  if (typeof window === 'undefined') return { kind: 'inactive' }
+  if (!validScope(scope)) return { kind: 'inactive' }
+  const reviews = readStoredReviews(scope.repository)
+  if (reviews === undefined) return { kind: 'unavailable' }
+  const review = reviews.find(candidate => sameReviewScope(candidate, scope))
+  return review === undefined ? { kind: 'inactive' } : { kind: 'active', files: review.files }
+}
+
+function writeStoredReview(scope: FileReviewScope, files: readonly string[] | undefined): boolean {
+  if (typeof window === 'undefined' || !validScope(scope)) return false
+  const reviews = readStoredReviews(scope.repository)
+  if (reviews === undefined) return false
+  const next = reviews.filter(review => !sameReviewScope(review, scope))
+  if (files !== undefined) {
+    const checked: string[] = []
+    const seen = new Set<string>()
+    for (const entry of files) {
+      const key = parseFileReviewKey(entry)
+      if (key === undefined || seen.has(key)) continue
+      seen.add(key)
+      checked.push(key)
+      if (checked.length >= MAX_REVIEW_FILES) break
+    }
+    next.push({ view: scope.view, base: scope.base, target: scope.target, files: checked })
+  }
+  try {
+    window.localStorage.setItem(fileReviewStorageKey(scope.repository),
+      JSON.stringify({ version: 1, reviews: next }))
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Start one review. If another page already started this exact scope, retain
+ * its latest checked set instead of replacing it with this page's stale view.
+ */
+export function startFileReview(scope: FileReviewScope): FileReviewStart {
+  if (typeof window === 'undefined' || !validScope(scope)) return { kind: 'unavailable' }
+  const reviews = readStoredReviews(scope.repository)
+  if (reviews === undefined) return { kind: 'unavailable' }
+  const existing = reviews.find(review => sameReviewScope(review, scope))
+  if (existing !== undefined) return { kind: 'active', files: existing.files, saved: true }
+  const saved = writeStoredReview(scope, [])
+  return { kind: 'active', files: [], saved }
+}
+
+/**
+ * Apply one file checkbox against the latest stored record. This is a merge,
+ * not a whole-set save: two stale views can each check a different file without
+ * erasing the other page's progress. A removed record stays removed.
+ */
+export function toggleFileReview(scope: FileReviewScope, file: string, checked: boolean): FileReviewToggle {
+  if (typeof window === 'undefined' || !validScope(scope)) return { kind: 'unavailable' }
+  const key = parseFileReviewKey(file)
+  if (key === undefined) return { kind: 'unavailable' }
+  const reviews = readStoredReviews(scope.repository)
+  if (reviews === undefined) return { kind: 'unavailable' }
+  const existing = reviews.find(review => sameReviewScope(review, scope))
+  if (existing === undefined) return { kind: 'inactive' }
+  const files = new Set(existing.files)
+  // The checkbox's target state, not the stored value, decides the write.
+  // Two stale pages both checking one file therefore stay checked.
+  if (checked) {
+    if (files.has(key)) return { kind: 'active', files: existing.files, saved: true }
+    files.add(key)
+  } else {
+    if (!files.has(key)) return { kind: 'active', files: existing.files, saved: true }
+    files.delete(key)
+  }
+  const next = [...files]
+  const saved = writeStoredReview(scope, next)
+  return { kind: 'active', files: next, saved }
+}
+
+/** Remove only the exact review scope; every other saved review survives. */
+export function clearFileReview(scope: FileReviewScope): boolean {
+  return writeStoredReview(scope, undefined)
 }

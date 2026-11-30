@@ -77,6 +77,10 @@ export const css = {
   fileChangesHeader: 'dsh-git-graph-file-changes-header',
   fileChangesHeaderRow: 'dsh-git-graph-file-changes-header-row',
   fileChangesTitle: 'dsh-git-graph-file-changes-title',
+  fileReviewControls: 'dsh-git-graph-file-review-controls',
+  fileReviewCount: 'dsh-git-graph-file-review-count',
+  fileReviewHint: 'dsh-git-graph-file-review-hint',
+  fileReviewCheckbox: 'dsh-git-graph-file-review-checkbox',
   viewToggle: 'dsh-git-graph-view-toggle',
   viewToggleBtn: 'dsh-git-graph-view-toggle-btn',
   viewToggleActive: 'dsh-git-graph-view-toggle-active',
@@ -1138,15 +1142,51 @@ const CSS = `
 .dsh-git-graph-file-changes-header-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   margin-bottom: 6px;
 }
 .dsh-git-graph-file-changes-title {
+  min-width: 0;
+  margin-right: auto;
   color: var(--git-graph-secondary);
   font-size: 11px;
   font-weight: 600;
 }
+.dsh-git-graph-file-review-controls {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.dsh-git-graph-file-review-count {
+  flex: none;
+  color: var(--git-graph-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.dsh-git-graph-file-review-hint {
+  flex: 1 1 100%;
+  color: var(--git-graph-tertiary);
+  font-size: 10px;
+}
+.dsh-git-graph-file-review-controls .dsh-git-graph-secondary-button {
+  min-height: 22px;
+  padding: 0 7px;
+  flex: none;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.dsh-git-graph-file-review-checkbox {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--dsw-alias-link);
+  cursor: pointer;
+}
+.dsh-git-graph-file-review-checkbox:focus-visible { outline: 2px solid var(--dsw-alias-link); outline-offset: 1px; }
 .dsh-git-graph-view-toggle {
   display: inline-flex;
   flex: none;
