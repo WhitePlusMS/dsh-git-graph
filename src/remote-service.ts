@@ -10,6 +10,8 @@ import type {
   GitGraphCommitRequest,
   GitGraphCompareRequest,
   GitGraphCompareResult,
+  GitGraphCreateBranchRequest,
+  GitGraphCreateBranchResult,
   GitGraphFileContent,
   GitGraphFileDiff,
   GitGraphFileDiffRequest,
@@ -28,7 +30,7 @@ import type {
   GitGraphTrackingCheckoutRequest,
   GitGraphTrackingCheckoutResult,
 } from './domain.ts'
-import { addRepository, checkoutLocalBranch, checkoutRemoteTrackingBranch, GitCheckoutError, GitGraphError, GitObjectMissingError, GitOutputLimitError, GitRepositoryAddError, GitSubmoduleUnavailableError, GitTrackingCheckoutError, loadAvatarAuthors, loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadMetadata, loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, resolveCheckoutRoot, resolveRepository } from './git.ts'
+import { addRepository, checkoutLocalBranch, checkoutRemoteTrackingBranch, createBranch as createBranchAtCommit, GitCheckoutError, GitCreateBranchError, GitGraphError, GitObjectMissingError, GitOutputLimitError, GitRepositoryAddError, GitSubmoduleUnavailableError, GitTrackingCheckoutError, loadAvatarAuthors, loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadMetadata, loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, resolveCheckoutRoot, resolveRepository } from './git.ts'
 import { AvatarStore } from './avatars.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -54,6 +56,9 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'gitGraph/tracking-local-exists': Record<string, never>
     'gitGraph/tracking-upstream-failed': Record<string, never>
     'gitGraph/tracking-failed': Record<string, never>
+    'gitGraph/invalid-create-branch-target': Record<string, never>
+    'gitGraph/create-branch-exists': Record<string, never>
+    'gitGraph/create-branch-failed': Record<string, never>
   }
 }
 
@@ -73,7 +78,7 @@ function checkoutWorkspaceOf(agent: Agent): string {
 
 interface ActiveCheckout {
   readonly key: string
-  readonly work: Promise<GitGraphCheckoutResult | GitGraphTrackingCheckoutResult>
+  readonly work: Promise<GitGraphCheckoutResult | GitGraphTrackingCheckoutResult | GitGraphCreateBranchResult>
 }
 
 const CHECKOUT_ERROR_CODES = {
@@ -93,6 +98,16 @@ const TRACKING_ERROR_CODES = {
   'conflict': 'gitGraph/checkout-conflict',
   'upstream-failed': 'gitGraph/tracking-upstream-failed',
   'failed': 'gitGraph/tracking-failed',
+} as const
+
+const CREATE_BRANCH_ERROR_CODES = {
+  'not-repository': 'gitGraph/not-repository',
+  'invalid-target': 'gitGraph/invalid-create-branch-target',
+  'missing-commit': 'gitGraph/missing-object',
+  'branch-exists': 'gitGraph/create-branch-exists',
+  'worktree-occupied': 'gitGraph/worktree-occupied',
+  'conflict': 'gitGraph/checkout-conflict',
+  'failed': 'gitGraph/create-branch-failed',
 } as const
 
 /** Host service for the session-bound graph reads and explicit local checkout. */
@@ -258,6 +273,38 @@ export class GitGraphRemoteService extends TypertRemoteService {
     throw new RemoteError('gitGraph/tracking-failed', message, {}, { cause: error })
   }
 
+  /** Map a create-branch refusal without parsing stderr or exposing paths. */
+  private createBranchFailure(error: unknown, signal: AbortSignal, timeout: AbortSignal): never {
+    if (signal.aborted) {
+      this.log.info('create branch cancelled')
+      signal.throwIfAborted()
+      throw signal.reason
+    }
+    if (timeout.aborted) {
+      this.log.warn('create branch rejected: timeout')
+      throw new RemoteError('gitGraph/timeout', '创建分支超时，最终状态未知，请刷新确认', {}, { cause: error })
+    }
+    if (error instanceof RemoteError) {
+      this.log.warn('create branch rejected: %s', error.code)
+      throw error
+    }
+    if (error instanceof GitCreateBranchError) {
+      this.log.warn('create branch rejected: %s', error.category)
+      throw new RemoteError(CREATE_BRANCH_ERROR_CODES[error.category], error.message, {}, { cause: error })
+    }
+    if (error instanceof GitSubmoduleUnavailableError) {
+      this.log.warn('create branch rejected: submodule-unavailable')
+      throw new RemoteError('gitGraph/submodule-unavailable', error.message, {}, { cause: error })
+    }
+    if (error instanceof GitCheckoutError) {
+      this.log.warn('create branch rejected: %s', error.category)
+      throw new RemoteError(CHECKOUT_ERROR_CODES[error.category], error.message, {}, { cause: error })
+    }
+    this.log.warn('create branch rejected: failed')
+    const message = error instanceof Error ? error.message : String(error)
+    throw new RemoteError('gitGraph/create-branch-failed', message, {}, { cause: error })
+  }
+
   /**
    * Check out one exact local branch. Root resolution is repeated per request
    * so the guard and the Git command refer to the same real worktree.
@@ -339,6 +386,48 @@ export class GitGraphRemoteService extends TypertRemoteService {
       }
     } catch (error: unknown) {
       this.trackingCheckoutFailure(error, signal, timeout)
+    }
+  }
+
+  /**
+   * Create one local branch at a confirmed commit. The session repository is
+   * resolved again for this write, and the same per-worktree guard used by
+   * local and tracking checkout prevents create from racing either of them.
+   */
+  async createBranch(agent: Agent, request: GitGraphRepositoryRequest<GitGraphCreateBranchRequest>, signal: AbortSignal): Promise<GitGraphCreateBranchResult> {
+    const timeout = AbortSignal.timeout(30_000)
+    const operation = AbortSignal.any([signal, timeout])
+    const input = request.input
+    this.log.info('create branch requested: %s at %s (checkout=%s)',
+      input.branchName, input.commitHash.slice(0, 12), input.checkout)
+    try {
+      const cwd = checkoutWorkspaceOf(agent)
+      const targetPath = await resolveRepository(this.hostContext, cwd, request.repository, operation)
+      const root = await resolveCheckoutRoot(this.hostContext, targetPath, operation)
+      if (request.repository !== null && root !== targetPath) {
+        throw new GitSubmoduleUnavailableError('所选子模块已不可用，请刷新仓库列表')
+      }
+      const key = `create:${input.branchName}:${input.commitHash}:${input.checkout}`
+      const active = this.checkouts.get(root)
+      if (active !== undefined) {
+        if (active.key === key) {
+          this.log.debug('create branch duplicate joined: %s', input.branchName)
+          return await active.work as GitGraphCreateBranchResult
+        }
+        throw new RemoteError('gitGraph/checkout-busy', '该仓库已有另一个分支操作正在进行，请稍后重试', {})
+      }
+      const work = createBranchAtCommit(this.hostContext, root, input, operation)
+      this.checkouts.set(root, { key, work })
+      try {
+        const result = await work
+        this.log.info('create branch result: %s at %s (checkedOut=%s)',
+          result.ref, result.commitHash, result.checkedOut)
+        return result
+      } finally {
+        if (this.checkouts.get(root)?.work === work) this.checkouts.delete(root)
+      }
+    } catch (error: unknown) {
+      this.createBranchFailure(error, signal, timeout)
     }
   }
 }

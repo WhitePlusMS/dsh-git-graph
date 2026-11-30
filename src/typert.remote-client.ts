@@ -9,6 +9,8 @@ import type {
   GitGraphCompareResult,
   GitGraphCommitDetails,
   GitGraphCommitRequest,
+  GitGraphCreateBranchRequest,
+  GitGraphCreateBranchResult,
   GitGraphFileContent,
   GitGraphFileDiff,
   GitGraphFileDiffRequest,
@@ -31,6 +33,7 @@ import {
   gitGraphAddRepositoryInvocation,
   gitGraphCheckoutInvocation,
   gitGraphCompareInvocation,
+  gitGraphCreateBranchInvocation,
   gitGraphDescriptors,
   gitGraphFileDiffInvocation,
   gitGraphFileInvocation,
@@ -57,6 +60,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     metadata: (agentId: SessionId, request: GitGraphRepositoryScope, signal?: AbortSignal) => Promise<RemoteResult<GitGraphMetadata>>
     checkout: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCheckoutResult>>
     trackingCheckout: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphTrackingCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphTrackingCheckoutResult>>
+    createBranch: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCreateBranchRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCreateBranchResult>>
   }
 
   interface TypertRemoteMap {
@@ -73,6 +77,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'gitGraph/metadata': (agentId: SessionId, request: GitGraphRepositoryScope, signal?: AbortSignal) => Promise<RemoteResult<GitGraphMetadata>>
     'gitGraph/checkout': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCheckoutResult>>
     'gitGraph/trackingCheckout': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphTrackingCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphTrackingCheckoutResult>>
+    'gitGraph/createBranch': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCreateBranchRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCreateBranchResult>>
   }
 
   interface TypertRemoteNamespaceMap {
@@ -93,6 +98,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'agent:gitGraph/metadata': (request: GitGraphRepositoryScope, signal?: AbortSignal) => Promise<RemoteResult<GitGraphMetadata>>
     'agent:gitGraph/checkout': (request: GitGraphRepositoryRequest<GitGraphCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCheckoutResult>>
     'agent:gitGraph/trackingCheckout': (request: GitGraphRepositoryRequest<GitGraphTrackingCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphTrackingCheckoutResult>>
+    'agent:gitGraph/createBranch': (request: GitGraphRepositoryRequest<GitGraphCreateBranchRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCreateBranchResult>>
   }
 }
 
@@ -113,6 +119,7 @@ export {
   gitGraphMetadataInvocation,
   gitGraphCheckoutInvocation,
   gitGraphTrackingCheckoutInvocation,
+  gitGraphCreateBranchInvocation,
 }
 
 export default TYPERT_REMOTE

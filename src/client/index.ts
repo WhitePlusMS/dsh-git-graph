@@ -68,6 +68,7 @@ export function apply(ctx: Context): void {
           metadata: async signal => (await remote(signal)).metadata(sessionId, { repository }, signal),
           checkout: async (input, signal) => (await remote(signal)).checkout(sessionId, { repository, input }, signal),
           trackingCheckout: async (input, signal) => (await remote(signal)).trackingCheckout(sessionId, { repository, input }, signal),
+          createBranch: async (input, signal) => (await remote(signal)).createBranch(sessionId, { repository, input }, signal),
         }),
       }
     },

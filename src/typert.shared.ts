@@ -1,6 +1,6 @@
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { InvocationDescriptor, TypertSchema } from '@deepseek-ai/dsh-typert-protocol'
-import type { GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphBranch, GitGraphBranchFocus, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphDiffLine, GitGraphFileDiff, GitGraphQuery, GitGraphRef, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphRepoState, GitGraphSnapshot, GitGraphSort, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.ts'
+import type { GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphBranch, GitGraphBranchFocus, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphDiffLine, GitGraphFileDiff, GitGraphQuery, GitGraphRef, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphRepoState, GitGraphSnapshot, GitGraphSort, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.ts'
 import { isRepositoryId, isRepositoryPath, COMMIT_HASH_PATTERN, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_REPOSITORY_PATH_LENGTH, MAX_REPOSITORY_SCAN_DEPTH, remoteTrackingNameFromRef, WORKTREE_HASH } from './domain.ts'
 
 // Namespace for this package's Remote contributions. It equals the npm package
@@ -425,6 +425,42 @@ export const gitGraphCompareResultSchema: TypertSchema<import('./domain.ts').Git
 export const gitGraphCheckoutRequestSchema: TypertSchema<GitGraphCheckoutRequest> = { parse: parseCheckoutRequest }
 export const gitGraphCheckoutResultSchema: TypertSchema<GitGraphCheckoutResult> = { parse: parseCheckoutResult }
 
+function parseCreateBranchRequest(value: unknown): GitGraphCreateBranchRequest {
+  const object = objectAt(value, '$')
+  rejectUnknown(object, ['commitHash', 'branchName', 'checkout'], '$')
+  const branchName = stringAt(object.branchName, '$.branchName')
+  if (localBranchRefFromName(branchName) === null) fail('$.branchName', 'a valid short local branch name')
+  return {
+    commitHash: hashStringAt(object.commitHash, '$.commitHash'),
+    branchName,
+    checkout: booleanAt(object.checkout, '$.checkout'),
+  }
+}
+
+function parseCreateBranchResult(value: unknown): GitGraphCreateBranchResult {
+  const object = objectAt(value, '$')
+  rejectUnknown(object, ['ref', 'branch', 'commitHash', 'head', 'checkout', 'checkedOut'], '$')
+  const ref = stringAt(object.ref, '$.ref')
+  const branch = localBranchNameFromRef(ref)
+  if (branch === null || stringAt(object.branch, '$.branch') !== branch) {
+    fail('$.branch', 'the short name of $.ref')
+  }
+  const checkout = booleanAt(object.checkout, '$.checkout')
+  const checkedOut = booleanAt(object.checkedOut, '$.checkedOut')
+  if (checkedOut && !checkout) fail('$.checkedOut', 'false when checkout was not requested')
+  return {
+    ref,
+    branch,
+    commitHash: hashStringAt(object.commitHash, '$.commitHash'),
+    head: object.head === null ? null : hashStringAt(object.head, '$.head'),
+    checkout,
+    checkedOut,
+  }
+}
+
+export const gitGraphCreateBranchRequestSchema: TypertSchema<GitGraphCreateBranchRequest> = { parse: parseCreateBranchRequest }
+export const gitGraphCreateBranchResultSchema: TypertSchema<GitGraphCreateBranchResult> = { parse: parseCreateBranchResult }
+
 function parseTrackingCheckoutRequest(value: unknown): GitGraphTrackingCheckoutRequest {
   const object = objectAt(value, '$')
   rejectUnknown(object, ['ref', 'localBranch', 'expectedHash', 'mode'], '$')
@@ -784,6 +820,11 @@ export const gitGraphTrackingCheckoutInvocation = createGitGraphInvocation({
   schemas: { input: repositoryRequestSchema(gitGraphTrackingCheckoutRequestSchema), result: gitGraphTrackingCheckoutResultSchema, sessionId: sessionIdSchema },
 })
 
+export const gitGraphCreateBranchInvocation = createGitGraphInvocation({
+  method: 'createBranch', inputSymbol: 'GitGraphCreateBranchRequest', resultSymbol: 'GitGraphCreateBranchResult',
+  schemas: { input: repositoryRequestSchema(gitGraphCreateBranchRequestSchema), result: gitGraphCreateBranchResultSchema, sessionId: sessionIdSchema },
+})
+
 export const gitGraphDescriptors = [
   gitGraphRepositoriesInvocation,
   gitGraphAddRepositoryInvocation,
@@ -801,4 +842,5 @@ export const gitGraphDescriptors = [
   gitGraphMetadataInvocation,
   gitGraphCheckoutInvocation,
   gitGraphTrackingCheckoutInvocation,
+  gitGraphCreateBranchInvocation,
 ] as const

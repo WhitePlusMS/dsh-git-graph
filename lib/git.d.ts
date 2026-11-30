@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import type { GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphDiffHunk, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphInput, GitGraphMetadata, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryId, GitGraphSignature, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTree, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from './domain.js';
+import type { GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphDiffHunk, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphInput, GitGraphMetadata, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryId, GitGraphSignature, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTree, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from './domain.js';
 import type { AvatarAuthor } from './avatars.js';
 /** Minimal execution identity shared by the tool and the independent view. */
 export interface GitGraphExecutionContext {
@@ -30,6 +30,17 @@ export declare class GitCheckoutError extends GitGraphError {
 }
 /** Stable failure categories for creating or selecting a tracking branch. */
 export type GitTrackingCheckoutFailure = 'not-repository' | 'invalid-target' | 'remote-moved' | 'local-exists' | 'worktree-occupied' | 'conflict' | 'upstream-failed' | 'failed';
+/** Stable failure categories for creating a local branch at a commit. */
+export type GitCreateBranchFailure = 'not-repository' | 'invalid-target' | 'missing-commit' | 'branch-exists' | 'worktree-occupied' | 'conflict' | 'failed';
+/**
+ * A create-branch refusal. `branch-exists` is deliberately separate from
+ * `failed`: no force path exists, so a colliding branch is always left intact
+ * and the confirmation can ask for another name.
+ */
+export declare class GitCreateBranchError extends GitGraphError {
+    readonly category: GitCreateBranchFailure;
+    constructor(category: GitCreateBranchFailure, message: string, options?: ErrorOptions);
+}
 /**
  * A tracking checkout refusal. A message beginning with `部分成功` carries the
  * state Git actually produced; retries must inspect that state instead of
@@ -163,6 +174,14 @@ export declare function resolveCheckoutRoot(ctx: Context, cwd: string, signal: A
  * authority on whether tracked or untracked changes may be preserved.
  */
 export declare function checkoutLocalBranch(ctx: Context, root: string, request: GitGraphCheckoutRequest, signal: AbortSignal): Promise<GitGraphCheckoutResult>;
+/**
+ * Create one local branch at an exact commit. The only process that may update
+ * a ref here is a non-force `git branch` (create-only) or a non-force
+ * `git switch -c` (create and check out), both pinned to the already-resolved
+ * worktree. Existing refs are checked first and Git remains the final authority
+ * on branch syntax, collisions, occupancy and working-tree safety.
+ */
+export declare function createBranch(ctx: Context, root: string, request: GitGraphCreateBranchRequest, signal: AbortSignal): Promise<GitGraphCreateBranchResult>;
 /**
  * Create and check out a local branch from one exact remote-tracking ref, or
  * explicitly switch to an existing same-named branch without touching its

@@ -1,10 +1,10 @@
-import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type UIEvent as ReactUIEvent } from 'react'
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent as ReactFormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type UIEvent as ReactUIEvent } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { GitGraphAvatar, GitGraphAvatarRequest, GitGraphAvatarResult } from '../domain.ts'
 import type { GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryId, GitGraphRepositories } from '../domain.ts'
-import type { GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphRef, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from '../domain.ts'
+import type { GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphRef, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from '../domain.ts'
 import { branchRef, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_REPOSITORY_SCAN_DEPTH, normalizeRepositoryPath, remoteTrackingNameFromRef, repositoryIgnoreKey, WORKTREE_HASH } from '../domain.ts'
 import { layoutGraph, type GraphLayout } from './graph-layout.ts'
 import { loadBranchPreferences, saveBranchPreferences, loadDisplaySettings, saveDisplaySettings, fileChangeReviewKey, DEFAULT_DISPLAY_SETTINGS, COLUMN_LIMITS, clampColumnWidth, type BranchStartup, type CommitColumn, type GitGraphBranchPreset, type GitGraphDisplaySettings, type GraphDateFormat, type GraphLineStyle, type GraphPalette, type GraphRefFilter } from './settings.ts'
@@ -30,6 +30,7 @@ interface GitGraphReaders {
   readonly metadata: (signal: AbortSignal) => Promise<RemoteResult<GitGraphMetadata>>
   readonly checkout: (request: GitGraphCheckoutRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphCheckoutResult>>
   readonly trackingCheckout?: (request: GitGraphTrackingCheckoutRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphTrackingCheckoutResult>>
+  readonly createBranch?: (request: GitGraphCreateBranchRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphCreateBranchResult>>
   readonly canOpenWorkspacePath?: ((signal: AbortSignal) => Promise<RemoteResult<boolean>>) | undefined
   readonly openWorkspacePath?: ((path: string, signal: AbortSignal) => Promise<RemoteResult<unknown>>) | undefined
 }
@@ -118,6 +119,21 @@ interface TrackingDialogState {
   readonly branch: GitGraphBranch
   readonly source: HTMLElement | SVGElement
   readonly fallback: HTMLElement | null
+}
+interface CreateBranchDialogState {
+  readonly commit: GitGraphCommit
+  /** Session repository identity and snapshot path this confirmation belongs to. */
+  readonly repository: GitGraphRepositoryId
+  readonly repositoryPath: string
+  readonly repositoryLabel: string
+  readonly source: HTMLElement | SVGElement
+  readonly fallback: HTMLElement | null
+}
+interface CreateBranchNotice {
+  readonly branch: string
+  readonly tip: string
+  readonly head: string | null
+  readonly checkedOut: boolean
 }
 interface PendingCheckoutLocate {
   readonly head: string
@@ -456,7 +472,7 @@ function BranchContextMenu({ menu, canCheckout, canTrack, filterActive, checkout
  * selects the target, copies, or starts a read; copy targets the menu commit
  * and comparison always uses the still-selected commit as the baseline.
  */
-function CommitContextMenu({ menu, compareAvailable, compareWorkingAvailable, showCopyHash, showCopySubject, showCompare, showCompareWorking, showHide, onCopyHash, onCopySubject, onCompare, onCompareWorking, onHide, onClose }: {
+function CommitContextMenu({ menu, compareAvailable, compareWorkingAvailable, showCopyHash, showCopySubject, showCompare, showCompareWorking, showHide, onCopyHash, onCopySubject, onCompare, onCompareWorking, onHide, onCreateBranch, onClose }: {
   readonly menu: CommitMenuState
   readonly compareAvailable: boolean
   readonly compareWorkingAvailable: boolean
@@ -470,13 +486,16 @@ function CommitContextMenu({ menu, compareAvailable, compareWorkingAvailable, sh
   readonly onCompare: () => void
   readonly onCompareWorking: () => void
   readonly onHide: () => void
+  readonly onCreateBranch: () => void
   readonly onClose: (restoreFocus: boolean) => void
 }) {
   const t = useText()
   const root = useRef<HTMLDivElement>(null)
   const firstItem = useRef<HTMLButtonElement>(null)
-  const itemCount = (showCopyHash ? 1 : 0) + (showCopySubject ? 1 : 0) + (showCompare && compareAvailable ? 1 : 0)
+  const itemCount = 1 + (showCopyHash ? 1 : 0) + (showCopySubject ? 1 : 0) + (showCompare && compareAvailable ? 1 : 0)
     + (showCompareWorking && compareWorkingAvailable ? 1 : 0) + (showHide ? 1 : 0)
+  const createFirst = !showCopyHash && !showCopySubject
+    && !(showCompare && compareAvailable) && !(showCompareWorking && compareWorkingAvailable) && !showHide
   const [position, setPosition] = useState(() => floatingPoint(
     menu.point.x + 2, menu.point.y + 2, MENU_WIDTH, 12 + itemCount * MENU_ITEM_HEIGHT))
 
@@ -564,6 +583,11 @@ function CommitContextMenu({ menu, compareAvailable, compareWorkingAvailable, sh
           onClose(true)
           onCompareWorking()
         }}>{t('commit.compareWorkingTree')}</button>}
+      <button ref={createFirst ? firstItem : undefined} type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
+        data-commit-action="create-branch" onClick={() => {
+          onClose(false)
+          onCreateBranch()
+        }}>{t('commit.createBranch')}</button>
       {showHide && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
         data-commit-action="hide" onClick={() => {
           onClose(true)
@@ -787,6 +811,119 @@ function TrackingCheckoutDialog({ branch, branches, remotes, pending, error, onC
             {effectiveExisting ? t('tracking.selectExisting') : t('tracking.create')}
           </button>
         </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Create one local branch at the commit that opened the menu. The form carries
+ * the exact session repository and full commit hash captured on open; the Host
+ * re-resolves both before writing. Keep the native form (Enter works) but stop
+ * an IME confirmation key from submitting a half-composed branch name.
+ */
+function CreateBranchDialog({ dialog, pending, error, onCancel, onSubmit }: {
+  readonly dialog: CreateBranchDialogState
+  readonly pending: boolean
+  readonly error: string | undefined
+  readonly onCancel: () => void
+  readonly onSubmit: (request: GitGraphCreateBranchRequest) => void
+}) {
+  const t = useText()
+  const root = useRef<HTMLDivElement>(null)
+  const nameRef = useRef<HTMLInputElement>(null)
+  const composing = useRef(false)
+  const compositionGuardUntil = useRef(0)
+  const [branchName, setBranchName] = useState('')
+  const [checkout, setCheckout] = useState(false)
+  const nameId = 'dsh-git-graph-create-branch-name'
+  const checkoutId = 'dsh-git-graph-create-branch-checkout'
+
+  useEffect(() => { nameRef.current?.focus(); nameRef.current?.select() }, [])
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Enter' && (event.nativeEvent.isComposing || composing.current
+      || event.nativeEvent.keyCode === 229 || Date.now() < compositionGuardUntil.current)) {
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      if (!pending) onCancel()
+      return
+    }
+    if (event.key !== 'Tab') return
+    const focusable = Array.from(root.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)') ?? [])
+    if (focusable.length === 0) return
+    const index = focusable.findIndex(item => item === document.activeElement)
+    const next = event.shiftKey ? (index <= 0 ? focusable.length - 1 : index - 1) : (index + 1) % focusable.length
+    event.preventDefault()
+    focusable[next]?.focus()
+  }
+
+  const submit = (event: ReactFormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (pending || composing.current || Date.now() < compositionGuardUntil.current) return
+    const name = branchName.trim()
+    if (name.length === 0) return
+    onSubmit({ commitHash: dialog.commit.hash, branchName: name, checkout })
+  }
+
+  return (
+    <div className={css.dialogBackdrop} onMouseDown={event => {
+      if (event.target === event.currentTarget && !pending) onCancel()
+    }}>
+      <div ref={root} className={css.dialog} role="dialog" aria-modal="true" aria-label={t('createBranch.aria')}
+        data-create-branch data-create-branch-hash={dialog.commit.hash}
+        data-create-branch-repository={dialog.repositoryPath} data-create-branch-pending={pending} onKeyDown={onKeyDown}>
+        <form className={css.dialogForm} onSubmit={submit} data-create-branch-form
+          onCompositionStart={() => { composing.current = true }}
+          onCompositionEnd={() => {
+            composing.current = false
+            // Some IMEs emit the form submit in the same task as compositionend.
+            compositionGuardUntil.current = Date.now() + 50
+          }}>
+          <div className={css.dialogTitle} id="dsh-git-graph-create-branch-title">{t('createBranch.title')}</div>
+          <div className={css.dialogBody}>
+            <div className={css.dialogField}>
+              <span>{t('createBranch.repository')}</span>
+              <code className={css.trackingRef} data-create-branch-repository-label
+                title={dialog.repositoryPath}>{dialog.repositoryLabel}</code>
+            </div>
+            <div className={css.dialogField}>
+              <span>{t('createBranch.commit')}</span>
+              <code className={css.trackingRef} data-create-branch-commit title={dialog.commit.hash}>
+                {shortHash(dialog.commit.hash)}
+              </code>
+            </div>
+            <label className={css.dialogField} htmlFor={nameId}>
+              <span>{t('createBranch.name')}</span>
+              <input ref={nameRef} id={nameId} type="text" value={branchName} disabled={pending}
+                aria-label={t('createBranch.name')} data-create-branch-name
+                onChange={event => setBranchName(event.target.value)} />
+            </label>
+            <label className={css.dialogCheck} htmlFor={checkoutId}>
+              <input id={checkoutId} type="checkbox" checked={checkout} disabled={pending} data-create-branch-checkout
+                onChange={event => setCheckout(event.target.checked)} />
+              <span>{t('createBranch.checkout')}</span>
+            </label>
+            <p className={css.sheetNote}>
+              {checkout ? t('createBranch.checkoutHint') : t('createBranch.createHint')}
+            </p>
+            {pending && <p className={css.sheetNote} role="status" data-create-branch-pending-label>{t('createBranch.pending')}</p>}
+            {error !== undefined && <div className={css.dialogError} role="alert" data-create-branch-error>
+              {t('createBranch.failed', { message: error })}
+            </div>}
+          </div>
+          <div className={css.dialogActions}>
+            <button type="button" className={css.secondaryButton} disabled={pending}
+              data-create-branch-cancel onClick={onCancel}>{t('createBranch.cancel')}</button>
+            <button type="submit" className={css.primaryButton} disabled={pending || branchName.trim().length === 0}
+              data-create-branch-submit>{t('createBranch.create')}</button>
+          </div>
+        </form>
       </div>
     </div>
   )
@@ -3348,7 +3485,7 @@ interface RepositoryControls {
   readonly openWorkspacePath?: ((path: string, signal: AbortSignal) => Promise<RemoteResult<unknown>>) | undefined
 }
 
-function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorkingTree, readWorkingTreeFile, compare, metadata, avatars: readAvatars, checkout, trackingCheckout,
+function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorkingTree, readWorkingTreeFile, compare, metadata, avatars: readAvatars, checkout, trackingCheckout, createBranch,
   canOpenWorkspacePath, openWorkspacePath,
   repository, unselected = false, autoSelectFirst = true, repositories, ignored = [], scanDepth = 0, scanning = false,
   addError, addPending = false, listingError, refreshRepositories, repositoryFocus = 0, onDepth, onScan, onClearAddError,
@@ -3427,6 +3564,11 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const [trackingDialog, setTrackingDialog] = useState<TrackingDialogState>()
   const [trackingPending, setTrackingPending] = useState(false)
   const [trackingError, setTrackingError] = useState<string>()
+  const [createDialog, setCreateDialog] = useState<CreateBranchDialogState>()
+  const [createPending, setCreatePending] = useState(false)
+  const [createError, setCreateError] = useState<string>()
+  const [createNotice, setCreateNotice] = useState<CreateBranchNotice>()
+  const [createReadFailed, setCreateReadFailed] = useState(false)
   const [copyNotice, setCopyNotice] = useState<CopyNotice>()
   const [findOpen, setFindOpen] = useState(false)
   const [findText, setFindText] = useState('')
@@ -3447,6 +3589,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const commitMenuFocus = useRef<{ readonly source: HTMLElement | SVGElement; readonly fallback: HTMLElement | null }>()
   const trackingFocus = useRef<{ readonly source: HTMLElement | SVGElement; readonly fallback: HTMLElement | null }>()
   const trackingController = useRef<AbortController>()
+  const createFocus = useRef<{ readonly source: HTMLElement | SVGElement; readonly fallback: HTMLElement | null }>()
+  const createController = useRef<AbortController>()
   const pendingScroll = useRef<string>()
   const pendingRowFocus = useRef<string>()
   const autoSelected = useRef(false)
@@ -3736,6 +3880,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     checkoutController.current = undefined
     trackingController.current?.abort()
     trackingController.current = undefined
+    createController.current?.abort()
+    createController.current = undefined
     pendingCheckout.current = undefined
     finishRefresh(false)
   }, [finishRefresh])
@@ -4230,6 +4376,15 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       && snapshot?.remotes.some(remote => name.startsWith(remote + '/')) === true
   }, [resolveBranch, snapshot?.remotes])
 
+  // The dialog shows a readable repository name while retaining the exact
+  // repository id and canonical snapshot path for the confirmation request.
+  const createTargetLabel = useMemo(() => {
+    const selected = listedRepositories(repositories).find(entry => entry.id === repository)
+    if (selected !== undefined) return repositoryTriggerLabel(selected)
+    if (repository === null) return repositoryName(repositories?.main ?? snapshot?.path ?? '') || t('repository.none')
+    return repository.startsWith('sub:') || repository.startsWith('ws:') ? repository.slice(3) : repository
+  }, [repositories, repository, snapshot?.path, t])
+
   const openBranchMenu = useCallback<OpenBranchMenu>((candidate, source, point, fallback) => {
     // Symbolic refs such as origin/HEAD can appear as graph labels but are not
     // branch rows. Only an exact ref and hash from snapshot.branches is operable.
@@ -4300,7 +4455,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const runCheckout = useCallback((candidate: GitGraphBranch) => {
     // This ref is set before the first await, so a double-click's two click
     // events and its dblclick cannot submit more than one write request.
-    if (checkoutController.current !== undefined || trackingController.current !== undefined) return
+    if (checkoutController.current !== undefined || trackingController.current !== undefined
+      || createController.current !== undefined) return
     const target = resolveBranch(candidate)
     if (target === undefined || target.kind !== 'local' || target.isCurrent
       || localBranchNameFromRef(branchRef(target)) === null) return
@@ -4311,6 +4467,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setCheckoutError(undefined)
     setCheckoutReadFailed(false)
     setCheckoutNotice(undefined)
+    setCreateNotice(undefined)
+    setCreateReadFailed(false)
     invalidateLocate()
     setSheet(undefined)
     void (async () => {
@@ -4351,7 +4509,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
 
   const openTrackingCheckout = useCallback((candidate: GitGraphBranch, source: HTMLElement | SVGElement,
     fallback?: () => HTMLElement | null) => {
-    if (checkoutPending !== undefined || trackingController.current !== undefined) return
+    if (checkoutPending !== undefined || trackingController.current !== undefined
+      || createController.current !== undefined) return
     if (!canTrack(candidate)) return
     const branch = resolveBranch(candidate)
     if (branch === undefined) return
@@ -4380,6 +4539,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setCheckoutReadFailed(false)
     setCheckoutNotice(undefined)
     setCheckoutError(undefined)
+    setCreateNotice(undefined)
+    setCreateReadFailed(false)
     invalidateLocate()
     void (async () => {
       try {
@@ -4417,6 +4578,102 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       }
     })()
   }, [closeTrackingDialog, invalidateLocate, trackingCheckout, waitForRefresh])
+
+  const openCreateBranch = useCallback((commit: GitGraphCommit, source: HTMLElement | SVGElement,
+    fallback?: () => HTMLElement | null) => {
+    if (checkoutController.current !== undefined || trackingController.current !== undefined
+      || createController.current !== undefined || createPending) return
+    const exact = snapshot?.commits.find(item => item.hash === commit.hash)
+    if (exact === undefined || snapshot === undefined || snapshot.state !== 'ready') return
+    invalidateLocate()
+    createFocus.current = undefined
+    setCreateError(undefined)
+    setCreateNotice(undefined)
+    setCreateReadFailed(false)
+    setBranchMenu(undefined)
+    setCommitMenu(undefined)
+    setTrackingDialog(undefined)
+    setSheet(undefined)
+    setCreateDialog({
+      commit: exact,
+      repository,
+      repositoryPath: snapshot.path,
+      repositoryLabel: createTargetLabel,
+      source,
+      fallback: fallback?.() ?? sectionRef.current,
+    })
+  }, [createPending, createTargetLabel, invalidateLocate, repository, snapshot])
+
+  const closeCreateDialog = useCallback((restoreFocus: boolean) => {
+    if (createDialog === undefined) return
+    if (restoreFocus) createFocus.current = { source: createDialog.source, fallback: createDialog.fallback }
+    setCreateDialog(undefined)
+    setCreateError(undefined)
+  }, [createDialog])
+
+  const runCreateBranch = useCallback((request: GitGraphCreateBranchRequest) => {
+    if (createController.current !== undefined || checkoutController.current !== undefined
+      || trackingController.current !== undefined) return
+    const dialog = createDialog
+    if (dialog === undefined) return
+    // The confirmation is bound to the snapshot that produced its commit. A
+    // changed session repository must never receive this stale callback.
+    if (dialog.repository !== repository || dialog.repositoryPath !== snapshot?.path
+      || request.commitHash !== dialog.commit.hash) return
+    const controller = new AbortController()
+    createController.current = controller
+    setCreatePending(true)
+    setCreateError(undefined)
+    setCreateNotice(undefined)
+    setCreateReadFailed(false)
+    setCheckoutError(undefined)
+    setCheckoutReadFailed(false)
+    setCheckoutNotice(undefined)
+    invalidateLocate()
+    setSheet(undefined)
+    void (async () => {
+      try {
+        if (createBranch === undefined) throw new Error('当前视图不支持创建分支')
+        const result = await createBranch(request, controller.signal)
+        if (controller.signal.aborted || createController.current !== controller) return
+        if (!result.ok) throw result.error
+        if (request.checkout) {
+          pendingCheckout.current = {
+            head: result.value.head ?? result.value.commitHash,
+            ref: result.value.ref,
+            attempts: 0,
+          }
+        } else {
+          pendingCheckout.current = undefined
+        }
+        const refreshed = await waitForRefresh()
+        if (controller.signal.aborted || createController.current !== controller) return
+        closeCreateDialog(true)
+        if (refreshed) {
+          setCreateNotice({
+            branch: result.value.branch,
+            tip: result.value.commitHash,
+            head: result.value.head,
+            checkedOut: result.value.checkedOut,
+          })
+        } else {
+          setCreateReadFailed(true)
+        }
+      } catch (cause: unknown) {
+        if (controller.signal.aborted || createController.current !== controller) return
+        // Keep the same confirmation open with the typed name and checkout
+        // choice; a collision asks for a new name rather than replacing a ref.
+        pendingCheckout.current = undefined
+        setCreateError(cause instanceof Error ? cause.message : String(cause))
+        await waitForRefresh()
+      } finally {
+        if (createController.current === controller) {
+          createController.current = undefined
+          setCreatePending(false)
+        }
+      }
+    })()
+  }, [closeCreateDialog, createBranch, createDialog, invalidateLocate, repository, snapshot?.path, waitForRefresh])
 
   const trackingActions = useMemo(() => ({ canTrack, open: openTrackingCheckout }), [canTrack, openTrackingCheckout])
   const checkoutActions = useMemo(() => ({ canCheckout, checkout: runCheckout }), [canCheckout, runCheckout])
@@ -4474,6 +4731,28 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         : sectionRef.current
     ;(target as Element & { focus?: () => void } | null)?.focus?.()
   }, [trackingDialog])
+
+  useLayoutEffect(() => {
+    if (createDialog !== undefined) return
+    const pending = createFocus.current
+    if (pending === undefined) return
+    createFocus.current = undefined
+    const target = pending.source.isConnected ? pending.source
+      : pending.fallback?.isConnected === true ? pending.fallback
+        : sectionRef.current
+    ;(target as Element & { focus?: () => void } | null)?.focus?.()
+  }, [createDialog])
+
+  // A confirmation belongs to the snapshot/repository that opened it. This is
+  // a defensive barrier in addition to the page remount and abort-on-unmount.
+  useEffect(() => {
+    if (createDialog === undefined || snapshot === undefined || snapshot.path === createDialog.repositoryPath) return
+    createController.current?.abort()
+    createController.current = undefined
+    setCreatePending(false)
+    setCreateDialog(undefined)
+    setCreateError(undefined)
+  }, [createDialog, snapshot?.path])
 
   // A refresh or filter result can remove or move the branch while the menu is
   // open. Close on that snapshot change rather than acting on the stale target.
@@ -4751,7 +5030,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       // The context menus and tracking dialog own navigation until they close;
       // this guard is the final barrier even when a synthetic key event escapes
       // its own handler.
-      if (branchMenu !== undefined || commitMenu !== undefined || trackingDialog !== undefined) return
+      if (branchMenu !== undefined || commitMenu !== undefined || trackingDialog !== undefined
+        || createDialog !== undefined) return
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
         event.preventDefault()
         setFindOpen(true)
@@ -4980,7 +5260,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
 
   const setHover = (hover: CommitHover | undefined) => {
     if (hover === undefined) { dismissCommitHover(); return }
-    if (branchMenu !== undefined || commitMenu !== undefined || fileMenu !== undefined || trackingDialog !== undefined || sheet !== undefined) return
+    if (branchMenu !== undefined || commitMenu !== undefined || fileMenu !== undefined
+      || trackingDialog !== undefined || createDialog !== undefined || sheet !== undefined) return
     if (hoverTarget.current === hover.hash) return
     dismissCommitHover()
     hoverTarget.current = hover.hash
@@ -5061,7 +5342,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     <FileMenuContext.Provider value={openFileMenu}>
     <TagOpenContext.Provider value={openTagDetail}>
     <StashOpenContext.Provider value={openStashByHash}>
-    <section ref={sectionRef} tabIndex={0} aria-label={t('view.title')} aria-busy={loading || checkoutPending !== undefined || trackingPending} style={columnStyle} className={css.card} data-git-graph data-graph-style={display.graphStyle} data-ref-alignment={display.referenceAlignment} data-avatar-loading={authorAvatars.loading} data-checkout-pending={checkoutPending ?? (trackingPending ? 'tracking' : undefined)} data-open-app-capability={externalOpen}
+    <section ref={sectionRef} tabIndex={0} aria-label={t('view.title')} aria-busy={loading || checkoutPending !== undefined || trackingPending || createPending} style={columnStyle} className={css.card} data-git-graph data-graph-style={display.graphStyle} data-ref-alignment={display.referenceAlignment} data-avatar-loading={authorAvatars.loading} data-checkout-pending={checkoutPending ?? (trackingPending ? 'tracking' : createPending ? 'create-branch' : undefined)} data-open-app-capability={externalOpen}
       onPointerDownCapture={dismissCommitHover} onWheelCapture={dismissCommitHover}
       onKeyDownCapture={event => { if (event.key === 'Escape') dismissCommitHover() }}
       onContextMenu={event => {
@@ -5234,6 +5515,21 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           <button type="button" className={css.secondaryButton} onClick={() => setExternalOpenError(undefined)}>{t('common.close')}</button></div>}
         {checkoutError !== undefined && <div className={css.error} role="alert" data-checkout-feedback="failed">{t('branch.checkoutFailed', { message: checkoutError })}</div>}
         {checkoutReadFailed && <div className={css.error} role="alert" data-checkout-feedback="read-failed">{t('branch.checkoutReadFailed')}</div>}
+        {createReadFailed && <div className={css.error} role="alert" data-create-branch-feedback="read-failed">{t('createBranch.readFailed')}</div>}
+        {createNotice !== undefined && <div className={css.hint} role="status" data-create-branch-feedback="success"
+          data-create-branch-result={createNotice.branch} data-create-branch-tip={createNotice.tip}
+          data-create-branch-head={createNotice.head ?? undefined} data-create-branch-checked-out={createNotice.checkedOut}>
+          {createNotice.checkedOut
+            ? t('createBranch.successCheckedOut', {
+              branch: createNotice.branch,
+              head: createNotice.head === null ? t('common.unknown') : shortHash(createNotice.head),
+            })
+            : t('createBranch.success', {
+              branch: createNotice.branch,
+              tip: shortHash(createNotice.tip),
+              head: createNotice.head === null ? t('common.unknown') : shortHash(createNotice.head),
+            })}
+        </div>}
         {checkoutPending !== undefined && <div className={css.hint} role="status" data-checkout-feedback="pending">{t('branch.checkoutPending', { name: checkoutPending })}</div>}
         {checkoutNotice !== undefined && <div className={css.hint} role="status" data-checkout-feedback="success" data-checkout-ref={checkoutNotice.branch}
           {...(checkoutNotice.upstream === undefined ? {} : { 'data-tracking-feedback': 'success' })}>
@@ -5385,7 +5681,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       )}
       {branchMenu !== undefined && (
         <BranchContextMenu menu={branchMenu} canCheckout={canCheckout(branchMenu.branch)} canTrack={canTrack(branchMenu.branch)}
-          filterActive={selectedRefs.includes(branchRef(branchMenu.branch))} checkoutPending={checkoutPending !== undefined || trackingPending}
+          filterActive={selectedRefs.includes(branchRef(branchMenu.branch))} checkoutPending={checkoutPending !== undefined || trackingPending || createPending}
           onFocus={focusBranchFromMenu} onCheckout={checkoutFromMenu}
           onTrack={() => {
             const target = branchMenu.branch
@@ -5411,7 +5707,16 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           onCompare={runCommitMenuCompare}
           onCompareWorking={() => compareWithWorkingTree(commitMenu.commit.hash)}
           onHide={() => setHiddenHashes(current => current.includes(commitMenu.commit.hash) ? current : [...current, commitMenu.commit.hash])}
+          onCreateBranch={() => {
+            const target = commitMenu
+            openCreateBranch(target.commit, target.source, () => target.fallback)
+          }}
           onClose={closeCommitMenu} />
+      )}
+      {createDialog !== undefined && (
+        <CreateBranchDialog key={`${createDialog.repositoryPath}:${createDialog.commit.hash}`} dialog={createDialog}
+          pending={createPending} error={createError}
+          onCancel={() => closeCreateDialog(true)} onSubmit={runCreateBranch} />
       )}
       {trackingDialog !== undefined && snapshot !== undefined && (
         <TrackingCheckoutDialog key={`${branchRef(trackingDialog.branch)}:${trackingDialog.branch.hash}`} branch={trackingDialog.branch}

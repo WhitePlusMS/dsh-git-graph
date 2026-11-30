@@ -308,6 +308,34 @@ export declare function remoteTrackingNameFromRef(ref: string): string | null;
 /** Translate a short local branch name into its exact full ref. */
 export declare function localBranchRefFromName(name: string): string | null;
 /**
+ * Create one local branch at an exact commit through an explicit confirmation.
+ * No other ref, the index or the working tree is touched unless `checkout` is
+ * true; that path uses the same guarded switch as existing-branch checkout.
+ */
+export interface GitGraphCreateBranchRequest {
+    /** Exact full 40- or 64-character commit hash shown in the confirmation. */
+    readonly commitHash: string;
+    /** Short local branch name to create. An existing name is never replaced. */
+    readonly branchName: string;
+    /** Switch to the new branch after creating it. */
+    readonly checkout: boolean;
+}
+/** Git state read back after creating (and optionally checking out) the ref. */
+export interface GitGraphCreateBranchResult {
+    /** Exact `refs/heads/...` ref Git created. */
+    readonly ref: string;
+    /** Short local branch name, matching the ref suffix. */
+    readonly branch: string;
+    /** Actual commit the new local ref points to after the write. */
+    readonly commitHash: string;
+    /** Actual HEAD commit after the operation; null when HEAD is unborn. */
+    readonly head: string | null;
+    /** Whether checkout was requested for this create. */
+    readonly checkout: boolean;
+    /** Whether HEAD is actually on the new branch after the operation. */
+    readonly checkedOut: boolean;
+}
+/**
  * Check out one remote-tracking branch into a local branch. `create` never
  * replaces an existing local branch or its upstream; `existing` explicitly
  * switches to that branch without changing its upstream.

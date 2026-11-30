@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
-import type { GitGraphAvatarRequest, GitGraphAvatarResult, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommitDetails, GitGraphCommitRequest, GitGraphCompareRequest, GitGraphCompareResult, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphSnapshot, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest, GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.js';
+import type { GitGraphAvatarRequest, GitGraphAvatarResult, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommitDetails, GitGraphCommitRequest, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphSnapshot, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest, GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.js';
 declare module '@deepseek-ai/dsh-typert-protocol' {
     interface RemoteErrorDetailsMap {
         'gitGraph/missing-object': Record<string, never>;
@@ -25,6 +25,9 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
         'gitGraph/tracking-local-exists': Record<string, never>;
         'gitGraph/tracking-upstream-failed': Record<string, never>;
         'gitGraph/tracking-failed': Record<string, never>;
+        'gitGraph/invalid-create-branch-target': Record<string, never>;
+        'gitGraph/create-branch-exists': Record<string, never>;
+        'gitGraph/create-branch-failed': Record<string, never>;
     }
 }
 /** Host service for the session-bound graph reads and explicit local checkout. */
@@ -55,6 +58,8 @@ export declare class GitGraphRemoteService extends TypertRemoteService {
     private checkoutFailure;
     /** Map a tracking rejection; partial success stays explicit in its message. */
     private trackingCheckoutFailure;
+    /** Map a create-branch refusal without parsing stderr or exposing paths. */
+    private createBranchFailure;
     /**
      * Check out one exact local branch. Root resolution is repeated per request
      * so the guard and the Git command refer to the same real worktree.
@@ -67,4 +72,10 @@ export declare class GitGraphRemoteService extends TypertRemoteService {
      * the user confirms in the dialog.
      */
     trackingCheckout(agent: Agent, request: GitGraphRepositoryRequest<GitGraphTrackingCheckoutRequest>, signal: AbortSignal): Promise<GitGraphTrackingCheckoutResult>;
+    /**
+     * Create one local branch at a confirmed commit. The session repository is
+     * resolved again for this write, and the same per-worktree guard used by
+     * local and tracking checkout prevents create from racing either of them.
+     */
+    createBranch(agent: Agent, request: GitGraphRepositoryRequest<GitGraphCreateBranchRequest>, signal: AbortSignal): Promise<GitGraphCreateBranchResult>;
 }

@@ -40,6 +40,7 @@ const cases: ReadonlyArray<{ method: string; request: unknown; result: unknown }
   { method: 'metadata', request: {}, result: { tags: [], stashes: [] } },
   { method: 'checkout', request: { ref: 'refs/heads/feature' }, result: { ref: 'refs/heads/feature', branch: 'feature', head: hash, alreadyCurrent: false } },
   { method: 'trackingCheckout', request: { ref: 'refs/remotes/origin/feature', localBranch: 'tracking-feature', expectedHash: other, mode: 'create' }, result: { ref: 'refs/remotes/origin/feature', remoteHash: other, branch: 'tracking-feature', head: other, upstream: 'origin/feature', alreadyCurrent: false, created: true } },
+  { method: 'createBranch', request: { commitHash: other, branchName: 'release/from-commit', checkout: true }, result: { ref: 'refs/heads/release/from-commit', branch: 'release/from-commit', commitHash: other, head: other, checkout: true, checkedOut: true } },
 ]
 
 function descriptor(list: readonly InvocationDescriptor[], method: string): InvocationDescriptor {

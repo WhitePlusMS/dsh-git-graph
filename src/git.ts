@@ -18,6 +18,8 @@ import type {
   GitGraphCommitInspection,
   GitGraphCompareRequest,
   GitGraphCompareResult,
+  GitGraphCreateBranchRequest,
+  GitGraphCreateBranchResult,
   GitGraphDiffLine,
   GitGraphDiffHunk,
   GitGraphFileChange,
@@ -126,6 +128,31 @@ export type GitTrackingCheckoutFailure =
   | 'conflict'
   | 'upstream-failed'
   | 'failed'
+
+/** Stable failure categories for creating a local branch at a commit. */
+export type GitCreateBranchFailure =
+  | 'not-repository'
+  | 'invalid-target'
+  | 'missing-commit'
+  | 'branch-exists'
+  | 'worktree-occupied'
+  | 'conflict'
+  | 'failed'
+
+/**
+ * A create-branch refusal. `branch-exists` is deliberately separate from
+ * `failed`: no force path exists, so a colliding branch is always left intact
+ * and the confirmation can ask for another name.
+ */
+export class GitCreateBranchError extends GitGraphError {
+  readonly category: GitCreateBranchFailure
+
+  constructor(category: GitCreateBranchFailure, message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'GitCreateBranchError'
+    this.category = category
+  }
+}
 
 /**
  * A tracking checkout refusal. A message beginning with `部分成功` carries the
@@ -1761,6 +1788,133 @@ export async function checkoutLocalBranch(
     throw new GitCheckoutError('failed', `Git 未将 HEAD 切换到 ${request.ref}`)
   }
   return { ref: request.ref, branch, head, alreadyCurrent: false }
+}
+
+function createBranchFailure(category: GitCreateBranchFailure, reason: string,
+  cause?: unknown): GitCreateBranchError {
+  return new GitCreateBranchError(category, reason, cause === undefined ? undefined : { cause })
+}
+
+/** Read the actual ref, HEAD and symbolic HEAD for post-write verification. */
+async function createBranchState(ctx: Context, root: string, localRef: string, signal: AbortSignal): Promise<{
+  readonly branch: GitGraphBranch | undefined
+  readonly head: string | null
+  readonly currentRef: string | null
+}> {
+  const [branch, head, current] = await Promise.all([
+    branchByRef(ctx, root, localRef, signal),
+    checkoutGit(ctx, root, ['rev-parse', '--verify', 'HEAD'], signal, [0, 1, 128]),
+    checkoutGit(ctx, root, ['symbolic-ref', '--quiet', 'HEAD'], signal, [0, 1]),
+  ])
+  return {
+    branch,
+    head: head.exitCode === 0 ? head.stdout.trim() : null,
+    currentRef: currentBranchRef(current),
+  }
+}
+
+function mapCreateBranchError(error: unknown, branch: string): GitCreateBranchError {
+  if (error instanceof GitCreateBranchError) return error
+  const message = error instanceof Error ? error.message : String(error)
+  if (/already exists|a branch named .* already exists/iu.test(message)) {
+    return createBranchFailure('branch-exists',
+      `本地分支 ${branch} 已存在。未修改它的 tip，请换一个名称后重试`, error)
+  }
+  if (/already used by worktree|is already checked out at/iu.test(message)) {
+    return createBranchFailure('worktree-occupied', `本地分支 ${branch} 已在另一个 Git worktree 中检出`, error)
+  }
+  if (/would be overwritten|untracked working tree files|Please commit your changes|Please move or remove/iu.test(message)) {
+    return createBranchFailure('conflict',
+      `Git 拒绝创建并检出 ${branch}，以保护本地已跟踪、未跟踪或被忽略的改动：${message}`, error)
+  }
+  if (/not a valid branch name|invalid reference|not a valid object name/iu.test(message)) {
+    return createBranchFailure('invalid-target', `本地分支名或起点提交无效：${message}`, error)
+  }
+  return createBranchFailure('failed', `创建分支 ${branch} 失败：${message}`, error)
+}
+
+/**
+ * Create one local branch at an exact commit. The only process that may update
+ * a ref here is a non-force `git branch` (create-only) or a non-force
+ * `git switch -c` (create and check out), both pinned to the already-resolved
+ * worktree. Existing refs are checked first and Git remains the final authority
+ * on branch syntax, collisions, occupancy and working-tree safety.
+ */
+export async function createBranch(
+  ctx: Context,
+  root: string,
+  request: GitGraphCreateBranchRequest,
+  signal: AbortSignal,
+): Promise<GitGraphCreateBranchResult> {
+  const branch = request.branchName
+  const localRef = localBranchRefFromName(branch)
+  if (localRef === null || !COMMIT_HASH_PATTERN.test(request.commitHash)) {
+    throw createBranchFailure('invalid-target', '只能以合法本地分支名和完整 40/64 位提交 Hash 创建分支')
+  }
+  const target = request.commitHash.toLowerCase()
+
+  // `cat-file -t` distinguishes a real commit from an annotated tag, tree or a
+  // vanished object. `^{commit}` would peel a tag and falsely accept it.
+  const objectType = await checkoutGit(ctx, root, ['cat-file', '-t', target], signal, [0, 1, 128])
+  if (objectType.exitCode !== 0) {
+    throw createBranchFailure('missing-commit', `所选提交对象不存在：${target}`)
+  }
+  if (objectType.stdout.trim() !== 'commit') {
+    throw createBranchFailure('invalid-target', `所选对象不是提交：${target}`)
+  }
+
+  // The settled check gives a precise collision category before any process is
+  // spawned. The final Git command still never forces, so a ref created by a
+  // racing client between this check and the write is never replaced.
+  const existing = await checkoutGit(ctx, root, ['show-ref', '--verify', '--quiet', localRef], signal, [0, 1])
+  if (existing.exitCode === 0) {
+    throw createBranchFailure('branch-exists',
+      `本地分支 ${branch} 已存在。未修改它的 tip，请换一个名称后重试`)
+  }
+
+  const command = request.checkout
+    ? ['switch', '--no-guess', '--no-recurse-submodules', '--no-overwrite-ignore', '--no-track',
+      '-c', branch, target]
+    : ['branch', '--no-track', '--', branch, target]
+  try {
+    await checkoutGit(ctx, root, command, signal)
+  } catch (error: unknown) {
+    // Read the real post-failure state without ever deleting or resetting a ref:
+    // it may belong to a concurrent client, and a partial result must be
+    // reported rather than guessed from the request.
+    const state = await createBranchState(ctx, root, localRef, signal).catch(() => undefined)
+    const mapped = mapCreateBranchError(error, branch)
+    if (mapped.category !== 'failed' || state?.branch === undefined) throw mapped
+    const reason = error instanceof Error ? error.message : String(error)
+    throw createBranchFailure('failed',
+      `创建分支 ${branch} 的状态不完整：当前引用 ${state.currentRef ?? '游离 HEAD'}，` +
+      `HEAD ${state.head?.slice(0, 12) ?? '无'}，分支 tip ${state.branch.hash.slice(0, 12)}；` +
+      `未删除或改写该引用，请刷新核实。命令：${reason}`, error)
+  }
+
+  const state = await createBranchState(ctx, root, localRef, signal)
+  if (state.branch === undefined) {
+    throw createBranchFailure('failed',
+      `Git 报告成功但无法回读本地分支 ${branch}，请刷新核实`)
+  }
+  if (state.branch.hash.toLowerCase() !== target) {
+    throw createBranchFailure('failed',
+      `本地分支 ${branch} 的实际 tip 为 ${state.branch.hash.slice(0, 12)}，` +
+      `不是请求的 ${target.slice(0, 12)}；请刷新核实`)
+  }
+  if (request.checkout && (state.currentRef !== localRef || state.head?.toLowerCase() !== target)) {
+    throw createBranchFailure('failed',
+      `部分成功：本地分支 ${branch} 已存在，但实际 HEAD 为 ${state.head?.slice(0, 12) ?? '无'}` +
+      `（${state.currentRef ?? '游离 HEAD'}），请刷新核实`)
+  }
+  return {
+    ref: localRef,
+    branch,
+    commitHash: state.branch.hash,
+    head: state.head,
+    checkout: request.checkout,
+    checkedOut: state.currentRef === localRef,
+  }
 }
 
 /** Read one exact local or remote-tracking branch from a pinned worktree. */

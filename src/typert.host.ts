@@ -229,6 +229,22 @@ const hostTrackingCheckoutResultSchema = z.object({
   created: z.boolean(),
 }).strict()
 
+/** A create request pins one complete commit hash and one new local name. */
+const hostCreateBranchRequestSchema = z.object({
+  commitHash: hashSchema,
+  branchName: z.string().refine(name => localBranchRefFromName(name) !== null),
+  checkout: z.boolean(),
+}).strict()
+const hostCreateBranchResultSchema = z.object({
+  ref: z.string().refine(ref => localBranchNameFromRef(ref) !== null),
+  branch: z.string().refine(name => localBranchRefFromName(name) !== null),
+  commitHash: hashSchema,
+  head: hashSchema.nullable(),
+  checkout: z.boolean(),
+  checkedOut: z.boolean(),
+}).strict().refine(value => localBranchNameFromRef(value.ref) === value.branch
+  && (!value.checkedOut || value.checkout))
+
 const repository = z.string().refine(isRepositoryId, 'a validated repository identifier').nullable()
 const repositoryPath = z.string().max(MAX_REPOSITORY_PATH_LENGTH).refine(isRepositoryPath, 'a workspace-relative repository path')
 const hostRepositoryScopeSchema = z.object({ repository }).strict()
@@ -326,6 +342,10 @@ export const gitGraphHostDescriptors = [
   createGitGraphInvocation({
     method: 'trackingCheckout', inputSymbol: 'GitGraphTrackingCheckoutRequest', resultSymbol: 'GitGraphTrackingCheckoutResult',
     schemas: { input: repositoryRequestSchema(hostTrackingCheckoutRequestSchema), result: hostTrackingCheckoutResultSchema, sessionId: z.string() },
+  }),
+  createGitGraphInvocation({
+    method: 'createBranch', inputSymbol: 'GitGraphCreateBranchRequest', resultSymbol: 'GitGraphCreateBranchResult',
+    schemas: { input: repositoryRequestSchema(hostCreateBranchRequestSchema), result: hostCreateBranchResultSchema, sessionId: z.string() },
   }),
 ] as const
 
