@@ -147,6 +147,7 @@ interface FileMenuScope {
   readonly compareBaseHash?: string | undefined
   /** The row's own left-click action, reused by the menu's Diff command. */
   readonly openDiff?: (() => void) | undefined
+  readonly review?: { readonly reviewed: boolean; readonly mark: (reviewed: boolean) => void } | undefined
 }
 
 interface FileMenuState extends FileMenuScope {
@@ -573,7 +574,7 @@ function FileContextMenu({ menu, canOpenExternal, onDiff, onHistory, onCompareWo
   const t = useText()
   const root = useRef<HTMLDivElement>(null)
   const firstItem = useRef<HTMLButtonElement>(null)
-  const itemCount = canOpenExternal ? 7 : 6
+  const itemCount = 6 + Number(canOpenExternal) + Number(menu.review !== undefined)
   const [position, setPosition] = useState(() => floatingPoint(
     menu.point.x + 2, menu.point.y + 2, MENU_WIDTH + 48, 12 + itemCount * MENU_ITEM_HEIGHT))
 
@@ -642,6 +643,10 @@ function FileContextMenu({ menu, canOpenExternal, onDiff, onHistory, onCompareWo
         data-file-action="open-working" onClick={() => run(onOpenWorking)}>{t('file.menu.openWorking')}</button>
       {canOpenExternal && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
         data-file-action="open-external" onClick={() => run(onOpenExternal)}>{t('file.menu.openExternal')}</button>}
+      {menu.review !== undefined && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
+        data-file-action="review" onClick={() => run(() => menu.review?.mark(!menu.review.reviewed))}>
+        {t(menu.review.reviewed ? 'review.markPending' : 'review.markReviewed')}
+      </button>}
       <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
         data-file-action="copy-relative" onClick={() => run(onCopyRelative)}>{t('file.menu.copyRelative')}</button>
       <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
@@ -1238,40 +1243,38 @@ function FileLeaf({ change, name, onOpenFile, scope, review }: {
   const openFileMenu = useContext(FileMenuContext)
   const textFile = change.additions !== null && change.additions !== undefined && change.deletions !== null && change.deletions !== undefined
   const showStats = textFile
-  const menuScope = scope ?? { origin: 'commit' as const }
-  const reviewKey = fileChangeReviewKey(change)
-  const reviewLabel = t('review.file', { path: change.newPath })
+  const reviewAction = review?.active === true ? {
+    reviewed: review.checked.has(fileChangeReviewKey(change)),
+    mark: (reviewed: boolean) => review.onToggle(change, reviewed),
+  } : undefined
+  const openDiff = () => {
+    reviewAction?.mark(true)
+    onOpenFile(change)
+  }
+  const menuScope: FileMenuScope = { ...(scope ?? { origin: 'commit' }), openDiff, review: reviewAction }
   return (
     <li className={css.fileLeaf}>
-      {review?.active === true && <input
-        type="checkbox"
-        className={css.fileReviewCheckbox}
-        checked={review.checked.has(reviewKey)}
-        aria-label={reviewLabel}
-        title={reviewLabel}
-        data-file-review-checkbox
-        data-file-review-path={change.newPath}
-        onChange={event => review.onToggle(change, event.currentTarget.checked)}
-      />}
       <button
         type="button"
         className={css.fileRecord}
         title={t('file.openDiff', { path: change.newPath })}
         data-graph-file={change.newPath}
-        onClick={() => onOpenFile(change)}
+        data-file-review={reviewAction === undefined ? undefined : reviewAction.reviewed ? 'reviewed' : 'pending'}
+        aria-description={reviewAction === undefined ? undefined : t(reviewAction.reviewed ? 'review.reviewed' : 'review.pending')}
+        onClick={openDiff}
         onContextMenu={event => {
           if (openFileMenu === undefined) return
           const box = event.currentTarget.getBoundingClientRect()
           if (!openFileMenu(change, event.currentTarget,
             event.clientX === 0 && event.clientY === 0 ? { x: box.left, y: box.bottom } : { x: event.clientX, y: event.clientY },
-            { ...menuScope, openDiff: () => onOpenFile(change) })) return
+            menuScope)) return
           event.preventDefault()
           event.stopPropagation()
         }}
         onKeyDown={event => {
           if (openFileMenu === undefined || (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10'))) return
           const box = event.currentTarget.getBoundingClientRect()
-          if (!openFileMenu(change, event.currentTarget, { x: box.left, y: box.bottom }, { ...menuScope, openDiff: () => onOpenFile(change) })) return
+          if (!openFileMenu(change, event.currentTarget, { x: box.left, y: box.bottom }, menuScope)) return
           event.preventDefault()
           event.stopPropagation()
         }}
@@ -1300,6 +1303,19 @@ function FileTree({ changes, onOpenFile, scope, review }: {
 }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
   const nodes = useMemo(() => buildFileTree(changes), [changes])
+  const pendingFolders = useMemo(() => {
+    const folders = new Set<string>()
+    if (review?.active !== true) return folders
+    const visit = (node: FileTreeNode): boolean => {
+      if (node.kind === 'file') return !review.checked.has(fileChangeReviewKey(node.change))
+      // Visit every child so nested folders retain their own pending state.
+      const pending = node.children.map(visit).some(Boolean)
+      if (pending) folders.add(node.fullPath)
+      return pending
+    }
+    nodes.forEach(visit)
+    return folders
+  }, [nodes, review?.active, review?.checked])
   const toggle = (fullPath: string) => {
     setCollapsed(prev => {
       const next = new Set(prev)
@@ -1313,7 +1329,8 @@ function FileTree({ changes, onOpenFile, scope, review }: {
       const isCollapsed = collapsed.has(node.fullPath)
       return (
         <li key={node.fullPath} className={css.treeFolder}>
-          <button type="button" className={css.treeFolderToggle} onClick={() => toggle(node.fullPath)} aria-expanded={!isCollapsed} title={node.fullPath}>
+          <button type="button" className={css.treeFolderToggle} onClick={() => toggle(node.fullPath)} aria-expanded={!isCollapsed} title={node.fullPath}
+            data-file-review={pendingFolders.has(node.fullPath) ? 'pending' : undefined}>
             <FolderGlyph open={!isCollapsed} />
             <span className={css.treeFolderName}>{node.name}</span>
           </button>
@@ -1374,18 +1391,20 @@ function FileChangesView({ changes, view, onOpenFile, scope, review }: {
     : <FlatFileList changes={changes} onOpenFile={onOpenFile} scope={scope} review={review} />
 }
 
-/** Start/end and the real count share the existing secondary-button treatment. */
 function FileReviewControls({ review }: { readonly review: FileReviewState }) {
   const t = useText()
+  const label = t(review.active ? 'review.end' : 'review.start')
   return (
     <span className={css.fileReviewControls} data-file-review-controls>
       {review.active && <span className={css.fileReviewCount} role="status" data-file-review-count>
         {t('review.count', { count: review.count, total: review.total })}
       </span>}
-      <button type="button" className={css.secondaryButton} data-file-review-toggle
+      <button type="button" className={css.iconButton} data-file-review-toggle
         data-file-review-action={review.active ? 'end' : 'start'}
-        onClick={review.active ? review.end : review.start}>
-        {t(review.active ? 'review.end' : 'review.start')}
+        aria-label={label} title={label} onClick={review.active ? review.end : review.start}>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
+          <path d="M7 4h7M7 8h7M7 12h7M2 4l1 1 2-2M2 8l1 1 2-2M2 12l1 1 2-2" />
+        </svg>
       </button>
       {review.storageUnavailable && <span className={css.fileReviewHint} role="status">
         {t('review.storageUnavailable')}
@@ -3612,6 +3631,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       return
     }
     if (action === 'open-working') {
+      target.review?.mark(true)
       setWorktreeCurrent(path)
       setFileSourceView(undefined)
       setWorktreeCompareFile(undefined)
@@ -3629,6 +3649,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
               ? change.newPath
               : target.baseHash !== undefined && change.type !== 'D' ? change.oldPath : change.newPath)
       if (hash !== undefined) {
+        target.review?.mark(true)
         setFileSourceView({ hash, path: historyPath })
         setWorktreeCurrent(undefined)
       }
@@ -3647,6 +3668,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         setExternalOpenError(t('file.externalUnavailable'))
         return
       }
+      target.review?.mark(true)
       const absolute = absoluteRepositoryPath(snapshot.path, path)
       externalController.current?.abort()
       const controller = new AbortController()

@@ -87,6 +87,7 @@ export function useFileReview(repository: string, view: FileReviewView, base: st
   const active = state.scope === key && state.active
   const checked = state.scope === key ? state.checked : EMPTY_CHECKED
   const storageUnavailable = state.scope === key && state.storageUnavailable
+  const fileKeys = new Set(changes.map(fileChangeReviewKey))
 
   const write = (nextActive: boolean, nextChecked: ReadonlySet<string>, failed: boolean): void => {
     const next: ReviewState = { scope: key, active: nextActive, checked: nextChecked, storageUnavailable: failed }
@@ -109,6 +110,12 @@ export function useFileReview(repository: string, view: FileReviewView, base: st
     const current = stateRef.current
     if (current.scope !== key || !current.active) return
     const changeKey = fileChangeReviewKey(change)
+    if (!fileKeys.has(changeKey)) return
+    const apply = (next: ReadonlySet<string>, failed: boolean): void => {
+      // Like Git Graph, completing all files ends this review.
+      if (nextChecked && fileKeys.size > 0 && [...fileKeys].every(file => next.has(file))) end()
+      else write(true, next, failed)
+    }
     // Once a write has failed, keep this page's temporary review local until it
     // is ended or restarted. The next operation must not fall back to the older
     // stored record and discard unsaved checks.
@@ -116,16 +123,16 @@ export function useFileReview(repository: string, view: FileReviewView, base: st
       const next = new Set(current.checked)
       if (nextChecked) next.add(changeKey)
       else next.delete(changeKey)
-      write(true, next, true)
+      apply(next, true)
       return
     }
     const result = toggleFileReview({ repository, view, base, target }, changeKey, nextChecked)
     if (result.kind === 'active') {
-      write(true, new Set(result.files), !result.saved)
+      apply(new Set(result.files), !result.saved)
       return
     }
     if (result.kind === 'inactive') {
-      // A later storage event normally handles this, but a stale checkbox click
+      // A later storage event normally handles this, but a stale file action
       // must not recreate a review that another page has already ended.
       write(false, EMPTY_CHECKED, false)
       return
@@ -134,15 +141,11 @@ export function useFileReview(repository: string, view: FileReviewView, base: st
     const next = new Set(current.checked)
     if (nextChecked) next.add(changeKey)
     else next.delete(changeKey)
-    write(true, next, true)
+    apply(next, true)
   }
 
   let count = 0
-  const seen = new Set<string>()
-  for (const change of changes) {
-    const changeKey = fileChangeReviewKey(change)
-    if (seen.has(changeKey)) continue
-    seen.add(changeKey)
+  for (const changeKey of fileKeys) {
     if (checked.has(changeKey)) count += 1
   }
 
@@ -151,7 +154,7 @@ export function useFileReview(repository: string, view: FileReviewView, base: st
     checked,
     onToggle,
     count,
-    total: changes.length,
+    total: fileKeys.size,
     storageUnavailable,
     start,
     end,

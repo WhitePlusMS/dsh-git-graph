@@ -80,7 +80,6 @@ export const css = {
   fileReviewControls: 'dsh-git-graph-file-review-controls',
   fileReviewCount: 'dsh-git-graph-file-review-count',
   fileReviewHint: 'dsh-git-graph-file-review-hint',
-  fileReviewCheckbox: 'dsh-git-graph-file-review-checkbox',
   viewToggle: 'dsh-git-graph-view-toggle',
   viewToggleBtn: 'dsh-git-graph-view-toggle-btn',
   viewToggleActive: 'dsh-git-graph-view-toggle-active',
@@ -1161,9 +1160,11 @@ const CSS = `
   min-width: 0;
 }
 .dsh-git-graph-file-review-count {
-  flex: none;
-  color: var(--git-graph-secondary);
-  font-size: 11px;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 .dsh-git-graph-file-review-hint {
@@ -1171,22 +1172,11 @@ const CSS = `
   color: var(--git-graph-tertiary);
   font-size: 10px;
 }
-.dsh-git-graph-file-review-controls .dsh-git-graph-secondary-button {
-  min-height: 22px;
-  padding: 0 7px;
-  flex: none;
-  font-size: 11px;
-  white-space: nowrap;
+.dsh-git-graph-file-review-controls [data-file-review-action='end'] {
+  color: var(--dsw-alias-link);
+  background: var(--git-graph-hover);
 }
-.dsh-git-graph-file-review-checkbox {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  margin: 0;
-  accent-color: var(--dsw-alias-link);
-  cursor: pointer;
-}
-.dsh-git-graph-file-review-checkbox:focus-visible { outline: 2px solid var(--dsw-alias-link); outline-offset: 1px; }
+[data-file-review='pending'] > :is(.dsh-git-graph-file-name, .dsh-git-graph-tree-folder-name) { font-weight: 700; }
 .dsh-git-graph-view-toggle {
   display: inline-flex;
   flex: none;

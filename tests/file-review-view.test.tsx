@@ -147,9 +147,9 @@ const commitPanel = (): HTMLElement => required(host.querySelector<HTMLElement>(
 const comparePanel = (): HTMLElement | null => host.querySelector<HTMLElement>('[data-compare-panel]')
 const reviewToggle = (scope: ParentNode): HTMLButtonElement => required(scope.querySelector<HTMLButtonElement>('[data-file-review-toggle]'))
 const reviewCount = (scope: ParentNode): string | undefined => scope.querySelector<HTMLElement>('[data-file-review-count]')?.textContent?.trim()
-const checkbox = (scope: ParentNode, path: string): HTMLInputElement | null =>
-  scope.querySelector<HTMLInputElement>(`[data-file-review-checkbox][data-file-review-path="${path}"]`)
-const checked = (input: HTMLInputElement | null): boolean => input?.checked === true
+const fileRow = (scope: ParentNode, path: string): HTMLButtonElement =>
+  required(scope.querySelector<HTMLButtonElement>(`[data-graph-file="${path}"]`))
+const reviewStatus = (scope: ParentNode, path: string): string | null => fileRow(scope, path).getAttribute('data-file-review')
 
 async function resolveCompare(view: Harness, baseHash: string): Promise<void> {
   const target = view.pending.find(candidate => candidate.baseHash === baseHash && !candidate.resolved)
@@ -162,53 +162,57 @@ async function resolveCompare(view: Harness, baseHash: string): Promise<void> {
 }
 
 describe('file review in commit details', () => {
-  it('starts explicitly, counts real checks, shares tree/list state and survives navigation and remount', async () => {
+  it('marks files when opened, allows undo, restores progress and ends on the last file', async () => {
     const view = harness()
     act(() => { root.render(<GitGraphView {...view.props()} />) })
     await settle()
 
-    expect(commitPanel().querySelector('[data-file-review-checkbox]')).toBeNull()
-    // Browsing comes first: reviewing is an explicit decision, not a side effect.
-    await click(required(host.querySelector('[data-graph-file="src/a.ts"]')))
+    expect(reviewStatus(commitPanel(), 'src/a.ts')).toBeNull()
+    await click(fileRow(commitPanel(), 'src/a.ts'))
     expect(host.querySelector('[data-file-viewer]')).not.toBeNull()
-    expect(commitPanel().querySelector('[data-file-review-checkbox]')).toBeNull()
+    expect(reviewStatus(commitPanel(), 'src/a.ts')).toBeNull()
 
     await click(reviewToggle(commitPanel()))
     expect(reviewToggle(commitPanel()).hasAttribute('aria-pressed')).toBe(false)
     expect(reviewCount(commitPanel())).toBe('已阅 0/4')
-    const inputs = commitPanel().querySelectorAll<HTMLInputElement>('[data-file-review-checkbox]')
-    expect(inputs).toHaveLength(4)
-    expect(checkbox(commitPanel(), 'src/a.ts')?.getAttribute('aria-label')).toBe('已阅：src/a.ts')
-    expect(checked(checkbox(commitPanel(), 'src/a.ts'))).toBe(false)
+    expect(commitPanel().querySelectorAll('[data-file-review="pending"][data-graph-file]')).toHaveLength(4)
+    expect(commitPanel().querySelector('input[type="checkbox"]')).toBeNull()
+    expect(reviewStatus(commitPanel(), 'src/a.ts')).toBe('pending')
 
-    await click(required(checkbox(commitPanel(), 'src/a.ts')))
+    await click(fileRow(commitPanel(), 'src/a.ts'))
     expect(reviewCount(commitPanel())).toBe('已阅 1/4')
-    expect(checked(checkbox(commitPanel(), 'src/a.ts'))).toBe(true)
+    expect(reviewStatus(commitPanel(), 'src/a.ts')).toBe('reviewed')
+    act(() => { fileRow(commitPanel(), 'src/a.ts').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })) })
+    const undo = required(host.querySelector<HTMLButtonElement>('[data-file-action="review"]'))
+    expect(undo.textContent).toBe('标记为未阅')
+    await click(undo)
+    expect(reviewStatus(commitPanel(), 'src/a.ts')).toBe('pending')
+    await click(fileRow(commitPanel(), 'src/a.ts'))
 
     await click(buttonByText(commitPanel(), '列表'))
     expect(reviewCount(commitPanel())).toBe('已阅 1/4')
-    expect(checked(checkbox(commitPanel(), 'src/a.ts'))).toBe(true)
+    expect(reviewStatus(commitPanel(), 'src/a.ts')).toBe('reviewed')
     await click(buttonByText(commitPanel(), '树'))
     expect(reviewCount(commitPanel())).toBe('已阅 1/4')
-    expect(checked(checkbox(commitPanel(), 'src/a.ts'))).toBe(true)
+    expect(reviewStatus(commitPanel(), 'src/a.ts')).toBe('reviewed')
 
     await click(required(host.querySelector(`[data-commit-hash="${F}"]`)))
     expect(reviewCount(commitPanel())).toBeUndefined()
-    expect(commitPanel().querySelector('[data-file-review-checkbox]')).toBeNull()
+    expect(commitPanel().querySelector('[data-file-review]')).toBeNull()
     await click(required(host.querySelector(`[data-commit-hash="${M}"]`)))
     expect(reviewCount(commitPanel())).toBe('已阅 1/4')
-    expect(checked(checkbox(commitPanel(), 'src/a.ts'))).toBe(true)
+    expect(reviewStatus(commitPanel(), 'src/a.ts')).toBe('reviewed')
 
-    expect(reviewToggle(commitPanel()).textContent?.trim()).toBe('结束审阅')
+    expect(reviewToggle(commitPanel()).getAttribute('aria-label')).toBe('结束审阅')
     await click(reviewToggle(commitPanel()))
     expect(reviewCount(commitPanel())).toBeUndefined()
-    expect(commitPanel().querySelector('[data-file-review-checkbox]')).toBeNull()
-    expect(reviewToggle(commitPanel()).textContent?.trim()).toBe('开始审阅')
+    expect(commitPanel().querySelector('[data-file-review]')).toBeNull()
+    expect(reviewToggle(commitPanel()).getAttribute('aria-label')).toBe('开始审阅')
 
     await click(reviewToggle(commitPanel()))
     expect(reviewCount(commitPanel())).toBe('已阅 0/4')
-    expect(checked(checkbox(commitPanel(), 'src/a.ts'))).toBe(false)
-    await click(required(checkbox(commitPanel(), 'src/a.ts')))
+    expect(reviewStatus(commitPanel(), 'src/a.ts')).toBe('pending')
+    await click(fileRow(commitPanel(), 'src/a.ts'))
     expect(reviewCount(commitPanel())).toBe('已阅 1/4')
 
     act(() => { root.unmount() })
@@ -216,7 +220,10 @@ describe('file review in commit details', () => {
     act(() => { root.render(<GitGraphView {...view.props()} />) })
     await settle()
     expect(reviewCount(commitPanel())).toBe('已阅 1/4')
-    expect(checked(checkbox(commitPanel(), 'src/a.ts'))).toBe(true)
+    expect(reviewStatus(commitPanel(), 'src/a.ts')).toBe('reviewed')
+    for (const path of ['lib/new.ts', 'src/shared.ts', 'lib/shared.ts']) await click(fileRow(commitPanel(), path))
+    expect(reviewToggle(commitPanel()).getAttribute('aria-label')).toBe('开始审阅')
+    expect(commitPanel().querySelector('[data-file-review]')).toBeNull()
   })
 })
 
@@ -227,7 +234,7 @@ describe('file review in commit comparisons', () => {
     await settle()
 
     await click(reviewToggle(commitPanel()))
-    await click(required(checkbox(commitPanel(), 'src/a.ts')))
+    await click(fileRow(commitPanel(), 'src/a.ts'))
     expect(reviewCount(commitPanel())).toBe('已阅 1/4')
 
     await click(buttonByText(commitPanel(), '比较提交…'))
@@ -245,11 +252,11 @@ describe('file review in commit comparisons', () => {
     await resolveCompare(view, P)
     await resolveCompare(view, F)
     expect(reviewCount(comparePanel() ?? host)).toBeUndefined()
-    expect(reviewToggle(comparePanel() ?? host).textContent?.trim()).toBe('开始审阅')
+    expect(reviewToggle(comparePanel() ?? host).getAttribute('aria-label')).toBe('开始审阅')
     await click(reviewToggle(comparePanel() ?? host))
     expect(reviewCount(comparePanel() ?? host)).toBe('已阅 0/4')
-    expect(checked(checkbox(comparePanel() ?? host, 'src/a.ts'))).toBe(false)
-    await click(required(checkbox(comparePanel() ?? host, 'src/a.ts')))
+    expect(reviewStatus(comparePanel() ?? host, 'src/a.ts')).toBe('pending')
+    await click(fileRow(comparePanel() ?? host, 'src/a.ts'))
     expect(reviewCount(comparePanel() ?? host)).toBe('已阅 1/4')
 
     // Changing base removes the previous range immediately, before its reply.
@@ -259,9 +266,9 @@ describe('file review in commit comparisons', () => {
     })
     await settle()
     expect(comparePanel()?.querySelector('[data-file-review-controls]')).toBeNull()
-    expect(comparePanel()?.querySelector('[data-file-review-checkbox]')).toBeNull()
+    expect(comparePanel()?.querySelector('[data-file-review]')).toBeNull()
     await resolveCompare(view, F)
-    expect(reviewToggle(comparePanel() ?? host).textContent?.trim()).toBe('开始审阅')
+    expect(reviewToggle(comparePanel() ?? host).getAttribute('aria-label')).toBe('开始审阅')
 
     // Returning to the pair restores exactly the comparison record.
     act(() => {
@@ -272,16 +279,16 @@ describe('file review in commit comparisons', () => {
     expect(comparePanel()?.querySelector('[data-file-review-controls]')).toBeNull()
     await resolveCompare(view, P)
     expect(reviewCount(comparePanel() ?? host)).toBe('已阅 1/4')
-    expect(checked(checkbox(comparePanel() ?? host, 'src/a.ts'))).toBe(true)
+    expect(reviewStatus(comparePanel() ?? host, 'src/a.ts')).toBe('reviewed')
 
     await click(reviewToggle(comparePanel() ?? host))
     expect(reviewCount(comparePanel() ?? host)).toBeUndefined()
-    expect(comparePanel()?.querySelector('[data-file-review-checkbox]')).toBeNull()
+    expect(comparePanel()?.querySelector('[data-file-review]')).toBeNull()
 
     await click(buttonByText(comparePanel() ?? host, '关闭'))
     expect(comparePanel()).toBeNull()
     // Ending the comparison review leaves the commit review untouched.
     expect(reviewCount(commitPanel())).toBe('已阅 1/4')
-    expect(checked(checkbox(commitPanel(), 'src/a.ts'))).toBe(true)
+    expect(reviewStatus(commitPanel(), 'src/a.ts')).toBe('reviewed')
   })
 })
