@@ -270,8 +270,9 @@ function revealGraphRow(panel: HTMLDivElement | null, hash: string): HTMLElement
 }
 
 /** One clipboard behavior for hashes, paths and refs, including denied access. */
-function CopyButton({ value, label, className = css.secondaryButton, children, hint, onContextMenu, onKeyDown, onDoubleClick, onClick, branch, copy = true, tagRef, stashRef }: {
+function CopyButton({ value, label, iconOnly = false, className, children, hint, onContextMenu, onKeyDown, onDoubleClick, onClick, branch, copy = true, tagRef, stashRef }: {
   readonly value: string; readonly label: string; readonly className?: string; readonly children?: ReactNode; readonly hint?: string
+  readonly iconOnly?: boolean
   readonly onContextMenu?: (event: ReactMouseEvent<HTMLButtonElement>) => void
   readonly onKeyDown?: (event: ReactKeyboardEvent<HTMLButtonElement>) => void
   readonly onDoubleClick?: (event: ReactMouseEvent<HTMLButtonElement>) => void
@@ -290,7 +291,11 @@ function CopyButton({ value, label, className = css.secondaryButton, children, h
     const timer = setTimeout(() => setState('idle'), 2500)
     return () => clearTimeout(timer)
   }, [state])
-  return <button type="button" className={className} title={hint ?? `${label} · ${value}`} aria-label={label} data-copy-state={state}
+  const feedback = state === 'copied' ? t('common.copied') : state === 'failed' ? t('common.copyFailed') : undefined
+  const buttonClass = iconOnly
+    ? `${css.copyIconButton}${className === undefined ? '' : ` ${className}`}`
+    : className ?? css.secondaryButton
+  return <button type="button" className={buttonClass} title={feedback ?? hint ?? `${label} · ${value}`} aria-label={label} data-copy-state={state}
     data-branch-ref={branch === undefined ? undefined : branchRef(branch)}
     data-tag-ref={tagRef} data-stash-ref={stashRef}
     onContextMenu={onContextMenu} onKeyDown={onKeyDown} onDoubleClick={onDoubleClick}
@@ -311,7 +316,15 @@ function CopyButton({ value, label, className = css.secondaryButton, children, h
         try { await navigator.clipboard.writeText(value); setState('copied') }
         catch { setState('failed') }
       })()
-    }}><span aria-live="polite">{state === 'copied' ? t('common.copied') : state === 'failed' ? t('common.copyFailed') : children ?? label}</span></button>
+    }}>{iconOnly ? <>
+      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {state === 'copied' ? <path d="m3 8 3 3 7-7" /> : state === 'failed' ? <path d="m4 4 8 8m0-8-8 8" /> : <>
+          <rect x="5.5" y="5.5" width="7" height="8" rx="1" />
+          <path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h2" />
+        </>}
+      </svg>
+      <span className={css.visuallyHidden} aria-live="polite">{feedback}</span>
+    </> : <span aria-live="polite">{feedback ?? children ?? label}</span>}</button>
 }
 
 /**
@@ -1098,7 +1111,7 @@ function CommitRow({ commit, selected, tabbable, display, findActive, findCurren
     && ((ref.kind !== 'head' && ref.kind !== 'remote') || display.showBranches)
     && (ref.kind !== 'stash' || display.showStashes))
   return (
-    <div role="button" tabIndex={tabbable ? 0 : -1} data-commit-hash={commit.hash} data-hovered={hovered} data-find-current={findCurrent || undefined} data-dimmed={dimmed || undefined} className={`${selected ? `${css.commit} ${css.commitSelected}` : css.commit}${dimmed ? ` ${css.dimmed}` : ''}`} aria-pressed={selected}
+    <div role="button" tabIndex={tabbable ? 0 : -1} data-commit-hash={commit.hash} data-head={commit.isHead || undefined} data-hovered={hovered} data-find-current={findCurrent || undefined} data-dimmed={dimmed || undefined} className={`${selected ? `${css.commit} ${css.commitSelected}` : css.commit}${dimmed ? ` ${css.dimmed}` : ''}`} aria-pressed={selected}
       onClick={event => {
         if ((event.ctrlKey || event.metaKey) && onCompare()) {
           event.preventDefault()
@@ -1282,7 +1295,7 @@ function FileLeaf({ change, name, onOpenFile, scope, review }: {
         <FileGlyph />
         <FileChangeStatus type={change.type} />
         <span className={css.fileName} data-status={change.type}>{name}</span>
-        {change.type === 'R' && <span className={css.renamePath} title={`${change.oldPath} → ${change.newPath}`}>{change.oldPath} → {change.newPath}</span>}
+        {change.type === 'R' && <span className={css.renamePath} title={`${change.oldPath} → ${change.newPath}`}>← {change.oldPath}</span>}
         {!textFile && <span className={css.fileChangeStat}>{t('file.noStats')}</span>}
         {showStats && (
           <span className={css.fileAddDel}>
@@ -1290,7 +1303,7 @@ function FileLeaf({ change, name, onOpenFile, scope, review }: {
           </span>
         )}
       </button>
-      <CopyButton value={change.newPath} label={t('common.copyPath')} className={css.fileCopy} />
+      <CopyButton value={change.newPath} label={t('common.copyPath')} className={css.fileCopy} iconOnly />
     </li>
   )
 }
@@ -1413,7 +1426,7 @@ function FileReviewControls({ review }: { readonly review: FileReviewState }) {
   )
 }
 
-function CommitDetails({ commit, repository, readCommit, compareActive, onCompare, onOpenFile, onParentJump, onChildJump, children, parentState, currentBranch, remotes, display, avatar, readRevision }: {
+function CommitDetails({ commit, repository, readCommit, compareActive, onCompare, onOpenFile, onParentJump, onChildJump, children, parentState, childState, currentBranch, remotes, display, avatar, readRevision }: {
   readonly commit: GitGraphCommit | undefined
   readonly repository: string
   readonly readCommit: GitGraphReaders['readCommit']
@@ -1424,6 +1437,7 @@ function CommitDetails({ commit, repository, readCommit, compareActive, onCompar
   readonly onChildJump: (hash: string) => void
   readonly children: readonly string[]
   readonly parentState: (hash: string) => 'visible' | 'hidden' | 'unloaded'
+  readonly childState: (hash: string) => 'visible' | 'hidden' | 'unloaded'
   readonly currentBranch: string | null
   readonly remotes: readonly string[]
   readonly display: GitGraphDisplaySettings
@@ -1485,30 +1499,35 @@ function CommitDetails({ commit, repository, readCommit, compareActive, onCompar
           </>
         )}
         <dt>{t('details.parents')}</dt>
-        <dd className={`${css.mono} ${css.parentList}`}>
+        <dd className={css.parentList}>
           {commit.parents.length === 0 ? t('details.root') : commit.parents.map(parent => {
             const state = parentState(parent)
             return (
               <span key={parent} className={css.parentRow} data-parent-row={parent} data-parent-state={state}>
-                <code title={parent}>{parent}</code>
                 {state === 'visible'
-                  ? <button type="button" className={css.secondaryButton} data-parent-jump={parent}
-                    title={t('details.parentJump', { hash: parent })} onClick={() => onParentJump(parent)}>{t('details.parentJump', { hash: shortHash(parent) })}</button>
-                  : <span className={css.parentState} role="status">{t(state === 'hidden' ? 'details.parentHidden' : 'details.parentUnloaded')}</span>}
-                <CopyButton value={parent} label={t('details.parentCopy')} />
+                  ? <button type="button" className={`${css.relatedHash} ${css.mono}`} data-parent-jump={parent}
+                    aria-label={t('details.parentJump', { hash: parent })} title={t('details.parentJump', { hash: parent })} onClick={() => onParentJump(parent)}>{parent}</button>
+                  : <code className={`${css.mono} ${css.relatedHash}`} title={parent}>{parent}</code>}
+                <CopyButton value={parent} label={t('details.parentCopy')} iconOnly />
+                {state !== 'visible' && <span className={css.parentState} role="status">{t(state === 'hidden' ? 'details.parentHidden' : 'details.parentUnloaded')}</span>}
               </span>
             )
           })}
         </dd>
         {children.length > 0 && <>
           <dt>{t('details.children')}</dt>
-          <dd className={`${css.mono} ${css.parentList}`} data-child-list>
-            {children.map(child => <span key={child} className={css.parentRow} data-child-row={child}>
-              <code title={child}>{child}</code>
-              <button type="button" className={css.secondaryButton} data-child-jump={child}
-                title={t('details.childJump', { hash: child })} onClick={() => onChildJump(child)}>{t('details.childJump', { hash: shortHash(child) })}</button>
-              <CopyButton value={child} label={t('common.copyHash')} />
-            </span>)}
+          <dd className={css.parentList} data-child-list>
+            {children.map(child => {
+              const state = childState(child)
+              return <span key={child} className={css.parentRow} data-child-row={child} data-child-state={state}>
+                {state === 'visible'
+                  ? <button type="button" className={`${css.relatedHash} ${css.mono}`} data-child-jump={child}
+                    aria-label={t('details.childJump', { hash: child })} title={t('details.childJump', { hash: child })} onClick={() => onChildJump(child)}>{child}</button>
+                  : <code className={`${css.mono} ${css.relatedHash}`} title={child}>{child}</code>}
+                <CopyButton value={child} label={t('common.copyHash')} iconOnly />
+                {state !== 'visible' && <span className={css.parentState} role="status">{t(state === 'hidden' ? 'details.childHidden' : 'details.childUnloaded')}</span>}
+              </span>
+            })}
           </dd>
         </>}
         <dt>{t('details.refs')}</dt><dd><RefBadges refs={commit.refs} commitHash={commit.hash} currentBranch={currentBranch} remotes={remotes} combine={display.combineReferences} /></dd>
@@ -1531,7 +1550,7 @@ function CommitDetails({ commit, repository, readCommit, compareActive, onCompar
       {details !== undefined && details.fileChanges.length > 0 && (
         <div className={css.fileChanges}>
           <div className={css.fileChangesHeaderRow}>
-            <span className={css.fileChangesTitle}>{t('details.files', { count: details.fileChanges.length })}</span>
+            <span className={css.fileChangesTitle}>{t('file.changedCount', { count: details.fileChanges.length })}</span>
             <FileReviewControls review={review} />
             <ViewToggle view={view} onChange={setView} />
           </div>
@@ -2116,7 +2135,7 @@ function ComparePanel({ targetHash, repository, initialBaseHash, commits, compar
       {result !== undefined && (
         <div className={css.fileChanges}>
           <div className={css.fileChangesHeaderRow}>
-            <span className={css.fileChangesTitle}>{t('compare.files', { count: result.changes.length })}</span>
+            <span className={css.fileChangesTitle}>{t('file.changedCount', { count: result.changes.length })}</span>
             {result.changes.length > 0 && <FileReviewControls review={review} />}
             <ViewToggle view={view} onChange={setView} />
           </div>
@@ -2373,7 +2392,7 @@ function StashDetailsPanel({ hash, metadata, readCommit, compare, readFileDiff, 
           <button type="button" className={css.secondaryButton} onClick={onClose}>{t('common.close')}</button>
         </span>
       </div>
-      {section(indexChanges.length + untrackedChanges.length === 0 ? t('details.files', { count: worktreeChanges.length })
+      {section(indexChanges.length + untrackedChanges.length === 0 ? t('file.changedCount', { count: worktreeChanges.length })
         : t('stash.worktreeChanges'), worktreeChanges, indexHash ?? baseHash, hash)}
       {indexHash !== null && section(t('stash.indexChanges'), indexChanges, baseHash, indexHash)}
       {untrackedHash !== null && section(t('stash.untrackedChanges'), untrackedChanges, undefined, untrackedHash)}
@@ -2385,7 +2404,7 @@ function StashDetailsPanel({ hash, metadata, readCommit, compare, readFileDiff, 
           <dt>{t('details.message')}</dt><dd>{stash.message}</dd>
           <dt>{t('stash.selector')}</dt><dd><CopyButton value={stash.selector} label={t('stash.copySelector')}>{selector}</CopyButton></dd>
           {hashFields.map(([label, value, copyLabel]) => value === null ? null : <Fragment key={label}>
-            <dt>{label}</dt><dd className={`${css.parentRow} ${css.mono}`}><code>{value}</code><CopyButton value={value} label={copyLabel} /></dd>
+            <dt>{label}</dt><dd className={css.parentRow}><code className={`${css.mono} ${css.relatedHash}`} title={value}>{value}</code><CopyButton value={value} label={copyLabel} iconOnly /></dd>
           </Fragment>)}
         </dl>
       </details>
@@ -4683,7 +4702,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       commit={selectedCommit} readCommit={readCommit} compareActive={comparison?.targetHash === selectedCommit.hash}
       onCompare={() => comparison?.targetHash === selectedCommit.hash ? closeComparison() : setComparison({ targetHash: selectedCommit.hash, returnHash: selectedCommit.hash })}
       onParentJump={jumpToParent} parentState={parentState}
-      onChildJump={jumpToParent} children={selectedChildren}
+      onChildJump={jumpToParent} children={selectedChildren} childState={parentState}
       onOpenFile={(hash, change) => setViewingFile({ hash, change })} />}
     {viewingFile !== undefined && viewingFile.hash === selectedCommit.hash && <FileViewer key={`${viewingFile.hash}:${viewingFile.change.newPath}:${readRevision}`}
       hash={viewingFile.hash} baseHash={viewingFile.baseHash ?? selectedCommit.parents[0]} change={viewingFile.change} readFileDiff={readFileDiff} readFile={readFile} onClose={() => setViewingFile(undefined)} />}
