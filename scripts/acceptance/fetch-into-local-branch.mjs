@@ -40,6 +40,7 @@ export async function checkFetchIntoLocalBranch({ page, graph, frontend, fronten
     await confirm()
     const error = graph.locator('[data-remote-error]')
     await error.waitFor()
+    assert.match(await error.locator('strong').innerText(), /无法获取到本地分支/u)
     assert.match(await error.innerText(), pattern)
     await graph.locator('[data-remote-feedback] button').click()
   }
@@ -68,7 +69,7 @@ export async function checkFetchIntoLocalBranch({ page, graph, frontend, fronten
     await absent(remote + '/only-remote')
     await absent(name)
     await graph.locator('[data-git-graph-branch-trigger]').click()
-    await graph.locator('[data-branch-ref="refs/remotes/source/release/ui"]').last().click({ button: 'right' })
+    await graph.locator('[data-git-graph-dropdown] [data-branch-ref="refs/remotes/source/release/ui"]').click({ button: 'right' })
     await command.click()
     assert.deepEqual(await dialog.locator('b i').allTextContents(), [remote + '/' + name, name])
     assert.deepEqual(await dialog.getByRole('button').allTextContents(), ['确认获取', '取消'])

@@ -55,7 +55,7 @@ export type RemoteReader = (input: GitGraphRemoteAction, signal: AbortSignal) =>
 
 export function useRemoteSettings(reader: RemoteReader | undefined, ready: boolean, revision: number, refresh: () => void) {
   const [settings, setSettings] = useState<GitGraphRemoteSettings>()
-  const [error, setError] = useState<string>()
+  const [error, setError] = useState<{ message: string; fetchBranch?: boolean }>()
   const [dismissed, setDismissed] = useState(false)
   const [operation, setOperation] = useState<GitGraphRemoteAction['action'] | 'fetchAll'>()
   const writer = useRef<AbortController>()
@@ -66,8 +66,8 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
     void reader({ action: 'list' }, controller.signal).then(result => {
       if (controller.signal.aborted) return
       if (result.ok) setSettings(result.value)
-      else setError(result.error.message)
-    }).catch((cause: unknown) => { if (!controller.signal.aborted) setError(String(cause)) })
+      else setError({ message: result.error.message })
+    }).catch((cause: unknown) => { if (!controller.signal.aborted) setError({ message: String(cause) }) })
     return () => controller.abort()
   }, [reader, ready, revision])
   const run = useCallback(async (action: GitGraphRemoteAction | 'fetchAll') => {
@@ -87,7 +87,7 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
       if (!result.ok) throw new Error(result.error.message)
       if (!controller.signal.aborted) setSettings(result.value)
     } catch (cause) {
-      if (!controller.signal.aborted) { setDismissed(false); setError(cause instanceof Error ? cause.message : String(cause)) }
+      if (!controller.signal.aborted) { setDismissed(false); setError({ message: cause instanceof Error ? cause.message : String(cause), fetchBranch: typeof action !== 'string' && action.action === 'fetchBranch' }) }
     } finally {
       if (!controller.signal.aborted) {
         // An add-and-fetch or a multi-step edit can partially succeed.
@@ -109,7 +109,7 @@ export function RemoteFeedback({ controls, t }: { controls: ReturnType<typeof us
       if (event.key === 'Enter') event.preventDefault()
     }}>
     {controls.error
-      ? <div role="alert" data-remote-error><strong>{glyph(icons.alert)} {t('remote.error')}</strong><p>{controls.error}</p></div>
+      ? <div role="alert" data-remote-error><strong>{glyph(icons.alert)} {t(controls.error.fetchBranch ? 'remote.fetchBranchError' : 'remote.error')}</strong><p>{controls.error.message}</p></div>
       : <div role="status">{glyph(icons.loading)} {status}</div>}
     <div className={css.dialogActions}><button type="button" onClick={controls.dismiss}>{t('remote.dismiss')}</button></div>
   </dialog>

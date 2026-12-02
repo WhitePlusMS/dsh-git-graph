@@ -4295,7 +4295,13 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const [selectedRefs, setSelectedRefs] = useState<readonly string[]>([])
   const [startup, setStartup] = useState<BranchStartup>('all')
   const [presets, setPresets] = useState<readonly GitGraphBranchPreset[]>([])
-  const [fetchTarget, setFetchTarget] = useState<GitGraphFetchBranchTarget>()
+  const [fetchTarget, setFetchTarget] = useState<{ target: GitGraphFetchBranchTarget; source: HTMLButtonElement }>()
+  useLayoutEffect(() => {
+    if (!fetchTarget) return
+    const { source } = fetchTarget
+    source.setAttribute('data-fetch-dialog-active', '')
+    return () => source.removeAttribute('data-fetch-dialog-active')
+  }, [fetchTarget])
   const [branchMenu, setBranchMenu] = useState<BranchMenuState>()
   const [commitMenu, setCommitMenu] = useState<CommitMenuState>()
   const [trackingDialog, setTrackingDialog] = useState<TrackingDialogState>()
@@ -6843,7 +6849,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         {error !== undefined && <div className={css.error} role="alert">{t('error.graph', { message: error })}<button type="button" className={css.secondaryButton} onClick={() => void refresh()} disabled={loading}>{t('common.retry')}</button></div>}
         {externalOpenError !== undefined && <div className={css.error} role="alert" data-external-open-error>{externalOpenError}
           <button type="button" className={css.secondaryButton} onClick={() => setExternalOpenError(undefined)}>{t('common.close')}</button></div>}
-        {fetchTarget && remoteControls.settings && <RemoteDialog form={{ action: 'fetchBranch', target: fetchTarget }}
+        {fetchTarget && remoteControls.settings && <RemoteDialog form={{ action: 'fetchBranch', target: fetchTarget.target }}
           settings={remoteControls.settings} t={t} close={() => setFetchTarget(undefined)} submit={remoteControls.run} />}
         {!remoteControls.dismissed && (remoteControls.pending || remoteControls.error) && <RemoteFeedback controls={remoteControls} t={t} />}
         {checkoutError !== undefined && <div className={css.error} role="alert" data-checkout-feedback="failed">{t(detaching ? 'commit.checkoutFailed' : 'branch.checkoutFailed', { message: checkoutError })}</div>}
@@ -7057,7 +7063,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           canRename={canRenameBranch(branchMenu.branch)}
           onFetchBranch={fetchCandidate ? () => {
             closeBranchMenu(true)
-            setFetchTarget(fetchCandidate)
+            setFetchTarget({ target: fetchCandidate, source: branchMenu.source })
           } : undefined}
           filterActive={selectedRefs.includes(branchRef(branchMenu.branch))}
           checkoutPending={writePending}
