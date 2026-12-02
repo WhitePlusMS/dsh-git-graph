@@ -4616,7 +4616,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     refresh()
   }), [refresh])
   const remoteControls = useRemoteSettings(remoteOperation, snapshot !== undefined && snapshot.state !== 'not-git',
-    sheet === 'settings' ? readRevision : -1, refresh)
+    sheet === 'settings' ? readRevision : -1, waitForRefresh)
   const refreshAll = () => { refreshRepositories(); refresh() }
 
   useLayoutEffect(() => {

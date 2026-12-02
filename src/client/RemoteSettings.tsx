@@ -53,7 +53,7 @@ function useRemoteDialog() {
 }
 export type RemoteReader = (input: GitGraphRemoteAction, signal: AbortSignal) => Promise<RemoteResult<GitGraphRemoteSettings>>
 
-export function useRemoteSettings(reader: RemoteReader | undefined, ready: boolean, revision: number, refresh: () => void) {
+export function useRemoteSettings(reader: RemoteReader | undefined, ready: boolean, revision: number, refresh: () => Promise<boolean>) {
   const [settings, setSettings] = useState<GitGraphRemoteSettings>()
   const [pullResult, setPullResult] = useState<GitGraphRemoteSettings['pullResult']>()
   const [error, setError] = useState<{ message: string; branchAction?: 'pullBranch' | 'fetchBranch' | 'pushBranch' | undefined }>()
@@ -92,9 +92,9 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
       if (!controller.signal.aborted) { setDismissed(false); setError({ message: cause instanceof Error ? cause.message : String(cause), branchAction: typeof action !== 'string' && (action.action === 'fetchBranch' || action.action === 'pushBranch' || action.action === 'pullBranch') ? action.action : undefined }) }
     } finally {
       if (!controller.signal.aborted) {
-        // An add-and-fetch or a multi-step edit can partially succeed.
-        setOperation(undefined)
-        refresh()
+        // A remote operation can move refs even on failure. Keep actions locked until the graph rereads HEAD.
+        await refresh()
+        if (!controller.signal.aborted) setOperation(undefined)
       }
       writer.current = undefined
     }
