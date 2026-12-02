@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { afterAll, describe, expect, it } from 'vitest'
-import { addTag, deleteTag, GitAddTagError, GitPushTagError, GitRenameBranchError, loadTagConfig, pushTag, renameBranch } from '../src/git.ts'
+import { addTag, checkoutCommit, deleteTag, GitAddTagError, GitPushTagError, GitRenameBranchError, loadTagConfig, pushTag, renameBranch } from '../src/git.ts'
 
 const workspace = mkdtempSync(join(tmpdir(), 'dsh-graph-tag-rename-'))
 const signal = new AbortController().signal
@@ -259,6 +259,32 @@ describe('create Tag at an exact commit', () => {
     await deleteTag(ctx, repo, { ...target, remote: 'origin' }, signal)
     expect(git(repo, ['tag'])).toBe('')
     expect(git(remote, ['tag'])).toBe('')
+  })
+
+  it('detaches at the exact commit and protects the index, files and branch tips on refusal', async () => {
+    const repo = initRepo('detach')
+    const old = commitFile(repo, 'file.txt', 'first', 'first')
+    const head = commitFile(repo, 'file.txt', 'second', 'second')
+    const { ctx } = realSubprocess()
+    const checkout = (hash: string) => checkoutCommit(ctx, repo, { hash }, signal)
+    for (const invalid of ['HEAD~1', 'a'.repeat(40), git(repo, ['rev-parse', 'HEAD:file.txt'])]) {
+      await expect(checkout(invalid)).rejects.toThrow()
+    }
+    writeFileSync(join(repo, 'file.txt'), 'staged')
+    git(repo, ['add', 'file.txt'])
+    writeFileSync(join(repo, 'file.txt'), 'unstaged')
+    await expect(checkout(old)).rejects.toThrow()
+    expect(git(repo, ['show', ':file.txt'])).toBe('staged')
+    expect(readFileSync(join(repo, 'file.txt'), 'utf8')).toBe('unstaged')
+    expect(git(repo, ['symbolic-ref', 'HEAD'])).toBe('refs/heads/main')
+    git(repo, ['restore', '--source=HEAD', '--worktree', '--staged', 'file.txt'])
+    writeFileSync(join(repo, 'keep.txt'), 'keep')
+    git(repo, ['add', 'keep.txt'])
+    expect(await checkout(old)).toEqual({ hash: old })
+    expect(git(repo, ['branch', '--show-current'])).toBe('')
+    expect(git(repo, ['rev-parse', 'main'])).toBe(head)
+    expect(git(repo, ['show', ':keep.txt'])).toBe('keep')
+    expect(readFileSync(join(repo, 'file.txt'), 'utf8')).toBe('first')
   })
 
   it('honours followTags and stops at the first rejected remote without force', async () => {

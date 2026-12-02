@@ -5,6 +5,7 @@ import type {
   GitGraphAddTagResult,
   GitGraphAvatarRequest,
   GitGraphAvatarResult,
+  GitGraphCommitTarget,
   GitGraphCheckoutRequest,
   GitGraphCheckoutResult,
   GitGraphCompareRequest,
@@ -43,6 +44,7 @@ import {
   gitGraphAddRepositoryInvocation,
   gitGraphAddTagInvocation,
   gitGraphCheckoutInvocation,
+  gitGraphCheckoutCommitInvocation,
   gitGraphCompareInvocation,
   gitGraphCreateBranchInvocation,
   gitGraphDescriptors,
@@ -74,6 +76,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     compare: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCompareRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCompareResult>>
     metadata: (agentId: SessionId, request: GitGraphRepositoryScope, signal?: AbortSignal) => Promise<RemoteResult<GitGraphMetadata>>
     checkout: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCheckoutResult>>
+    checkoutCommit: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCommitTarget>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCommitTarget>>
     trackingCheckout: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphTrackingCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphTrackingCheckoutResult>>
     createBranch: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCreateBranchRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCreateBranchResult>>
     addTag: (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphAddTagRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphAddTagResult>>
@@ -96,6 +99,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'gitGraph/compare': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCompareRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCompareResult>>
     'gitGraph/metadata': (agentId: SessionId, request: GitGraphRepositoryScope, signal?: AbortSignal) => Promise<RemoteResult<GitGraphMetadata>>
     'gitGraph/checkout': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCheckoutResult>>
+    'gitGraph/checkoutCommit': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCommitTarget>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCommitTarget>>
     'gitGraph/trackingCheckout': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphTrackingCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphTrackingCheckoutResult>>
     'gitGraph/createBranch': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphCreateBranchRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCreateBranchResult>>
     'gitGraph/addTag': (agentId: SessionId, request: GitGraphRepositoryRequest<GitGraphAddTagRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphAddTagResult>>
@@ -122,6 +126,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'agent:gitGraph/compare': (request: GitGraphRepositoryRequest<GitGraphCompareRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCompareResult>>
     'agent:gitGraph/metadata': (request: GitGraphRepositoryScope, signal?: AbortSignal) => Promise<RemoteResult<GitGraphMetadata>>
     'agent:gitGraph/checkout': (request: GitGraphRepositoryRequest<GitGraphCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCheckoutResult>>
+    'agent:gitGraph/checkoutCommit': (request: GitGraphRepositoryRequest<GitGraphCommitTarget>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCommitTarget>>
     'agent:gitGraph/trackingCheckout': (request: GitGraphRepositoryRequest<GitGraphTrackingCheckoutRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphTrackingCheckoutResult>>
     'agent:gitGraph/createBranch': (request: GitGraphRepositoryRequest<GitGraphCreateBranchRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphCreateBranchResult>>
     'agent:gitGraph/addTag': (request: GitGraphRepositoryRequest<GitGraphAddTagRequest>, signal?: AbortSignal) => Promise<RemoteResult<GitGraphAddTagResult>>
@@ -148,6 +153,7 @@ export {
   gitGraphCompareInvocation,
   gitGraphMetadataInvocation,
   gitGraphCheckoutInvocation,
+  gitGraphCheckoutCommitInvocation,
   gitGraphTrackingCheckoutInvocation,
   gitGraphCreateBranchInvocation,
   gitGraphAddTagInvocation,

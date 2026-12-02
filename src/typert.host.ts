@@ -210,6 +210,7 @@ const hostMetadataSchema = z.object({
 }).strict()
 
 /** The write boundary accepts one exact local ref, never a path or remote ref. */
+const hostCommitTargetSchema = z.object({ hash: hashSchema }).strict()
 const hostCheckoutRequestSchema = z.object({
   ref: z.string().refine(ref => localBranchNameFromRef(ref) !== null),
 }).strict()
@@ -410,6 +411,10 @@ export const gitGraphHostDescriptors = [
   createGitGraphInvocation({
     method: 'checkout', inputSymbol: 'GitGraphCheckoutRequest', resultSymbol: 'GitGraphCheckoutResult',
     schemas: { input: repositoryRequestSchema(hostCheckoutRequestSchema), result: hostCheckoutResultSchema, sessionId: z.string() },
+  }),
+  createGitGraphInvocation({
+    method: 'checkoutCommit', inputSymbol: 'GitGraphCommitTarget', resultSymbol: 'GitGraphCommitTarget',
+    schemas: { input: repositoryRequestSchema(hostCommitTargetSchema), result: hostCommitTargetSchema, sessionId: z.string() },
   }),
   createGitGraphInvocation({
     method: 'trackingCheckout', inputSymbol: 'GitGraphTrackingCheckoutRequest', resultSymbol: 'GitGraphTrackingCheckoutResult',

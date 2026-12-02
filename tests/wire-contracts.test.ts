@@ -38,6 +38,7 @@ const cases: ReadonlyArray<{ method: string; request: unknown; result: unknown }
   { method: 'readWorkingTreeFile', request: { path: 'file' }, result: diff },
   { method: 'compare', request: { baseHash: other, targetHash: hash }, result: { baseHash: other, targetHash: hash, changes: [change] } },
   { method: 'metadata', request: {}, result: { tags: [], stashes: [], config: { dialogAddTagPushToRemote: false, dialogAddTagType: 'annotated', signTags: false, pushDefault: null } } },
+  { method: 'checkoutCommit', request: { hash }, result: { hash } },
   { method: 'checkout', request: { ref: 'refs/heads/feature' }, result: { ref: 'refs/heads/feature', branch: 'feature', head: hash, alreadyCurrent: false } },
   { method: 'trackingCheckout', request: { ref: 'refs/remotes/origin/feature', localBranch: 'tracking-feature', expectedHash: other, mode: 'create' }, result: { ref: 'refs/remotes/origin/feature', remoteHash: other, branch: 'tracking-feature', head: other, upstream: 'origin/feature', alreadyCurrent: false, created: true } },
   { method: 'createBranch', request: { commitHash: other, branchName: 'release/from-commit', checkout: true }, result: { ref: 'refs/heads/release/from-commit', branch: 'release/from-commit', commitHash: other, head: other, checkout: true, checkedOut: true } },

@@ -6,6 +6,7 @@ import type {
   GitGraphAddTagResult,
   GitGraphAvatarRequest,
   GitGraphAvatarResult,
+  GitGraphCommitTarget,
   GitGraphCheckoutRequest,
   GitGraphCheckoutResult,
   GitGraphCommitDetails,
@@ -40,7 +41,7 @@ import type {
   GitGraphTrackingCheckoutRequest,
   GitGraphTrackingCheckoutResult,
 } from './domain.ts'
-import { archiveTag, deleteTag, sanitizePushReason, addRepository, addTag as addTagAtCommit, checkoutLocalBranch, checkoutRemoteTrackingBranch, createBranch as createBranchAtCommit, GitAddTagError, GitCheckoutError, GitCreateBranchError, GitGraphError, GitObjectMissingError, GitOutputLimitError, GitPushTagError, GitRenameBranchError, GitRepositoryAddError, GitSubmoduleUnavailableError, GitTrackingCheckoutError, loadAvatarAuthors, loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadMetadata, loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, pushTag as pushTagRef, renameBranch as renameLocalBranch, resolveCheckoutRoot, resolveRepository } from './git.ts'
+import { archiveTag, deleteTag, sanitizePushReason, addRepository, addTag as addTagAtCommit, checkoutCommit as detachAtCommit, checkoutLocalBranch, checkoutRemoteTrackingBranch, createBranch as createBranchAtCommit, GitAddTagError, GitCheckoutError, GitCreateBranchError, GitGraphError, GitObjectMissingError, GitOutputLimitError, GitPushTagError, GitRenameBranchError, GitRepositoryAddError, GitSubmoduleUnavailableError, GitTrackingCheckoutError, loadAvatarAuthors, loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadMetadata, loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, pushTag as pushTagRef, renameBranch as renameLocalBranch, resolveCheckoutRoot, resolveRepository } from './git.ts'
 import { AvatarStore } from './avatars.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -103,7 +104,7 @@ function checkoutWorkspaceOf(agent: Agent): string {
 
 interface ActiveCheckout {
   readonly key: string
-  readonly work: Promise<GitGraphCheckoutResult | GitGraphTrackingCheckoutResult | GitGraphCreateBranchResult
+  readonly work: Promise<GitGraphCommitTarget | GitGraphCheckoutResult | GitGraphTrackingCheckoutResult | GitGraphCreateBranchResult
     | GitGraphDeleteTagResult | GitGraphAddTagResult | GitGraphPushTagResult | GitGraphRenameBranchResult>
 }
 
@@ -463,38 +464,38 @@ export class GitGraphRemoteService extends TypertRemoteService {
    * so the guard and the Git command refer to the same real worktree.
    */
   async checkout(agent: Agent, request: GitGraphRepositoryRequest<GitGraphCheckoutRequest>, signal: AbortSignal): Promise<GitGraphCheckoutResult> {
+    return this.performCheckout(agent, request.repository, 'local:' + request.input.ref, signal,
+      (root, operation) => checkoutLocalBranch(this.hostContext, root, request.input, operation))
+  }
+
+  async checkoutCommit(agent: Agent, request: GitGraphRepositoryRequest<GitGraphCommitTarget>, signal: AbortSignal): Promise<GitGraphCommitTarget> {
+    return this.performCheckout(agent, request.repository, 'commit:' + request.input.hash, signal,
+      (root, operation) => detachAtCommit(this.hostContext, root, request.input, operation))
+  }
+
+  private async performCheckout<T extends GitGraphCheckoutResult | GitGraphCommitTarget>(agent: Agent,
+    repository: GitGraphRepositoryRequest<unknown>['repository'], key: string, signal: AbortSignal,
+    perform: (root: string, operation: AbortSignal) => Promise<T>): Promise<T> {
     const timeout = AbortSignal.timeout(30_000)
     const operation = AbortSignal.any([signal, timeout])
-    this.log.info('checkout requested: %s', request.input.ref)
+    this.log.info('checkout requested: %s', key)
     try {
-      const cwd = checkoutWorkspaceOf(agent)
-      const targetPath = await resolveRepository(this.hostContext, cwd, request.repository, operation)
-      const root = await resolveCheckoutRoot(this.hostContext, targetPath, operation)
-      // A module that loses its gitfile between discovery and root resolution
-      // must not fall through to the superproject. The selected submodule root
-      // has already been resolved, so any different root is a stale target.
-      if (request.repository !== null && root !== targetPath) {
-        throw new GitSubmoduleUnavailableError('所选子模块已不可用，请刷新仓库列表')
-      }
-      const key = `local:${request.input.ref}`
+      const root = await this.operationRoot(agent, repository, operation)
       const active = this.checkouts.get(root)
       if (active !== undefined) {
-        if (active.key === key) {
-          this.log.debug('checkout duplicate joined: %s', request.input.ref)
-          return await active.work as GitGraphCheckoutResult
-        }
-        throw new RemoteError('gitGraph/checkout-busy', '该仓库已有另一个分支检出正在进行，请稍后重试', {})
+        if (active.key === key) return await active.work as T
+        throw new RemoteError('gitGraph/checkout-busy', '该仓库已有另一个写入操作正在进行，请稍后重试', {})
       }
-      const work = checkoutLocalBranch(this.hostContext, root, request.input, operation)
+      const work = perform(root, operation)
       this.checkouts.set(root, { key, work })
       try {
         const result = await work
-        this.log.info('checkout result: %s (%s)', result.ref, result.alreadyCurrent ? 'already-current' : 'switched')
+        this.log.info('checkout completed: %s', key)
         return result
       } finally {
         if (this.checkouts.get(root)?.work === work) this.checkouts.delete(root)
       }
-    } catch (error: unknown) {
+    } catch (error) {
       this.checkoutFailure(error, signal, timeout)
     }
   }
@@ -625,12 +626,8 @@ export class GitGraphRemoteService extends TypertRemoteService {
     }
   }
 
-  /**
-   * Push one confirmed local tag ref to explicitly selected configured remotes.
-   * The same per-worktree guard serializes it with local writes; Git performs a
-   * normal non-forced push and each remote gets its own read result.
-   */
-  private async tagOperationRoot(agent: Agent, repository: GitGraphRepositoryRequest<unknown>['repository'], signal: AbortSignal) {
+  /** Resolve the chosen worktree again before each operation, including nested repositories. */
+  private async operationRoot(agent: Agent, repository: GitGraphRepositoryRequest<unknown>['repository'], signal: AbortSignal) {
     const target = await resolveRepository(this.hostContext, checkoutWorkspaceOf(agent), repository, signal)
     const root = await resolveCheckoutRoot(this.hostContext, target, signal)
     if (repository !== null && root !== target) throw new GitSubmoduleUnavailableError('所选仓库已不可用，请刷新')
@@ -639,7 +636,7 @@ export class GitGraphRemoteService extends TypertRemoteService {
 
   async deleteTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphDeleteTagRequest>, signal: AbortSignal): Promise<GitGraphDeleteTagResult> {
     const operation = AbortSignal.any([signal, AbortSignal.timeout(60_000)])
-    const root = await this.tagOperationRoot(agent, request.repository, operation)
+    const root = await this.operationRoot(agent, request.repository, operation)
     if (this.checkouts.has(root)) throw new RemoteError('gitGraph/checkout-busy', '仓库已有写入操作，请稍后重试', {})
     this.log.info('delete tag requested: %s', request.input.ref)
     const work = deleteTag(this.hostContext, root, request.input, operation)
@@ -655,7 +652,7 @@ export class GitGraphRemoteService extends TypertRemoteService {
 
   async archiveTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphArchiveTagRequest>, signal: AbortSignal): Promise<GitGraphArchiveTagResult> {
     const operation = AbortSignal.any([signal, AbortSignal.timeout(60_000)])
-    const root = await this.tagOperationRoot(agent, request.repository, operation)
+    const root = await this.operationRoot(agent, request.repository, operation)
     return archiveTag(this.hostContext, root, request.input, operation)
   }
 
@@ -665,7 +662,7 @@ export class GitGraphRemoteService extends TypertRemoteService {
     const input = request.input
     this.log.info('push tag requested: %s to %d remote(s)', input.ref, input.remotes.length)
     try {
-      const root = await this.tagOperationRoot(agent, request.repository, operation)
+      const root = await this.operationRoot(agent, request.repository, operation)
       const key = `push-tag:${input.ref}:${input.objectHash}:${input.remotes.join('\u0000')}`
       const active = this.checkouts.get(root)
       if (active !== undefined) {

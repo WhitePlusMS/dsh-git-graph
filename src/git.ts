@@ -13,6 +13,7 @@ import type {
   GitGraphAddTagResult,
   GitGraphBranch,
   GitGraphBranchFocus,
+  GitGraphCommitTarget,
   GitGraphCheckoutRequest,
   GitGraphCheckoutResult,
   GitGraphCommit,
@@ -1885,6 +1886,23 @@ export async function checkoutLocalBranch(
     throw new GitCheckoutError('failed', `Git 未将 HEAD 切换到 ${request.ref}`)
   }
   return { ref: request.ref, branch, head, alreadyCurrent: false }
+}
+
+/** Detach at an exact commit and let Git protect the index and working tree. */
+export async function checkoutCommit(ctx: Context, root: string, request: GitGraphCommitTarget,
+  signal: AbortSignal): Promise<GitGraphCommitTarget> {
+  if (!COMMIT_HASH_PATTERN.test(request.hash)) throw new GitCheckoutError('invalid-target', '请选择完整的提交 Hash')
+  const hash = request.hash.toLowerCase()
+  const object = await checkoutGit(ctx, root, ['cat-file', '-t', hash], signal, [0, 1, 128])
+  if (object.stdout.trim() !== 'commit') throw new GitCheckoutError('invalid-target', '目标提交已不存在或不是提交对象')
+  // The peeled revision also disambiguates a branch named after the object ID.
+  await checkoutGit(ctx, root, ['checkout', '--detach', '--no-overwrite-ignore', '--no-recurse-submodules', hash + '^{commit}', '--'], signal)
+  const [symbolic, head] = await Promise.all([
+    checkoutGit(ctx, root, ['symbolic-ref', '--quiet', 'HEAD'], signal, [0, 1]),
+    checkoutGit(ctx, root, ['rev-parse', '--verify', 'HEAD'], signal),
+  ])
+  if (symbolic.exitCode !== 1 || head.stdout.trim() !== hash) throw new GitCheckoutError('failed', '检出后 HEAD 与目标不一致，请刷新')
+  return { hash: head.stdout.trim() }
 }
 
 function createBranchFailure(category: GitCreateBranchFailure, reason: string,

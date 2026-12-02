@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
-import type { GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphAvatarRequest, GitGraphAvatarResult, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommitDetails, GitGraphCommitRequest, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphDeleteTagRequest, GitGraphArchiveTagRequest, GitGraphPushTagRequest, GitGraphDeleteTagResult, GitGraphArchiveTagResult, GitGraphPushTagResult, GitGraphSnapshot, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest, GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.js';
+import type { GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphAvatarRequest, GitGraphAvatarResult, GitGraphCommitTarget, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommitDetails, GitGraphCommitRequest, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphDeleteTagRequest, GitGraphArchiveTagRequest, GitGraphPushTagRequest, GitGraphDeleteTagResult, GitGraphArchiveTagResult, GitGraphPushTagResult, GitGraphSnapshot, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest, GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.js';
 declare module '@deepseek-ai/dsh-typert-protocol' {
     interface RemoteErrorDetailsMap {
         'gitGraph/missing-object': Record<string, never>;
@@ -86,6 +86,8 @@ export declare class GitGraphRemoteService extends TypertRemoteService {
      * so the guard and the Git command refer to the same real worktree.
      */
     checkout(agent: Agent, request: GitGraphRepositoryRequest<GitGraphCheckoutRequest>, signal: AbortSignal): Promise<GitGraphCheckoutResult>;
+    checkoutCommit(agent: Agent, request: GitGraphRepositoryRequest<GitGraphCommitTarget>, signal: AbortSignal): Promise<GitGraphCommitTarget>;
+    private performCheckout;
     /**
      * Create or select a local branch from one confirmed remote-tracking ref.
      * Resolution, session scope, submodule boundary and the per-worktree write
@@ -105,12 +107,8 @@ export declare class GitGraphRemoteService extends TypertRemoteService {
      * branch writes, so a tag cannot race a checkout in the same worktree.
      */
     addTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphAddTagRequest>, signal: AbortSignal): Promise<GitGraphAddTagResult>;
-    /**
-     * Push one confirmed local tag ref to explicitly selected configured remotes.
-     * The same per-worktree guard serializes it with local writes; Git performs a
-     * normal non-forced push and each remote gets its own read result.
-     */
-    private tagOperationRoot;
+    /** Resolve the chosen worktree again before each operation, including nested repositories. */
+    private operationRoot;
     deleteTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphDeleteTagRequest>, signal: AbortSignal): Promise<GitGraphDeleteTagResult>;
     archiveTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphArchiveTagRequest>, signal: AbortSignal): Promise<GitGraphArchiveTagResult>;
     pushTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphPushTagRequest>, signal: AbortSignal): Promise<GitGraphPushTagResult>;

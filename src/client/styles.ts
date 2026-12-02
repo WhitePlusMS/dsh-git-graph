@@ -737,6 +737,8 @@ button.dsh-git-graph-related-hash:hover { text-decoration: underline; }
   color: var(--git-graph-text);
   box-shadow: 0 18px 44px color-mix(in srgb, #000 45%, transparent);
 }
+dialog.dsh-git-graph-dialog { margin: auto; padding: 0; }
+dialog.dsh-git-graph-dialog::backdrop { background: color-mix(in srgb, #000 42%, transparent); }
 .dsh-git-graph-dialog-form { display: flex; flex-direction: column; min-height: 0; }
 .dsh-git-graph-dialog-title { padding: 12px 14px 5px; font-weight: 700; }
 .dsh-git-graph-dialog-body { display: flex; flex-direction: column; gap: 10px; padding: 5px 14px 12px; overflow: auto; }

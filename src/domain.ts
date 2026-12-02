@@ -371,6 +371,11 @@ export function localBranchNameFromRef(ref: string): string | null {
 }
 
 /** Request body for `gitGraph/checkout`: only an exact local branch ref. */
+/** A complete object ID captured from a commit row, never a ref or revision expression. */
+export interface GitGraphCommitTarget {
+  readonly hash: string
+}
+
 export interface GitGraphCheckoutRequest {
   readonly ref: string
 }
