@@ -2,6 +2,19 @@
 
 2026-11-28 复核。DSH 插件基线是 [v0.7.2](https://github.com/WhitePlusMS/dsh-git-graph/releases/tag/v0.7.2)，本地 `master` 的后续提交 `77ab93b` 只更新安装文档。参考项目是 [mhutchie 的 VS Code Git Graph v1.30.0](https://github.com/mhutchie/vscode-git-graph/releases/tag/v1.30.0)，扩展 ID 为 `mhutchie.git-graph`。旧版分析见 [v0.6.2 对照和 v0.5.3 历史快照](https://github.com/WhitePlusMS/dsh-git-graph/blob/77ab93b3228befeb7c910aba6b90b41aec4d247c/docs/FEATURE_GAP_VS_VSCODE.md)。
 
+## 开发分支更新 · 2026-12-02
+
+以下对照表记录已发布 v0.7.2 的历史状态。开发提交 `cb4153e` 已补齐第一批 Tag 操作。 [上游 Tag 菜单][vs-tag-stash]
+
+| 场景 | 当前开发版行为 |
+| --- | --- |
+| 右键 Tag | 附注 Tag 依次显示查看详情、删除 Tag、推送 Tag、创建归档、复制 Tag 名称。轻量 Tag 省略详情，无远端时省略推送。 |
+| 推送 | Git 按用户配置推送。开启 `push.followTags` 时会附带符合条件的附注 Tag。多个远端依次执行，首个失败后停止，界面列出已尝试远端的结果。 |
+| 删除 | 默认仅删除本地 Tag。单远端可勾选，多远端可指定一个。远端确认成功后才删除本地，并检查本地对象仍与确认时一致。 |
+| 创建归档 | 浏览器下载选中 Tag 对应的 ZIP 或 TAR。即使 HEAD 和工作区文件内容不同，解压得到的仍是 Tag 指向的版本。 |
+
+真实 DSH Web 与无头 Chrome 已覆盖上述路径，推送和删除使用隔离裸仓库回读，归档解压后与 Git 对象逐字节比较。原有浏览器回归中的分支聚焦和提交审阅各有一次等待超时，同一安装包独立复验通过。 [浏览器用例](../scripts/acceptance/tag-actions.mjs) · [Git 回归用例](../tests/tag-and-rename.test.ts)
+
 ## 1. 当前阶段
 
 **基础显示已经完成，下一轮优先补图上的操作。** 已完成的显示工作包括提交拓扑、列宽与显隐、引用合并和摆放、行内详情展开后的连线对齐、文件树和单列 Diff、窄侧栏和明暗主题。提交图、两提交逐文件比较、历史原文、未提交变更，以及主仓库与直接子模块之间的切换均已发布。v0.7.2 的主要变化是发布渠道和 Git 读取修复。并排 Diff、语法高亮、提交归属的悬停提示仍有差异，可以按各自场景单独排期。 [显示阶段验收](P0_TEST_REPORT.md) · [图谱对齐验证](ARCHITECTURE_FIX_REPORT_20261022.md) · [v0.7.2 功能清单](../README.zh.md#功能)
