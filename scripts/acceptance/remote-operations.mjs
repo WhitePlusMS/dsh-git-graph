@@ -47,7 +47,7 @@ export async function checkRemoteOperations({ page, graph, frontend, frontendPat
   const ok = async () => {
     await dialog.locator('button[type=submit]').click()
     await dialog.waitFor({ state: 'hidden' })
-    await graph.getByRole('status').filter({ hasText: '正在执行远端操作' }).waitFor({ state: 'hidden', timeout: 18000 })
+    await graph.locator('[data-remote-feedback] [role=status]').waitFor({ state: 'hidden', timeout: 18000 })
   }
   const add = async (name, url, immediate) => {
     await settings()
@@ -62,6 +62,8 @@ export async function checkRemoteOperations({ page, graph, frontend, frontendPat
   const dismissError = async () => {
     const error = graph.getByRole('dialog', { name: '远端配置', exact: true })
     await graph.locator('[data-remote-error]').waitFor()
+    const reason = await graph.locator('[data-remote-error] p').innerText()
+    assert.ok(reason.trim() && !reason.includes('[object Object]'), 'show the actual Git error')
     await error.getByRole('button', { name: '关闭' }).click()
   }
   try {
@@ -90,7 +92,21 @@ export async function checkRemoteOperations({ page, graph, frontend, frontendPat
     await click('origin', 'fetch')
     assert.equal(await dialog.getByLabel('Prune', { exact: true }).isChecked(), false)
     assert.equal(await dialog.getByLabel('Prune Tags', { exact: true }).isChecked(), false)
-    await ok()
+    assert.deepEqual(await dialog.getByRole('button').allTextContents(), ['确认获取', '取消'])
+    assert.equal(await dialog.locator('b i').textContent(), 'origin')
+    assert.equal(await dialog.locator('.remote-info[title]').count(), 2)
+    assert.equal(await row('origin').locator('td[title]').getAttribute('title'), 'Fetch URL: ' + alpha)
+    const pane = await graph.boundingBox(), modal = await dialog.boundingBox()
+    assert.ok(Math.abs(modal.x + modal.width / 2 - pane.x - pane.width / 2) < 2, 'dialog centered in the graph pane')
+    await page.screenshot({ path: join(output, 'remote-fetch-dialog.png') })
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    assert.equal(refs('refs/remotes/origin/main'), base)
+    await click('origin', 'fetch')
+    await dialog.getByLabel('Prune', { exact: true }).focus()
+    await page.keyboard.press('Enter')
+    await dialog.waitFor({ state: 'hidden' })
+    await graph.locator('[data-remote-feedback] [role=status]').waitFor({ state: 'hidden', timeout: 18000 })
     assert.equal(refs('refs/remotes/origin/main'), tip)
     assert.equal(refs('refs/remotes/mirror/main'), '')
     stable()

@@ -4,29 +4,60 @@ import type { GitGraphRemoteAction, GitGraphRemoteConfig, GitGraphRemoteSettings
 import type { GitGraphTranslate } from './locales.ts'
 import { css } from './styles.ts'
 
-// The actions appear in the same order as the reference repository settings.
-function glyph(path: string) {
-  return <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"
-    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>
-}
+// Reference icon geometry and Octicons attribution are recorded in LICENSE.
 const icons = {
-  download: 'M8 2v8m-3-3 3 3 3-3M2 11v3h12v-3',
-  branch: 'M4 4v8m8-8v2c0 2-2 3-4 3H4 M3 2h2v2H3z M3 12h2v2H3z M11 2h2v2h-2z',
-  pencil: 'm3 10 7-7 3 3-7 7-4 1z M9 4l3 3',
-  close: 'M3 3l10 10M13 3 3 13',
-  eyeOpen: 'M1 8q7-10 14 0-7 10-14 0z M10 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0z',
-  eyeClosed: 'M1 8q7 8 14 0M4 10l-1 2m5-1v2m4-3 1 2',
-  plus: 'M8 2v12M2 8h12',
+  download: { viewBox: '0 -0.5 16 16.5', path: 'M9 12h2l-3 3-3-3h2V7h2v5zm3-8c0-.44-.91-3-4.5-3C5.08 1 3 2.92 3 5 1.02 5 0 6.52 0 8c0 1.53 1 3 3 3h3V9.7H3C1.38 9.7 1.3 8.28 1.3 8c0-.17.05-1.7 1.7-1.7h1.3V5c0-1.39 1.56-2.7 3.2-2.7 2.55 0 3.13 1.55 3.2 1.8v1.2H12c.81 0 2.7.22 2.7 2.2 0 2.09-2.25 2.2-2.7 2.2h-2V11h2c2.08 0 4-1.16 4-3.5C16 5.06 14.08 4 12 4z' },
+  branch: { viewBox: '0 0 10 16', path: 'M10 5c0-1.11-.89-2-2-2a1.993 1.993 0 0 0-1 3.72v.3c-.02.52-.23.98-.63 1.38-.4.4-.86.61-1.38.63-.83.02-1.48.16-2 .45V4.72a1.993 1.993 0 0 0-1-3.72C.88 1 0 1.89 0 3a2 2 0 0 0 1 1.72v6.56c-.59.35-1 .99-1 1.72 0 1.11.89 2 2 2 1.11 0 2-.89 2-2 0-.53-.2-1-.53-1.36.09-.06.48-.41.59-.47.25-.11.56-.17.94-.17 1.05-.05 1.95-.45 2.75-1.25S8.95 7.77 9 6.73h-.02C9.59 6.37 10 5.73 10 5zM2 1.8c.66 0 1.2.55 1.2 1.2 0 .65-.55 1.2-1.2 1.2C1.35 4.2.8 3.65.8 3c0-.65.55-1.2 1.2-1.2zm0 12.41c-.66 0-1.2-.55-1.2-1.2 0-.65.55-1.2 1.2-1.2.65 0 1.2.55 1.2 1.2 0 .65-.55 1.2-1.2 1.2zm6-8c-.66 0-1.2-.55-1.2-1.2 0-.65.55-1.2 1.2-1.2.65 0 1.2.55 1.2 1.2 0 .65-.55 1.2-1.2 1.2z' },
+  pencil: { viewBox: '0 0 14 16', path: 'M0 12v3h3l8-8-3-3-8 8zm3 2H1v-2h1v1h1v1zm10.3-9.3L12 6 9 3l1.3-1.3a.996.996 0 0 1 1.41 0l1.59 1.59c.39.39.39 1.02 0 1.41z' },
+  close: { viewBox: '0 0 14 14', path: 'M3.8,2.4L2.4,3.8L5.7,7L2.4,10.2L3.8,11.6L7,8.3L10.2,11.6L11.6,10.2L8.3,7L11.6,3.8L10.2,2.4L7,5.7L3.8,2.4z' },
+  eyeOpen: { viewBox: '0 0 16 16', path: 'M8.06 2C3 2 0 8 0 8s3 6 8.06 6C13 14 16 8 16 8s-3-6-7.94-6zM8 12c-2.2 0-4-1.78-4-4 0-2.2 1.8-4 4-4 2.22 0 4 1.8 4 4 0 2.22-1.78 4-4 4zm2-4c0 1.11-.89 2-2 2-1.11 0-2-.89-2-2 0-1.11.89-2 2-2 1.11 0 2 .89 2 2z' },
+  eyeClosed: { viewBox: '0 -1 16 16', path: 'M14.822.854a.5.5 0 1 0-.707-.708l-2.11 2.11C10.89 1.483 9.565.926 8.06.926c-5.06 0-8.06 6-8.06 6s1.162 2.323 3.258 4.078l-2.064 2.065a.5.5 0 1 0 .707.707L14.822.854zM4.86 9.403L6.292 7.97A1.999 1.999 0 0 1 6 6.925c0-1.11.89-2 2-2 .384 0 .741.106 1.045.292l1.433-1.433A3.98 3.98 0 0 0 8 2.925c-2.2 0-4 1.8-4 4 0 .938.321 1.798.859 2.478zm7.005-3.514l1.993-1.992A14.873 14.873 0 0 1 16 6.925s-3 6-7.94 6a6.609 6.609 0 0 1-2.661-.57l1.565-1.566c.33.089.678.136 1.036.136 2.22 0 4-1.78 4-4 0-.358-.047-.705-.136-1.036zM9.338 8.415l.152-.151a1.996 1.996 0 0 1-.152.151z' },
+  plus: { viewBox: '0 0 14 14', path: 'M6,2V6H2v2h4v4H8V8h4V6H8V2Z' },
+  info: { viewBox: '0 0 14 16', path: 'M6.3 5.69a.942.942 0 0 1-.28-.7c0-.28.09-.52.28-.7.19-.18.42-.28.7-.28.28 0 .52.09.7.28.18.19.28.42.28.7 0 .28-.09.52-.28.7a1 1 0 0 1-.7.3c-.28 0-.52-.11-.7-.3zM8 7.99c-.02-.25-.11-.48-.31-.69-.2-.19-.42-.3-.69-.31H6c-.27.02-.48.13-.69.31-.2.2-.3.44-.31.69h1v3c.02.27.11.5.31.69.2.2.42.31.69.31h1c.27 0 .48-.11.69-.31.2-.19.3-.42.31-.69H8V7.98v.01zM7 2.3c-3.14 0-5.7 2.54-5.7 5.68 0 3.14 2.56 5.7 5.7 5.7s5.7-2.55 5.7-5.7c0-3.15-2.56-5.69-5.7-5.69v.01zM7 .98c3.86 0 7 3.14 7 7s-3.14 7-7 7-7-3.12-7-7 3.14-7 7-7z' },
+  loading: { viewBox: '0 0 12 16', path: 'M10.24 7.4a4.15 4.15 0 0 1-1.2 3.6 4.346 4.346 0 0 1-5.41.54L4.8 10.4.5 9.8l.6 4.2 1.31-1.26c2.36 1.74 5.7 1.57 7.84-.54a5.876 5.876 0 0 0 1.74-4.46l-1.75-.34zM2.96 5a4.346 4.346 0 0 1 5.41-.54L7.2 5.6l4.3.6-.6-4.2-1.31 1.26c-2.36-1.74-5.7-1.57-7.85.54C.5 5.03-.06 6.65.01 8.26l1.75.35A4.17 4.17 0 0 1 2.96 5z' },
+  alert: { viewBox: '0 0 16 16', path: 'M8.893 1.5c-.183-.31-.52-.5-.887-.5s-.703.19-.886.5L.138 13.499a.98.98 0 0 0 0 1.001c.193.31.53.501.886.501h13.964c.367 0 .704-.19.877-.5a1.03 1.03 0 0 0 .01-1.002L8.893 1.5zm.133 11.497H6.987v-2.003h2.039v2.003zm0-3.004H6.987V5.987h2.039v4.006z' },
 }
-
+function glyph(icon: typeof icons[keyof typeof icons]) {
+  return <svg viewBox={icon.viewBox} width="16" height="16" fill="currentColor" aria-hidden="true"><path fillRule="evenodd" d={icon.path} /></svg>
+}
 export function FetchIcon() { return glyph(icons.download) }
+
+// DSH embeds the graph in a resizable pane. Center native top-layer dialogs on that pane.
+function useRemoteDialog() {
+  const modal = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const dialog = modal.current
+    const graph = dialog?.closest('[data-git-graph]')
+    if (!dialog || !graph) return
+    const position = () => {
+      const rect = graph.getBoundingClientRect()
+      dialog.style.left = (rect.left + rect.width / 2) + 'px'
+      dialog.style.top = (rect.top + rect.height / 2) + 'px'
+      dialog.style.maxWidth = Math.max(1, rect.width - 20) + 'px'
+      dialog.style.maxHeight = Math.max(1, rect.height - 20) + 'px'
+    }
+    position()
+    dialog.showModal()
+    const observer = new ResizeObserver(position)
+    observer.observe(graph)
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, true)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position, true)
+      dialog.close()
+    }
+  }, [])
+  return modal
+}
 export type RemoteReader = (input: GitGraphRemoteAction, signal: AbortSignal) => Promise<RemoteResult<GitGraphRemoteSettings>>
 
 export function useRemoteSettings(reader: RemoteReader | undefined, ready: boolean, revision: number, refresh: () => void) {
   const [settings, setSettings] = useState<GitGraphRemoteSettings>()
   const [error, setError] = useState<string>()
   const [dismissed, setDismissed] = useState(false)
-  const [pending, setPending] = useState(false)
+  const [operation, setOperation] = useState<GitGraphRemoteAction['action'] | 'fetchAll'>()
   const writer = useRef<AbortController>()
   useEffect(() => () => writer.current?.abort(), [])
   useEffect(() => {
@@ -44,43 +75,43 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
     const controller = new AbortController()
     writer.current = controller
     setDismissed(false)
-    setPending(true)
+    setOperation(typeof action === 'string' ? action : action.action)
     setError(undefined)
     try {
       if (action === 'fetchAll') {
         const config = await reader({ action: 'list' }, controller.signal)
-        if (!config.ok) throw config.error
+        if (!config.ok) throw new Error(config.error.message)
         action = { action: 'fetch', name: null, prune: config.value.fetchAndPrune, pruneTags: config.value.fetchAndPruneTags }
       }
       const result = await reader(action, controller.signal)
-      if (!result.ok) throw result.error
+      if (!result.ok) throw new Error(result.error.message)
       if (!controller.signal.aborted) setSettings(result.value)
     } catch (cause) {
       if (!controller.signal.aborted) { setDismissed(false); setError(cause instanceof Error ? cause.message : String(cause)) }
     } finally {
       if (!controller.signal.aborted) {
         // An add-and-fetch or a multi-step edit can partially succeed.
-        setPending(false)
+        setOperation(undefined)
         refresh()
       }
       writer.current = undefined
     }
   }, [reader, refresh])
-  return { settings, pending, error, run, dismissed, dismiss: () => { setDismissed(true); setError(undefined) } }
+  return { settings, pending: operation !== undefined, operation, error, run, dismissed, dismiss: () => { setDismissed(true); setError(undefined) } }
 }
 
 export function RemoteFeedback({ controls, t }: { controls: ReturnType<typeof useRemoteSettings>; t: GitGraphTranslate }) {
-  const modal = useRef<HTMLDialogElement>(null)
-  useLayoutEffect(() => {
-    const dialog = modal.current
-    dialog?.showModal()
-    return () => dialog?.close()
-  }, [])
-  return <dialog ref={modal} className={css.dialog} aria-label={t('remote.configuration')}
-    onCancel={event => { event.preventDefault(); controls.dismiss() }} onKeyDown={event => event.stopPropagation()}>
-    <div className={css.dialogBody}>{controls.error
-      ? <p role="alert" data-remote-error>{controls.error}</p> : <p role="status">{t('remote.working')}</p>}</div>
-    <div className={css.dialogActions}><button className={css.secondaryButton} onClick={controls.dismiss}>{t('common.close')}</button></div>
+  const modal = useRemoteDialog()
+  const status = controls.operation && controls.operation !== 'list' ? t(`remote.running.${controls.operation}`) : ''
+  return <dialog ref={modal} className={css.dialog} data-remote-feedback aria-label={t('remote.configuration')}
+    onCancel={event => { event.preventDefault(); controls.dismiss() }} onKeyDown={event => {
+      event.stopPropagation()
+      if (event.key === 'Enter') event.preventDefault()
+    }}>
+    {controls.error
+      ? <div role="alert" data-remote-error><strong>{glyph(icons.alert)} {t('remote.error')}</strong><p>{controls.error}</p></div>
+      : <div role="status">{glyph(icons.loading)} {status}</div>}
+    <div className={css.dialogActions}><button type="button" onClick={controls.dismiss}>{t('remote.dismiss')}</button></div>
   </dialog>
 }
 
@@ -95,12 +126,7 @@ function RemoteDialog({ form, settings, t, close, submit }: { form: Form; settin
   const [fetch, setFetch] = useState(true)
   const [prune, setPrune] = useState(settings.prune)
   const [tags, setTags] = useState(settings.pruneTags)
-  const modal = useRef<HTMLDialogElement>(null)
-  useLayoutEffect(() => {
-    const element = modal.current
-    element?.showModal()
-    return () => element?.close()
-  }, [])
+  const modal = useRemoteDialog()
   const save = () => {
     const config = { name, url: url || null, pushUrl: pushUrl || null }
     switch (form.action) {
@@ -113,24 +139,32 @@ function RemoteDialog({ form, settings, t, close, submit }: { form: Form; settin
   }
   const editing = form.action === 'edit' || form.action === 'add'
   const title = t(`remote.prompt.${form.action}`, { name: remote?.name ?? '' })
+  // Split the translated template first, so names containing punctuation stay literal.
+  const [beforeName, afterName] = t(`remote.prompt.${form.action}`, { name: '{name}' }).split('{name}')
   return <dialog ref={modal} className={css.dialog} aria-label={title} data-remote-dialog={form.action}
-    onCancel={event => { event.preventDefault(); close() }} onKeyDown={event => event.stopPropagation()}>
+    onCancel={event => { event.preventDefault(); close() }} onKeyDown={event => {
+      event.stopPropagation()
+      if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
+        event.preventDefault()
+        event.currentTarget.querySelector('form')?.requestSubmit()
+      }
+    }}>
     <form className={css.dialogForm} onSubmit={event => { event.preventDefault(); save() }}>
-      <div className={css.dialogTitle}>{title}</div>
+      <div className={css.dialogTitle}>{beforeName}{remote && <><b><i>{remote.name}</i></b>{afterName}</>}</div>
       <div className={css.dialogBody}>
         {editing && <>
-          <label className={css.dialogField}>{t('remote.name')}<input autoFocus required value={name} onChange={e => setName(e.target.value)} /></label>
-          <label className={css.dialogField}>Fetch URL<input required={form.action === 'add'} value={url} onChange={e => setUrl(e.target.value)} /></label>
-          <label className={css.dialogField}>Push URL<input value={pushUrl} placeholder={t('remote.fallback')} onChange={e => setPushUrl(e.target.value)} /></label>
+          <label className={css.dialogField}>{t('remote.name')}<input type="text" autoFocus value={name} onChange={e => setName(e.target.value)} /></label>
+          <label className={css.dialogField}>Fetch URL<input type="text" value={url} onChange={e => setUrl(e.target.value)} /></label>
+          <label className={css.dialogField}>Push URL<input type="text" value={pushUrl} placeholder={t('remote.fallback')} onChange={e => setPushUrl(e.target.value)} /></label>
         </>}
-        {form.action === 'add' && <label className={css.dialogCheck}><input type="checkbox" checked={fetch} onChange={e => setFetch(e.target.checked)} />{t('remote.immediate')}</label>}
+        {form.action === 'add' && <label className={css.dialogField}>{t('remote.immediate')}<input type="checkbox" checked={fetch} onChange={e => setFetch(e.target.checked)} /></label>}
         {form.action === 'fetch' && <>
-          <label className={css.dialogCheck} title={t('remote.pruneInfo')}><input type="checkbox" checked={prune} onChange={e => setPrune(e.target.checked)} />Prune</label>
-          <label className={css.dialogCheck} title={t('remote.tagsInfo')}><input type="checkbox" checked={tags} onChange={e => setTags(e.target.checked)} />Prune Tags</label>
+          <label className={css.dialogCheck}><input type="checkbox" checked={prune} onChange={e => setPrune(e.target.checked)} />Prune<span className="remote-info" aria-hidden="true" title={t('remote.pruneInfo')}>{glyph(icons.info)}</span></label>
+          <label className={css.dialogCheck}><input type="checkbox" checked={tags} onChange={e => setTags(e.target.checked)} />Prune Tags<span className="remote-info" aria-hidden="true" title={t('remote.tagsInfo')}>{glyph(icons.info)}</span></label>
         </>}
       </div>
-      <div className={css.dialogActions}><button type="button" className={css.secondaryButton} onClick={close}>{t('tag.pushCancel')}</button>
-        <button type="submit" className={css.primaryButton}>{t(`remote.submit.${form.action}`)}</button></div>
+      <div className={css.dialogActions}><button type="submit">{t(`remote.submit.${form.action}`)}</button>
+        <button type="button" onClick={close}>{t('tag.pushCancel')}</button></div>
     </form>
   </dialog>
 }
@@ -147,12 +181,12 @@ export function RemoteSettings({ controls, hidden, onToggle, t }: { controls: Re
         <tr data-remote-name={remote.name}><td rowSpan={2}><button type="button" className={css.iconButton} aria-pressed={!hidden.includes(remote.name)}
           title={t(hidden.includes(remote.name) ? 'remote.show' : 'remote.hide')} onClick={() => onToggle(remote.name)}>
           {glyph(hidden.includes(remote.name) ? icons.eyeClosed : icons.eyeOpen)}</button>{remote.name}</td>
-          <td title={remote.url ?? ''}>{remote.url || t('remote.unset')}</td><td>Fetch</td>
+          <td title={'Fetch URL: ' + (remote.url || t('remote.unset'))}>{remote.url || t('remote.unset')}</td><td>Fetch</td>
           <td rowSpan={2}><div className="dsh-git-graph-remote-actions">{(['fetch', 'prune', 'edit', 'remove'] as const).map((action, i) =>
             <button key={action} type="button" disabled={pending} className={css.iconButton} data-remote-action={action}
               title={t(`remote.${action}`)} aria-label={t(`remote.${action}`)} onClick={() => setForm({ action, remote })}>
               {glyph(icons[(['download', 'branch', 'pencil', 'close'] as const)[i]!])}</button>)}</div></td></tr>
-        <tr><td title={remote.pushUrl || remote.url || ''}>{remote.pushUrl || remote.url || t('remote.unset')}</td><td>Push</td></tr>
+        <tr><td title={'Push URL: ' + (remote.pushUrl || remote.url || t('remote.unset'))}>{remote.pushUrl || remote.url || t('remote.unset')}</td><td>Push</td></tr>
       </Fragment>)}
         {settings.remotes.length === 0 && <tr><td colSpan={4}>{t('remote.empty')}</td></tr>}
       </tbody></table>
