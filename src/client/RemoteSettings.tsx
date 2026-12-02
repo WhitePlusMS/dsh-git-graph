@@ -142,6 +142,8 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
   const [url, setUrl] = useState(remote?.url ?? '')
   const [pushUrl, setPushUrl] = useState(remote?.pushUrl ?? '')
   const [fetch, setFetch] = useState(true)
+  const [createNewCommit, setCreateNewCommit] = useState(settings.pullNoFastForward)
+  const [squash, setSquash] = useState(settings.pullSquash)
   const [force, setForce] = useState(settings.forceFetch)
   const [prune, setPrune] = useState(settings.prune)
   const [tags, setTags] = useState(settings.pruneTags)
@@ -151,7 +153,7 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
     switch (form.action) {
       case 'add': submit({ action: 'add', remote: config, fetch }); break
       case 'edit': submit({ action: 'edit', previous: form.remote, remote: config }); break
-      case 'pullBranch': submit({ action: 'pullBranch', ...form.target }); break
+      case 'pullBranch': submit({ action: 'pullBranch', ...form.target, createNewCommit, squash }); break
       case 'pushBranch': submit({ action: 'pushBranch', branch: form.branch, expectedLocalHash: form.hash,
         remotes: settings.remotes.map(item => item.name).filter(name => selectedRemotes.includes(name)), setUpstream }); break
       case 'fetchBranch': submit({ action: 'fetchBranch', ...form.target, force }); break
@@ -196,6 +198,12 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
             </details></div>}
           <label className={css.dialogField}>{t('remote.setUpstream')}<input type="checkbox" checked={setUpstream} onChange={e => changeUpstream(e.target.checked)} /></label>
           <div className={css.dialogField}><span>{t('remote.pushMode')}</span><span>{t('remote.normal')}</span></div>
+        </>}
+        {form.action === 'pullBranch' && <>
+          <label className={css.dialogCheck}><input type="checkbox" checked={createNewCommit} onChange={e => setCreateNewCommit(e.target.checked)} />{t('remote.pullNoFastForward')}</label>
+          <label className={css.dialogCheck}><input type="checkbox" checked={squash} onChange={e => setSquash(e.target.checked)} />{t('remote.pullSquash')}
+            <span className="remote-info" aria-hidden="true" title={t('remote.pullSquashInfo')}>{glyph(icons.info)}</span>
+          </label>
         </>}
         {form.action === 'fetchBranch' && <label className={css.dialogCheck}>
           <input type="checkbox" checked={force} onChange={e => setForce(e.target.checked)} />{t('remote.forceFetch')}

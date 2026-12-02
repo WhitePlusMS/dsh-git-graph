@@ -2,13 +2,15 @@
 
 2026-11-28 复核。DSH 插件基线是 [v0.7.2](https://github.com/WhitePlusMS/dsh-git-graph/releases/tag/v0.7.2)，本地 `master` 的后续提交 `77ab93b` 只更新安装文档。参考项目是 [mhutchie 的 VS Code Git Graph v1.30.0](https://github.com/mhutchie/vscode-git-graph/releases/tag/v1.30.0)，扩展 ID 为 `mhutchie.git-graph`。旧版分析见 [v0.6.2 对照和 v0.5.3 历史快照](https://github.com/WhitePlusMS/dsh-git-graph/blob/77ab93b3228befeb7c910aba6b90b41aec4d247c/docs/FEATURE_GAP_VS_VSCODE.md)。
 
-## 阶段 10.1 · 快进 Pull
+## 阶段 10.1 · 拉取到当前分支
 
-从远端分支标签或分支下拉的右键菜单选择「拉取到当前分支…」。确认框展示来源与当前分支（游离时显示 HEAD），只允许快进。已包含远端提交时显示已最新，成功前进时显示旧、新提交。若远端已取回但工作区覆盖检查或快进检查失败，保留 Git 的原因并回读 HEAD。正在合并、变基、拣选、还原或有未解决冲突时先处理原操作。
+右键远端分支标签或下拉列表中的远端分支，确认来源和当前分支。按原版顺序显示「即使可以快进，也创建新的合并提交」和「压缩提交（Squash）」，默认均关闭，读取仓库的 `git-graph.dialog.pullBranch.noFastForward` 和 `squashCommits`。两项同时选择时 Squash 优先。普通拉取交由 Git 处理快进、分叉、合并或变基。
 
-原版还提供强制创建合并提交及 squash，当前批次只交付计划中的快进路径。入口可由 git-graph.contextMenuActionsVisibility.remoteBranch.pull 配置。使用独立 Fetch 结果及 Git 快进合并，网络往返后再次核对目标工作树、分支和提交。
+Squash 完成后有暂存改动才提交；默认说明为 `Merge branch '<远端>/<分支>'`，也支持 `git-graph.dialog.pullBranch.squashMessageFormat=Git SQUASH_MSG`。提交遵循 Git 自身的签名配置及 `git-graph.repository.sign.commits`。发生冲突时保留 Git 的冲突索引和操作状态。
 
-[原版菜单](https://github.com/mhutchie/vscode-git-graph/blob/881a9e613045bacbbadf8940f6b6c5b8bd699335/web/main.ts#L1272-L1283) · [原版命令](https://github.com/mhutchie/vscode-git-graph/blob/881a9e613045bacbbadf8940f6b6c5b8bd699335/src/dataSource.ts#L922-L938) · [真实浏览器用例](../scripts/acceptance/pull-local-branch.mjs)
+**宿主实现差异**：原版直接调用 `git pull <remote> <branch>`。DSH 先获取到私有引用，复核当前工作树及 HEAD，再让 Git Pull 从本地已固定的提交执行整合。普通合并的 Git 自动说明、FETCH_HEAD 来源与 reflog 可以和直接从远端拉取不同。远端选择与本地目标绑定到打开确认框时的仓库。
+
+[原版确认框](https://github.com/mhutchie/vscode-git-graph/blob/881a9e613045bacbbadf8940f6b6c5b8bd699335/web/main.ts#L1272-L1283) · [拉取命令](https://github.com/mhutchie/vscode-git-graph/blob/881a9e613045bacbbadf8940f6b6c5b8bd699335/src/dataSource.ts#L922-L938) · [Squash 提交](https://github.com/mhutchie/vscode-git-graph/blob/881a9e613045bacbbadf8940f6b6c5b8bd699335/src/dataSource.ts#L1650-L1665)
 
 ## 阶段 9.3 · 普通推送本地分支
 

@@ -393,6 +393,8 @@ export interface GitGraphPullTarget {
 }
 
 export interface GitGraphRemoteSettings {
+  readonly pullNoFastForward: boolean
+  readonly pullSquash: boolean
   readonly showPullBranch: boolean
   /** Present only on the reply to a completed pull, never on a settings read. */
   readonly pullResult?: { readonly before: string; readonly after: string }
@@ -408,7 +410,7 @@ export interface GitGraphRemoteSettings {
   readonly pruneTags: boolean
 }
 export type GitGraphRemoteAction =
-  | ({ readonly action: 'pullBranch' } & GitGraphPullTarget)
+  | ({ readonly action: 'pullBranch'; readonly createNewCommit: boolean; readonly squash: boolean } & GitGraphPullTarget)
   | { readonly action: 'pushBranch'; readonly branch: string; readonly expectedLocalHash: string; readonly remotes: readonly string[]; readonly setUpstream: boolean }
   | ({ readonly action: 'fetchBranch'; readonly force: boolean } & GitGraphFetchBranchTarget)
   | { readonly action: 'list' }

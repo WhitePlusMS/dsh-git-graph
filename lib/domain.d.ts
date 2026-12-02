@@ -311,6 +311,8 @@ export interface GitGraphPullTarget {
     readonly expectedHead: string;
 }
 export interface GitGraphRemoteSettings {
+    readonly pullNoFastForward: boolean;
+    readonly pullSquash: boolean;
     readonly showPullBranch: boolean;
     /** Present only on the reply to a completed pull, never on a settings read. */
     readonly pullResult?: {
@@ -333,6 +335,8 @@ export interface GitGraphRemoteSettings {
 }
 export type GitGraphRemoteAction = ({
     readonly action: 'pullBranch';
+    readonly createNewCommit: boolean;
+    readonly squash: boolean;
 } & GitGraphPullTarget) | {
     readonly action: 'pushBranch';
     readonly branch: string;

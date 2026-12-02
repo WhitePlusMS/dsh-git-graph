@@ -247,8 +247,8 @@ function outputOf(handle: SubprocessHandle, stream: 'stdout' | 'stderr'): string
 }
 
 interface GitRunOptions {
-  /** Signed tag creation must use the user's normal Git signing configuration. */
-  readonly allowSignedTag?: boolean
+  /** Explicit signing-capable operations use the user's Git signing configuration. */
+  readonly allowSigning?: boolean
   /** Fetch and remote prune also support Git’s native HTTP and git transports. */
   readonly fetchTransport?: boolean
   readonly allowTransport?: boolean
@@ -287,7 +287,7 @@ async function runGitWithOptions<T>(
       argv: ['git', '--no-pager', '--no-optional-locks', '--literal-pathspecs',
         '-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false', '-c', 'diff.suppressBlankEmpty=false',
         // Ordinary writes must never start an interactive/configured tag signature.
-        ...(options.allowSignedTag === true
+        ...(options.allowSigning === true
           ? []
           : ['-c', 'tag.gpgSign=false', '-c', 'tag.forceSignAnnotated=false', '-c', 'commit.gpgSign=false']),
         ...args],
@@ -2155,7 +2155,7 @@ export async function addTag(
       }
     }
     await checkoutGit(ctx, root, args, signal, [0],
-      config.signTags && request.annotated ? { allowSignedTag: true } : {})
+      config.signTags && request.annotated ? { allowSigning: true } : {})
   } catch (error: unknown) {
     if (error instanceof GitAddTagError) throw error
     const current = await tagState(ctx, root, ref, signal).catch(() => undefined)
@@ -2230,7 +2230,7 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
   const [names, urls, preferences, pushConfig] = await Promise.all([
     checkoutGit(ctx, root, ['remote'], signal),
     checkoutGit(ctx, root, ['config', '--local', '--null', '--get-regexp', '^remote\\..*\\.(url|pushurl)$'], signal, [0, 1]),
-    checkoutGit(ctx, root, ['config', '--null', '--type=bool', '--get-regexp', '^git-graph\\.(repository\\.fetchandprune(tags)?|dialog\\.[fF]etch[rR]emote\\.prune(tags)?|dialog\\.[fF]etch[Ii]nto[Ll]ocal[Bb]ranch\\.forcefetch|[cC]ontext[Mm]enu[Aa]ctions[Vv]isibility\\.([rR]emote[Bb]ranch\\.(fetch|pull)|branch\\.push))$'], signal, [0, 1]),
+    checkoutGit(ctx, root, ['config', '--null', '--type=bool', '--get-regexp', '^git-graph\\.(repository\\.fetchandprune(tags)?|dialog\\.[pP]ull[Bb]ranch\\.(nofastforward|squashcommits)|dialog\\.[fF]etch[rR]emote\\.prune(tags)?|dialog\\.[fF]etch[Ii]nto[Ll]ocal[Bb]ranch\\.forcefetch|[cC]ontext[Mm]enu[Aa]ctions[Vv]isibility\\.([rR]emote[Bb]ranch\\.(fetch|pull)|branch\\.push))$'], signal, [0, 1]),
     checkoutGit(ctx, root, ['config', '--null', '--includes', '--get-regexp', '^(branch\\..*\\.(pushremote|remote)|remote\\.pushdefault)$'], signal, [0, 1]),
   ])
   const entries = (output: string) => new Map(output.split('\0').filter(Boolean).map(record => {
@@ -2251,6 +2251,8 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
     if (remote) pushDefaults.push({ branch, remote })
   }
   return {
+    pullNoFastForward: flags.get('git-graph.dialog.pullbranch.nofastforward') ?? false,
+    pullSquash: flags.get('git-graph.dialog.pullbranch.squashcommits') ?? false,
     showPullBranch: flags.get('git-graph.contextmenuactionsvisibility.remotebranch.pull') ?? true,
     pushDefaults, showPushBranch: flags.get('git-graph.contextmenuactionsvisibility.branch.push') ?? true,
     remotes: remoteNames.map(name => ({
@@ -2281,14 +2283,14 @@ async function readIntegrationState(ctx: Context, root: string, signal: AbortSig
   return { ref: currentBranchRef(branch), head: hash.stdout.trim(), operation: active.find(Boolean), conflicts: unmerged.exitCode === 1 }
 }
 
-async function pullFastForward(ctx: Context, root: string, input: Extract<GitGraphRemoteAction, { action: 'pullBranch' }>, signal: AbortSignal) {
+async function pullRemoteBranch(ctx: Context, root: string, input: Extract<GitGraphRemoteAction, { action: 'pullBranch' }>, signal: AbortSignal) {
   const localRef = input.currentBranch === null ? null : localBranchRefFromName(input.currentBranch)
   const source = localBranchRefFromName(input.branch), remoteName = input.name + '/' + input.branch
   const tracking = 'refs/remotes/' + remoteName
   if (!source || (input.currentBranch !== null && !localRef) || await remoteOfTrackingRef(ctx, root, remoteName, signal) !== input.name
     || !await branchByRef(ctx, root, tracking, signal)) throw new GitGraphError('远端分支已失效，请刷新')
-  const ensureReady = async () => {
-    const state = await readIntegrationState(ctx, root, signal)
+  const ensureReady = async (checkSignal = signal) => {
+    const state = await readIntegrationState(ctx, root, checkSignal)
     if (state.ref !== localRef || state.head !== input.expectedHead) throw new GitGraphError('当前分支或 HEAD 已改变，请重新确认')
     if (state.operation || state.conflicts) throw new GitGraphError('请先处理仓库中进行的操作或未解决的冲突')
   }
@@ -2305,12 +2307,25 @@ async function pullFastForward(ctx: Context, root: string, input: Extract<GitGra
     // Once Git starts writing the checked-out worktree, finish and read it back even if the view closes.
     signal.throwIfAborted()
     const integration = AbortSignal.timeout(120000)
-    await checkoutGit(ctx, root, ['merge', '--ff-only', '--no-squash', '--no-autostash', '--no-overwrite-ignore', '--', tip], integration)
-    const after = await readIntegrationState(ctx, root, integration)
-    // Local-ahead is a successful no-op. Git may only preserve HEAD or advance to the fetched tip.
-    if (after.operation || after.conflicts || after.ref !== localRef || (after.head !== input.expectedHead && after.head !== tip)) {
-      throw new GitGraphError('操作后仓库状态已改变，请检查当前 HEAD')
+    const signing = await checkoutGit(ctx, root, ['config', '--bool', '--get', 'git-graph.repository.sign.commits'], integration, [0, 1])
+    const sign = signing.stdout.trim() === 'true' ? ['-S'] : []
+    const mode = input.squash ? ['--squash'] : input.createNewCommit ? ['--no-ff'] : []
+    // The network fetch above pins the result and lets us recheck the destination. Git pull itself
+    // handles pull.ff, branch-specific rebase, merge conflicts and autostash for that exact commit.
+    const options = { allowSigning: true, allowTransport: true, fetchTransport: true }
+    await checkoutGit(ctx, root, ['pull', ...mode, ...sign, '--', '.', tip], integration, [0], options)
+    if (input.squash) {
+      // A squash without changes must not create an empty commit. On a signing failure the index stays available.
+      const staged = await checkoutGit(ctx, root, ['diff', '--cached', '--quiet', '--'], integration, [0, 1])
+      if (staged.exitCode === 1) {
+        await ensureReady(integration)
+        const format = await checkoutGit(ctx, root, ['config', '--get', 'git-graph.dialog.pullBranch.squashMessageFormat'], integration, [0, 1])
+        const message = format.stdout.trim() === 'Git SQUASH_MSG' ? ['--no-edit'] : ['-m', "Merge branch '" + remoteName + "'"]
+        await checkoutGit(ctx, root, ['commit', ...sign, ...message], integration, [0], { allowSigning: true })
+      }
     }
+    const after = await readIntegrationState(ctx, root, integration)
+    if (after.ref !== localRef || after.operation || after.conflicts) throw new GitGraphError('请检查本次拉取后的仓库状态')
     return { before: input.expectedHead, after: after.head }
   } catch (error) {
     // Git may finish just as a request is cancelled. Read back before attributing any outcome.
@@ -2319,7 +2334,8 @@ async function pullFastForward(ctx: Context, root: string, input: Extract<GitGra
     const state = await readIntegrationState(ctx, root, probe)
     const phase = acquired ? '已获取远端提交' : '远端获取未完成'
     const result = state.ref === localRef && state.head === input.expectedHead ? '当前 HEAD 未改变' : '当前 HEAD 为 ' + state.head.slice(0, 8)
-    throw new GitGraphError(phase + '；' + result + '。' + sanitizePushReason(error))
+    const conflict = state.conflicts ? '存在未解决的文件冲突，请在当前工作树处理。' : ''
+    throw new GitGraphError(phase + '；' + result + '。' + conflict + sanitizePushReason(error))
   } finally {
     await checkoutGit(ctx, root, ['update-ref', '-d', incoming], AbortSignal.timeout(10000))
   }
@@ -2356,7 +2372,7 @@ export async function runRemoteOperation(ctx: Context, root: string, input: GitG
   const selected = current.remotes.find(remote => remote.name === selectedName)
   if (selectedName !== null && (!selected || selectedName.startsWith('-'))) throw new GitGraphError('所选远端已失效，请刷新')
   if (input.action === 'pullBranch') {
-    const pullResult = await pullFastForward(ctx, root, input, signal)
+    const pullResult = await pullRemoteBranch(ctx, root, input, signal)
     return { ...current, pullResult }
   }
   if (input.action === 'add' || input.action === 'edit') {

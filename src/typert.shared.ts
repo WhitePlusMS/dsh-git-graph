@@ -412,10 +412,11 @@ const remoteActionSchema: TypertSchema<GitGraphRemoteAction> = { parse(value) {
       rejectUnknown(o, ['action', 'name'], '$')
       return { action, name: stringAt(o.name, 'name') }
     case 'pullBranch': {
-      rejectUnknown(o, ['action', 'name', 'branch', 'currentBranch', 'expectedHead'], '$')
+      rejectUnknown(o, ['action', 'name', 'branch', 'currentBranch', 'expectedHead', 'createNewCommit', 'squash'], '$')
       const branch = stringAt(o.branch, 'branch'), currentBranch = nullableStringAt(o.currentBranch, 'currentBranch')
       if (!localBranchRefFromName(branch) || (currentBranch !== null && !localBranchRefFromName(currentBranch))) return fail('branch', 'a valid branch name')
-      return { action, name: stringAt(o.name, 'name'), branch, currentBranch, expectedHead: hashStringAt(o.expectedHead, 'expectedHead') }
+      return { action, name: stringAt(o.name, 'name'), branch, currentBranch, expectedHead: hashStringAt(o.expectedHead, 'expectedHead'),
+        createNewCommit: booleanAt(o.createNewCommit, 'createNewCommit'), squash: booleanAt(o.squash, 'squash') }
     }
     case 'pushBranch': {
       rejectUnknown(o, ['action', 'branch', 'expectedLocalHash', 'remotes', 'setUpstream'], '$')
@@ -438,7 +439,7 @@ const remoteActionSchema: TypertSchema<GitGraphRemoteAction> = { parse(value) {
 } }
 const remoteSettingsSchema: TypertSchema<GitGraphRemoteSettings> = { parse(value) {
   const o = objectAt(value, '$')
-  rejectUnknown(o, ['remotes', 'fetchAndPrune', 'fetchAndPruneTags', 'prune', 'pruneTags', 'forceFetch', 'showFetchIntoLocalBranch', 'pushDefaults', 'showPushBranch', 'showPullBranch', 'pullResult'], '$')
+  rejectUnknown(o, ['remotes', 'fetchAndPrune', 'fetchAndPruneTags', 'prune', 'pruneTags', 'forceFetch', 'showFetchIntoLocalBranch', 'pushDefaults', 'showPushBranch', 'showPullBranch', 'pullNoFastForward', 'pullSquash', 'pullResult'], '$')
   const pushDefaults = arrayAt(o.pushDefaults, 'pushDefaults').map(value => {
     const item = objectAt(value, 'pushDefault')
     rejectUnknown(item, ['branch', 'remote'], 'pushDefault')
@@ -447,6 +448,7 @@ const remoteSettingsSchema: TypertSchema<GitGraphRemoteSettings> = { parse(value
   const pull = o.pullResult === undefined ? undefined : objectAt(o.pullResult, 'pullResult')
   if (pull) rejectUnknown(pull, ['before', 'after'], 'pullResult')
   return { ...(pull ? { pullResult: { before: hashStringAt(pull.before, 'before'), after: hashStringAt(pull.after, 'after') } } : {}),
+    pullNoFastForward: booleanAt(o.pullNoFastForward, 'pullNoFastForward'), pullSquash: booleanAt(o.pullSquash, 'pullSquash'),
     showPullBranch: booleanAt(o.showPullBranch, 'showPullBranch'), pushDefaults, showPushBranch: booleanAt(o.showPushBranch, 'showPushBranch'), forceFetch: booleanAt(o.forceFetch, 'forceFetch'), showFetchIntoLocalBranch: booleanAt(o.showFetchIntoLocalBranch, 'showFetchIntoLocalBranch'), remotes: arrayAt(o.remotes, 'remotes').map(remoteConfig),
     fetchAndPrune: booleanAt(o.fetchAndPrune, 'fetchAndPrune'), fetchAndPruneTags: booleanAt(o.fetchAndPruneTags, 'fetchAndPruneTags'),
     prune: booleanAt(o.prune, 'prune'), pruneTags: booleanAt(o.pruneTags, 'pruneTags') }
