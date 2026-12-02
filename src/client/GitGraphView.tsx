@@ -6325,6 +6325,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     const section = sectionRef.current
     if (section === null) return
     const onKeyDown = (event: KeyboardEvent) => {
+      // Native listeners on the pane run before React's delegated dialog handlers.
+      if (event.target instanceof Element && event.target.closest('dialog[open]')) return
       // The context menus and tracking dialog own navigation until they close;
       // this guard is the final barrier even when a synthetic key event escapes
       // its own handler.
@@ -7063,6 +7065,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           canRename={canRenameBranch(branchMenu.branch)}
           onFetchBranch={fetchCandidate ? () => {
             closeBranchMenu(true)
+            setSheet(undefined)
             setFetchTarget({ target: fetchCandidate, source: branchMenu.source })
           } : undefined}
           filterActive={selectedRefs.includes(branchRef(branchMenu.branch))}

@@ -147,6 +147,7 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
   return <dialog ref={modal} className={css.dialog} aria-label={title} data-remote-dialog={form.action}
     onCancel={event => { event.preventDefault(); close() }} onKeyDown={event => {
       event.stopPropagation()
+      if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); close(); return }
       if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
         event.preventDefault()
         event.currentTarget.querySelector('form')?.requestSubmit()

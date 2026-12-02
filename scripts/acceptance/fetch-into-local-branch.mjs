@@ -77,6 +77,7 @@ export async function checkFetchIntoLocalBranch({ page, graph, frontend, fronten
     assert.equal(await force.isChecked(), false)
     await page.screenshot({ path: join(output, 'fetch-into-local-dialog.png') })
     await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
     assert.equal(tip(), base)
     const branchList = graph.locator('[data-git-graph-branch-trigger]')
     if (await branchList.getAttribute('aria-expanded') === 'true') await branchList.click()
@@ -93,7 +94,9 @@ export async function checkFetchIntoLocalBranch({ page, graph, frontend, fronten
     assert.equal(tip(), divergent)
     await open()
     await force.check()
-    await confirm()
+    await force.press('Enter')
+    await dialog.waitFor({ state: 'hidden' })
+    await graph.locator('[data-remote-feedback] [role=status]').waitFor({ state: 'hidden', timeout: 18000 })
     assert.equal(tip(), next)
     checkLocal()
 
