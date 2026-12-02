@@ -1,3 +1,4 @@
+import type { GitGraphRemoteAction, GitGraphRemoteSettings } from './domain.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -41,7 +42,7 @@ import type {
   GitGraphTrackingCheckoutRequest,
   GitGraphTrackingCheckoutResult,
 } from './domain.ts'
-import { archiveTag, deleteTag, sanitizePushReason, addRepository, addTag as addTagAtCommit, checkoutCommit as detachAtCommit, checkoutLocalBranch, checkoutRemoteTrackingBranch, createBranch as createBranchAtCommit, GitAddTagError, GitCheckoutError, GitCreateBranchError, GitGraphError, GitObjectMissingError, GitOutputLimitError, GitPushTagError, GitRenameBranchError, GitRepositoryAddError, GitSubmoduleUnavailableError, GitTrackingCheckoutError, loadAvatarAuthors, loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadMetadata, loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, pushTag as pushTagRef, renameBranch as renameLocalBranch, resolveCheckoutRoot, resolveRepository } from './git.ts'
+import { runRemoteOperation, archiveTag, deleteTag, sanitizePushReason, addRepository, addTag as addTagAtCommit, checkoutCommit as detachAtCommit, checkoutLocalBranch, checkoutRemoteTrackingBranch, createBranch as createBranchAtCommit, GitAddTagError, GitCheckoutError, GitCreateBranchError, GitGraphError, GitObjectMissingError, GitOutputLimitError, GitPushTagError, GitRenameBranchError, GitRepositoryAddError, GitSubmoduleUnavailableError, GitTrackingCheckoutError, loadAvatarAuthors, loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadMetadata, loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, pushTag as pushTagRef, renameBranch as renameLocalBranch, resolveCheckoutRoot, resolveRepository } from './git.ts'
 import { AvatarStore } from './avatars.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -78,6 +79,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'gitGraph/push-tag-missing': Record<string, never>
     'gitGraph/push-tag-moved': Record<string, never>
     'gitGraph/invalid-push-remote': Record<string, never>
+    'gitGraph/remote-operation-failed': Record<string, never>
     'gitGraph/delete-tag-failed': Record<string, never>
     'gitGraph/push-tag-failed': Record<string, never>
     'gitGraph/invalid-rename-target': Record<string, never>
@@ -104,7 +106,7 @@ function checkoutWorkspaceOf(agent: Agent): string {
 
 interface ActiveCheckout {
   readonly key: string
-  readonly work: Promise<GitGraphCommitTarget | GitGraphCheckoutResult | GitGraphTrackingCheckoutResult | GitGraphCreateBranchResult
+  readonly work: Promise<GitGraphRemoteSettings | GitGraphCommitTarget | GitGraphCheckoutResult | GitGraphTrackingCheckoutResult | GitGraphCreateBranchResult
     | GitGraphDeleteTagResult | GitGraphAddTagResult | GitGraphPushTagResult | GitGraphRenameBranchResult>
 }
 
@@ -632,6 +634,24 @@ export class GitGraphRemoteService extends TypertRemoteService {
     const root = await resolveCheckoutRoot(this.hostContext, target, signal)
     if (repository !== null && root !== target) throw new GitSubmoduleUnavailableError('所选仓库已不可用，请刷新')
     return root
+  }
+
+  async remoteOperation(agent: Agent, request: GitGraphRepositoryRequest<GitGraphRemoteAction>, signal: AbortSignal): Promise<GitGraphRemoteSettings> {
+    const operation = AbortSignal.any([signal, AbortSignal.timeout(120_000)])
+    const root = await this.operationRoot(agent, request.repository, operation)
+    const { input } = request
+    if (input.action === 'list') return runRemoteOperation(this.hostContext, root, input, operation)
+    if (this.checkouts.has(root)) throw new RemoteError('gitGraph/checkout-busy', '仓库已有写入操作，请稍后重试', {})
+    this.log.info('remote operation requested: %s', input.action)
+    const work = runRemoteOperation(this.hostContext, root, input, operation)
+    this.checkouts.set(root, { key: 'remote:' + input.action, work })
+    try {
+      return await work
+    } catch (error) {
+      throw new RemoteError('gitGraph/remote-operation-failed', sanitizePushReason(error), {})
+    } finally {
+      this.checkouts.delete(root)
+    }
   }
 
   async deleteTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphDeleteTagRequest>, signal: AbortSignal): Promise<GitGraphDeleteTagResult> {

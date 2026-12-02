@@ -1,3 +1,4 @@
+import type { GitGraphRemoteAction, GitGraphRemoteSettings, GitGraphRemoteConfig } from './domain.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { InvocationDescriptor, TypertSchema } from '@deepseek-ai/dsh-typert-protocol'
 import type { GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphBranch, GitGraphBranchFocus, GitGraphCommitTarget, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphDiffLine, GitGraphFileDiff, GitGraphDeleteTagRequest, GitGraphArchiveTagRequest, GitGraphPushTagRequest, GitGraphDeleteTagResult, GitGraphArchiveTagResult, GitGraphPushTagResult, GitGraphQuery, GitGraphRef, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphRepoState, GitGraphSnapshot, GitGraphSort, GitGraphTagConfig, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.ts'
@@ -87,8 +88,8 @@ function parseCommit(value: unknown, path: string): GitGraphCommit {
 
 function parseInput(value: unknown): GitGraphQuery {
   const object = objectAt(value, '$')
-  rejectUnknown(object, ['maxCommits', 'all', 'firstParent', 'glob', 'branches', 'locate', 'search', 'reflog', 'sort'], '$')
-  const result: { maxCommits?: number; all?: boolean; firstParent?: boolean; glob?: string[]; branches?: string[]; locate?: true; search?: string; reflog?: boolean; sort?: GitGraphSort } = {}
+  rejectUnknown(object, ['maxCommits', 'all', 'firstParent', 'glob', 'branches', 'hiddenRemotes', 'locate', 'search', 'reflog', 'sort'], '$')
+  const result: { maxCommits?: number; all?: boolean; firstParent?: boolean; glob?: string[]; branches?: string[]; hiddenRemotes?: string[]; locate?: true; search?: string; reflog?: boolean; sort?: GitGraphSort } = {}
   if (Object.hasOwn(object, 'maxCommits')) result.maxCommits = integerAt(object.maxCommits, '$.maxCommits', 1, MAX_COMMITS)
   if (Object.hasOwn(object, 'all')) result.all = booleanAt(object.all, '$.all')
   if (Object.hasOwn(object, 'firstParent')) result.firstParent = booleanAt(object.firstParent, '$.firstParent')
@@ -96,6 +97,7 @@ function parseInput(value: unknown): GitGraphQuery {
     result.glob = arrayAt(object.glob, '$.glob').map((item, index) => stringAt(item, `$.glob[${index}]`))
     if (result.glob.length > MAX_BRANCH_FILTER) fail('$.glob', `at most ${MAX_BRANCH_FILTER} patterns`)
   }
+  if (Object.hasOwn(object, 'hiddenRemotes')) result.hiddenRemotes = stringListAt(object.hiddenRemotes, '$.hiddenRemotes')
   if (Object.hasOwn(object, 'branches')) {
     const branches = arrayAt(object.branches, '$.branches').map((item, index) => stringAt(item, `$.branches[${index}]`))
     if (branches.length > MAX_BRANCH_FILTER) fail('$.branches', `at most ${MAX_BRANCH_FILTER} branch names`)
@@ -387,6 +389,41 @@ function parseCompareResult(value: unknown): import('./domain.ts').GitGraphCompa
     changes: arrayAt(object.changes, '$.changes').map((entry, index) => parseFileChange(entry, `$.changes[${index}]`)),
   }
 }
+
+function remoteConfig(value: unknown): GitGraphRemoteConfig {
+  const o = objectAt(value, 'remote')
+  rejectUnknown(o, ['name', 'url', 'pushUrl'], 'remote')
+  return { name: stringAt(o.name, 'name'), url: nullableStringAt(o.url, 'url'), pushUrl: nullableStringAt(o.pushUrl, 'pushUrl') }
+}
+const remoteActionSchema: TypertSchema<GitGraphRemoteAction> = { parse(value) {
+  const o = objectAt(value, '$')
+  const action = o.action
+  switch (action) {
+    case 'list':
+      rejectUnknown(o, ['action'], '$')
+      return { action }
+    case 'add':
+      rejectUnknown(o, ['action', 'remote', 'fetch'], '$')
+      return { action, remote: remoteConfig(o.remote), fetch: booleanAt(o.fetch, 'fetch') }
+    case 'edit':
+      rejectUnknown(o, ['action', 'remote', 'previous'], '$')
+      return { action, remote: remoteConfig(o.remote), previous: remoteConfig(o.previous) }
+    case 'prune': case 'remove':
+      rejectUnknown(o, ['action', 'name'], '$')
+      return { action, name: stringAt(o.name, 'name') }
+    case 'fetch':
+      rejectUnknown(o, ['action', 'name', 'prune', 'pruneTags'], '$')
+      return { action, name: nullableStringAt(o.name, 'name'), prune: booleanAt(o.prune, 'prune'), pruneTags: booleanAt(o.pruneTags, 'pruneTags') }
+    default: return fail('action', 'a remote operation')
+  }
+} }
+const remoteSettingsSchema: TypertSchema<GitGraphRemoteSettings> = { parse(value) {
+  const o = objectAt(value, '$')
+  rejectUnknown(o, ['remotes', 'fetchAndPrune', 'fetchAndPruneTags', 'prune', 'pruneTags'], '$')
+  return { remotes: arrayAt(o.remotes, 'remotes').map(remoteConfig),
+    fetchAndPrune: booleanAt(o.fetchAndPrune, 'fetchAndPrune'), fetchAndPruneTags: booleanAt(o.fetchAndPruneTags, 'fetchAndPruneTags'),
+    prune: booleanAt(o.prune, 'prune'), pruneTags: booleanAt(o.pruneTags, 'pruneTags') }
+} }
 
 const gitGraphCommitTargetSchema: TypertSchema<GitGraphCommitTarget> = { parse(value) {
   const input = objectAt(value, '$')
@@ -989,6 +1026,11 @@ export const gitGraphCheckoutInvocation = createGitGraphInvocation({
   method: 'checkout', inputSymbol: 'GitGraphCheckoutRequest', resultSymbol: 'GitGraphCheckoutResult',
   schemas: { input: repositoryRequestSchema(gitGraphCheckoutRequestSchema), result: gitGraphCheckoutResultSchema, sessionId: sessionIdSchema },
 })
+export const gitGraphRemoteOperationInvocation = createGitGraphInvocation({
+  method: 'remoteOperation', inputSymbol: 'GitGraphRemoteAction', resultSymbol: 'GitGraphRemoteSettings',
+  schemas: { input: repositoryRequestSchema(remoteActionSchema), result: remoteSettingsSchema, sessionId: sessionIdSchema },
+})
+
 export const gitGraphCheckoutCommitInvocation = createGitGraphInvocation({
   method: 'checkoutCommit', inputSymbol: 'GitGraphCommitTarget', resultSymbol: 'GitGraphCommitTarget',
   schemas: { input: repositoryRequestSchema(gitGraphCommitTargetSchema), result: gitGraphCommitTargetSchema, sessionId: sessionIdSchema },
@@ -1043,6 +1085,7 @@ export const gitGraphDescriptors = [
   gitGraphCompareInvocation,
   gitGraphMetadataInvocation,
   gitGraphCheckoutInvocation,
+  gitGraphRemoteOperationInvocation,
   gitGraphCheckoutCommitInvocation,
   gitGraphTrackingCheckoutInvocation,
   gitGraphCreateBranchInvocation,

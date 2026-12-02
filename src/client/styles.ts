@@ -737,6 +737,15 @@ button.dsh-git-graph-related-hash:hover { text-decoration: underline; }
   color: var(--git-graph-text);
   box-shadow: 0 18px 44px color-mix(in srgb, #000 45%, transparent);
 }
+.dsh-git-graph-remote-settings { padding: 4px 10px 12px; }
+.dsh-git-graph-remote-settings h3 { margin: 4px 0 8px; font-size: inherit; }
+.dsh-git-graph-remote-settings table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-bottom: 6px; }
+.dsh-git-graph-remote-settings th, .dsh-git-graph-remote-settings td { text-align: left; padding: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-git-graph-remote-settings th:nth-child(3) { width: 42px; }
+.dsh-git-graph-remote-settings th:last-child { width: 58px; }
+.dsh-git-graph-remote-settings tr[data-remote-name] { border-top: 1px solid var(--git-graph-border); }
+.dsh-git-graph-remote-actions { display: grid; grid-template-columns: repeat(2, 1fr); }
+.dsh-git-graph-remote-settings svg { width: 14px; height: 14px; vertical-align: middle; }
 dialog.dsh-git-graph-dialog { margin: auto; padding: 0; }
 dialog.dsh-git-graph-dialog::backdrop { background: color-mix(in srgb, #000 42%, transparent); }
 .dsh-git-graph-dialog-form { display: flex; flex-direction: column; min-height: 0; }

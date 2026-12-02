@@ -1,3 +1,4 @@
+import type { GitGraphRemoteAction, GitGraphRemoteSettings } from '../domain.ts'
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent as ReactFormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type UIEvent as ReactUIEvent } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -16,6 +17,7 @@ import { BUILD_ID } from './build-info.ts'
 import { RichMessage } from './RichMessage.tsx'
 import { highlightedLine, syntaxLanguage } from './highlight.tsx'
 import { css } from './styles.ts'
+import { fetchIcon, RemoteFeedback, RemoteSettings, useRemoteSettings } from './RemoteSettings.tsx'
 import { NS, type GitGraphTranslate } from './locales.ts'
 
 interface GitGraphReaders {
@@ -30,6 +32,7 @@ interface GitGraphReaders {
   readonly metadata: (signal: AbortSignal) => Promise<RemoteResult<GitGraphMetadata>>
   readonly checkout: (request: GitGraphCheckoutRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphCheckoutResult>>
   readonly checkoutCommit?: (request: GitGraphCommitTarget, signal: AbortSignal) => Promise<RemoteResult<GitGraphCommitTarget>>
+  readonly remoteOperation?: (request: GitGraphRemoteAction, signal: AbortSignal) => Promise<RemoteResult<GitGraphRemoteSettings>>
   readonly trackingCheckout?: (request: GitGraphTrackingCheckoutRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphTrackingCheckoutResult>>
   readonly createBranch?: (request: GitGraphCreateBranchRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphCreateBranchResult>>
   readonly addTag?: (request: GitGraphAddTagRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphAddTagResult>>
@@ -4218,7 +4221,7 @@ interface RepositoryControls {
   readonly openWorkspacePath?: ((path: string, signal: AbortSignal) => Promise<RemoteResult<unknown>>) | undefined
 }
 
-function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorkingTree, readWorkingTreeFile, compare, metadata, avatars: readAvatars, checkout, checkoutCommit, trackingCheckout, createBranch, addTag, deleteTag, archiveTag, pushTag, renameBranch,
+function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorkingTree, readWorkingTreeFile, compare, metadata, avatars: readAvatars, checkout, checkoutCommit, remoteOperation, trackingCheckout, createBranch, addTag, deleteTag, archiveTag, pushTag, renameBranch,
   canOpenWorkspacePath, openWorkspacePath,
   repository, unselected = false, autoSelectFirst = true, repositories, ignored = [], scanDepth = 0, scanning = false,
   addError, addPending = false, listingError, refreshRepositories, repositoryFocus = 0, onDepth, onScan, onClearAddError,
@@ -4510,10 +4513,11 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       ...(globs.length > 0 ? { glob: globs } : {}),
       ...(refs.length === 0 ? {} : { branches: [...refs] }),
       ...(locate ? { locate: true as const } : {}),
+      ...(display.hiddenRemotes.length ? { hiddenRemotes: [...display.hiddenRemotes] } : {}),
       ...(display.historyReflog ? { reflog: true } : {}),
       sort,
     }
-  }, [display.historyReflog, firstParent, includeAll, sort])
+  }, [display.hiddenRemotes, display.historyReflog, firstParent, includeAll, sort])
 
   const load = useCallback(async (request: GitGraphQuery, options: LoadOptions = {}) => {
     if (options.locate === undefined) protectLocateSelection.current = false
@@ -4598,6 +4602,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     refreshWaiter.current = resolve
     refresh()
   }), [refresh])
+  const remoteControls = useRemoteSettings(remoteOperation, snapshot !== undefined && snapshot.state !== 'not-git', readRevision, refresh)
   const refreshAll = () => { refreshRepositories(); refresh() }
 
   useLayoutEffect(() => {
@@ -6621,7 +6626,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     ? repositoryTitle(selectedRepository) : snapshot?.path ?? repositoryLabel
   const menuRepositories: GitGraphRepositories = repositories !== undefined && Array.isArray(repositories.repositories)
     ? repositories : { workspace: '', main: null, repositories: [] }
-  const writePending = checkoutPending !== undefined || trackingPending || createPending || tagPending || tagPushPending || renamePending
+  const writePending = remoteControls.pending || checkoutPending !== undefined || trackingPending || createPending || tagPending || tagPushPending || renamePending
   const branchLabel = snapshot?.branch ?? (snapshot?.head ? t('commit.detachedAt', { hash: shortHash(snapshot.head) }) : t('branch.detached'))
   const statusLabel = unselected ? t('repository.none')
     : snapshot === undefined ? t('status.loadingWorkspace')
@@ -6684,6 +6689,9 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           )}
         </div>
         <div className={css.toolbarActions} role="toolbar" aria-label={t('toolbar.aria')}>
+          {remoteOperation && snapshot !== undefined && snapshot.state !== 'not-git' && <button type="button" className={css.iconButton}
+            data-fetch-all title={t(remoteControls.settings?.fetchAndPrune ? 'remote.fetchAllPrune' : 'remote.fetchAll')}
+            disabled={writePending} onClick={() => void remoteControls.run('fetchAll')}>{fetchIcon}</button>}
           <button ref={findTrigger} type="button" className={css.iconButton} onClick={() => { if (findOpen) closeFind(); else setFindOpen(true) }}
             aria-expanded={findOpen} title={t('toolbar.find')} aria-label={t('toolbar.find')}><SearchGlyph /></button>
           <button type="button" className={css.filterButton} data-git-graph-dropdown-trigger onClick={event => { sheetTrigger.current = event.currentTarget; setSheet(current => current === 'filter' ? undefined : 'filter') }} aria-expanded={sheet === 'filter'} aria-haspopup="dialog" title={t('filter.title')}>
@@ -6745,6 +6753,9 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
               <button type="button" className={css.iconButton} onClick={() => setSheet(undefined)} title={t('common.close')} aria-label={t('common.close')}><CloseGlyph /></button>
             </div>
             <div className={css.dropdownBody}>
+              {remoteOperation && <RemoteSettings controls={remoteControls} t={t} hidden={display.hiddenRemotes} onToggle={name =>
+                setDisplay(current => ({ ...current, hiddenRemotes: current.hiddenRemotes.includes(name)
+                  ? current.hiddenRemotes.filter(item => item !== name) : [...current.hiddenRemotes, name] }))} />}
               <SettingsPanel settings={display} onChange={next => {
                 const initialChanged = next.historyInitial !== display.historyInitial
                 const reflogChanged = next.historyReflog !== display.historyReflog
@@ -6815,6 +6826,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         {error !== undefined && <div className={css.error} role="alert">{t('error.graph', { message: error })}<button type="button" className={css.secondaryButton} onClick={() => void refresh()} disabled={loading}>{t('common.retry')}</button></div>}
         {externalOpenError !== undefined && <div className={css.error} role="alert" data-external-open-error>{externalOpenError}
           <button type="button" className={css.secondaryButton} onClick={() => setExternalOpenError(undefined)}>{t('common.close')}</button></div>}
+        {!remoteControls.dismissed && (remoteControls.pending || remoteControls.error) && <RemoteFeedback controls={remoteControls} t={t} />}
         {checkoutError !== undefined && <div className={css.error} role="alert" data-checkout-feedback="failed">{t(detaching ? 'commit.checkoutFailed' : 'branch.checkoutFailed', { message: checkoutError })}</div>}
         {checkoutReadFailed && <div className={css.error} role="alert" data-checkout-feedback="read-failed">{t('branch.checkoutReadFailed')}</div>}
         {createReadFailed && <div className={css.error} role="alert" data-create-branch-feedback="read-failed">{t('createBranch.readFailed')}</div>}

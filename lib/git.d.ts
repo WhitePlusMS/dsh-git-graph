@@ -1,3 +1,4 @@
+import type { GitGraphRemoteAction, GitGraphRemoteSettings } from './domain.js';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphBranch, GitGraphCommitTarget, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphDiffHunk, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphInput, GitGraphMetadata, GitGraphDeleteTagRequest, GitGraphArchiveTagRequest, GitGraphPushTagRequest, GitGraphDeleteTagResult, GitGraphArchiveTagResult, GitGraphPushTagResult, GitGraphRepositories, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryId, GitGraphSignature, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTagConfig, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTree, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from './domain.js';
@@ -217,6 +218,7 @@ export declare function createBranch(ctx: Context, root: string, request: GitGra
 export declare function addTag(ctx: Context, root: string, request: GitGraphAddTagRequest, signal: AbortSignal): Promise<GitGraphAddTagResult>;
 /** Remove ANSI controls and URL userinfo before a Git reason reaches the UI. */
 export declare function sanitizePushReason(error: unknown): string;
+export declare function runRemoteOperation(ctx: Context, root: string, input: GitGraphRemoteAction, signal: AbortSignal): Promise<GitGraphRemoteSettings>;
 export declare function deleteTag(ctx: Context, root: string, request: GitGraphDeleteTagRequest, signal: AbortSignal): Promise<GitGraphDeleteTagResult>;
 export declare function archiveTag(ctx: Context, root: string, request: GitGraphArchiveTagRequest, signal: AbortSignal): Promise<GitGraphArchiveTagResult>;
 export declare function pushTag(ctx: Context, root: string, request: GitGraphPushTagRequest, signal: AbortSignal): Promise<GitGraphPushTagResult>;

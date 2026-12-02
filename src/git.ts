@@ -1,3 +1,4 @@
+import type { GitGraphRemoteAction, GitGraphRemoteSettings } from './domain.ts'
 /**
  * Host-side Git adapter. The only process seam is ctx.subprocess; no shell
  * interpolation is used, so a repository path never becomes command text.
@@ -247,7 +248,8 @@ function outputOf(handle: SubprocessHandle, stream: 'stdout' | 'stderr'): string
 interface GitRunOptions {
   /** Signed tag creation must use the user's normal Git signing configuration. */
   readonly allowSignedTag?: boolean
-  /** Only the explicit push-tag path may reach a configured transport. */
+  /** Fetch and remote prune also support Git’s native HTTP and git transports. */
+  readonly fetchTransport?: boolean
   readonly allowTransport?: boolean
   /** Local transport may leave a helper holding a pipe after the ref is updated. */
   readonly graceMs?: number
@@ -294,9 +296,9 @@ async function runGitWithOptions<T>(
         ...GIT_LOCAL_ENV,
         GIT_CONFIG_COUNT: '0',
         GIT_NO_LAZY_FETCH: '1',
-        // Reads stay strictly local. The explicit UI push is the only command
+        // Reads stay strictly local. Only explicit UI network operations are
         // allowed to reach a configured remote, and only over these transports.
-        GIT_ALLOW_PROTOCOL: options.allowTransport === true ? 'file:https:ssh' : '',
+        GIT_ALLOW_PROTOCOL: options.fetchTransport ? 'file:http:https:ssh:git' : options.allowTransport === true ? 'file:https:ssh' : '',
         GIT_TERMINAL_PROMPT: '0',
         ...(options.allowTransport === true ? { SSH_ASKPASS_REQUIRE: 'never' } : {}),
         LC_ALL: 'C',
@@ -607,7 +609,11 @@ export async function loadGitGraph(
   const remotes = remoteResult.stdout.split(/\r?\n/u).filter(name => name.length > 0)
   // Listed once per snapshot so the Client can jump to a branch tip and focus
   // exactly that branch without running any write command of its own.
-  const branches = await loadBranches(ctx, cwd, statusInfo.branch, exec.signal)
+  const hidden = new Set(validated.hiddenRemotes)
+  const owners = [...remotes].sort((a, b) => b.length - a.length)
+  const visibleRemote = (name: string) => !hidden.has(owners.find(remote => name.startsWith(remote + '/')) ?? '')
+  const branches = (await loadBranches(ctx, cwd, statusInfo.branch, exec.signal))
+    .filter(branch => branch.kind !== 'remote' || visibleRemote(branch.name))
   const orderFlag = validated.sort === 'author-date' ? '--author-date-order'
     : validated.sort === 'topological' ? '--topo-order'
     : '--date-order'
@@ -638,7 +644,9 @@ export async function loadGitGraph(
   }
   const refArgs = nameFilterActive
     ? [...new Set(selectedBranches.map(branch => branch.hash))]
-    : validated.all ? ['--all'] : []
+    : !validated.all ? [] : hidden.size === 0 ? ['--all'] : [
+      '--branches', '--tags', ...branches.filter(branch => branch.kind === 'remote').map(branch => branch.hash), ...(head ? [head] : []),
+    ]
   // Older stash entries live only in the refs/stash reflog. Add their exact
   // commits to the same walk so they appear as graph nodes without one Git
   // process per node. Branch-filtered views deliberately keep their scope.
@@ -703,7 +711,10 @@ export async function loadGitGraph(
       throw error
     }
   }
-  const liveHistory = parseGitLog(log.stdout, searching)
+  const records = parseGitLog(log.stdout, searching)
+  const liveHistory = hidden.size === 0 ? records : records.map(commit => ({
+    ...commit, refs: commit.refs.filter(ref => ref.kind !== 'remote' || visibleRemote(ref.name)),
+  }))
   // Exact and glob histories use pinned tips. The ordinary view keeps Git's
   // live decorations so a ref moved before --all was read still has a label.
   const baseHistory = nameFilterActive ? pinBranchTips(liveHistory, branches, head) : liveHistory
@@ -2211,6 +2222,84 @@ function validatePushRemotes(requested: readonly string[], configured: readonly 
     remotes.push(remote)
   }
   return remotes
+}
+
+/** The settings widget shows configured URLs, including a distinct optional push URL. */
+async function readRemoteSettings(ctx: Context, root: string, signal: AbortSignal): Promise<GitGraphRemoteSettings> {
+  const [names, urls, preferences] = await Promise.all([
+    checkoutGit(ctx, root, ['remote'], signal),
+    checkoutGit(ctx, root, ['config', '--local', '--null', '--get-regexp', '^remote\\..*\\.(url|pushurl)$'], signal, [0, 1]),
+    checkoutGit(ctx, root, ['config', '--null', '--type=bool', '--get-regexp', '^git-graph\\.(repository\\.fetchandprune(tags)?|dialog\\.[fF]etch[rR]emote\\.prune(tags)?)$'], signal, [0, 1]),
+  ])
+  const entries = (output: string) => new Map(output.split('\0').filter(Boolean).map(record => {
+    const split = record.indexOf('\n')
+    return [record.slice(0, split), record.slice(split + 1)] as const
+  }))
+  const config = entries(urls.stdout)
+  const flags = new Map([...entries(preferences.stdout)].map(([key, value]) => [key.toLowerCase(), value === 'true']))
+  return {
+    remotes: names.stdout.split(/\r?\n/u).filter(Boolean).map(name => ({
+      name, url: config.get('remote.' + name + '.url') ?? null, pushUrl: config.get('remote.' + name + '.pushurl') ?? null,
+    })),
+    fetchAndPrune: flags.get('git-graph.repository.fetchandprune') ?? false,
+    fetchAndPruneTags: flags.get('git-graph.repository.fetchandprunetags') ?? false,
+    prune: flags.get('git-graph.dialog.fetchremote.prune') ?? false,
+    pruneTags: flags.get('git-graph.dialog.fetchremote.prunetags') ?? false,
+  }
+}
+
+export async function runRemoteOperation(ctx: Context, root: string, input: GitGraphRemoteAction,
+  signal: AbortSignal): Promise<GitGraphRemoteSettings> {
+  const current = await readRemoteSettings(ctx, root, signal)
+  if (input.action === 'list') return current
+  const run = (args: string[], network = false) => checkoutGit(ctx, root, args, signal, [0], {
+    allowTransport: network, fetchTransport: network, graceMs: 100,
+  })
+  // Lookup before passing a destination to Git: a fetch action selects a name, never a URL.
+  const selectedName = input.action === 'edit' ? input.previous.name : input.action === 'add' ? null : input.name
+  const selected = current.remotes.find(remote => remote.name === selectedName)
+  if (selectedName !== null && (!selected || selectedName.startsWith('-'))) throw new GitGraphError('所选远端已失效，请刷新')
+  if (input.action === 'add' || input.action === 'edit') {
+    const { name, url, pushUrl } = input.remote
+    if (!name || name.startsWith('-') || /[\x00-\x20\x7f]/u.test(name)) throw new GitGraphError('远端名称无效')
+    for (const value of [url, pushUrl]) {
+      if (value !== null && (!value || value.startsWith('-') || /[\0\r\n]/u.test(value))) throw new GitGraphError('远端 URL 无效')
+    }
+    if (input.action === 'add') {
+      if (url === null) throw new GitGraphError('请输入 Fetch URL')
+      await run(['remote', 'add', name, url])
+      if (pushUrl !== null) await run(['remote', 'set-url', name, '--push', pushUrl])
+      if (input.fetch) await run(['fetch', name], true)
+    } else {
+      const old = input.previous
+      if (selected?.url !== old.url || selected.pushUrl !== old.pushUrl) throw new GitGraphError('远端配置已改变，请重新打开编辑框')
+      if (old.name !== name) await run(['remote', 'rename', old.name, name])
+      const setUrl = async (previous: string | null, next: string | null, push: boolean) => {
+        if (previous === next) return
+        const args = ['remote', 'set-url', ...(push ? ['--push'] : []), name]
+        // set-url takes a regular expression for the old URL. Match exactly the URL shown in the form.
+        const exact = previous === null ? '' : '^' + previous.replace(/[.*+?^$(){}|[\]\\]/gu, '\\$&') + '$'
+        if (next === null) args.push('--delete', exact)
+        else if (previous === null) args.push('--add', next)
+        else args.push(next, exact)
+        await run(args)
+      }
+      await setUrl(old.url, url, false)
+      await setUrl(old.pushUrl, pushUrl, true)
+    }
+  } else if (input.action === 'fetch') {
+    if (input.pruneTags && !input.prune) throw new GitGraphError('获取时清理 Tag 需要同时启用 Prune')
+    if (input.pruneTags) {
+      const version = (await run(['--version'])).stdout.match(/git version (\d+)\.(\d+)/u)
+      if (version && (Number(version[1]) < 2 || (Number(version[1]) === 2 && Number(version[2]) < 17))) {
+        throw new GitGraphError('Prune Tags 需要 Git 2.17 或更高版本')
+      }
+    }
+    await run(['fetch', input.name ?? '--all', ...(input.prune ? ['--prune'] : []), ...(input.pruneTags ? ['--prune-tags'] : [])], true)
+  } else {
+    await run(['remote', input.action, input.name], input.action === 'prune')
+  }
+  return readRemoteSettings(ctx, root, signal)
 }
 
 /** Recheck the tag object selected in the graph before acting on its name. */

@@ -2,6 +2,14 @@
 
 2026-11-28 复核。DSH 插件基线是 [v0.7.2](https://github.com/WhitePlusMS/dsh-git-graph/releases/tag/v0.7.2)，本地 `master` 的后续提交 `77ab93b` 只更新安装文档。参考项目是 [mhutchie 的 VS Code Git Graph v1.30.0](https://github.com/mhutchie/vscode-git-graph/releases/tag/v1.30.0)，扩展 ID 为 `mhutchie.git-graph`。旧版分析见 [v0.6.2 对照和 v0.5.3 历史快照](https://github.com/WhitePlusMS/dsh-git-graph/blob/77ab93b3228befeb7c910aba6b90b41aec4d247c/docs/FEATURE_GAP_VS_VSCODE.md)。
 
+## 阶段 9.1 · 远端配置与 Fetch
+
+开发版复现 v1.30.0 的两个入口。顶栏下载图标直接获取所有远端；设置中的远端表显示名称、Fetch URL、Push URL 和操作。名称旁的眼睛只改变仓库图的显示。每个远端依次提供获取、清理、编辑和删除。新增远端默认立即获取，Push URL 留空时回退到 Fetch URL。刷新图谱只读本地数据。
+
+单远端 Fetch 确认框有独立的 Prune 与 Prune Tags 复选框。只选 Prune Tags 会报错。独立 Prune 有确认，执行 Git 的 remote prune 命令。按上游源码，这里没有预览清单或额外的 Tag 确认框。DSH 通过同名 Git 配置项承接 VS Code 的四个设置：`git-graph.repository.fetchAndPrune`、`git-graph.repository.fetchAndPruneTags`、`git-graph.dialog.fetchRemote.prune`、`git-graph.dialog.fetchRemote.pruneTags`，四项均默认关闭。
+
+[上游设置控件](https://github.com/mhutchie/vscode-git-graph/blob/881a9e613045bacbbadf8940f6b6c5b8bd699335/web/settingsWidget.ts#L385-L450) · [上游 Git 命令](https://github.com/mhutchie/vscode-git-graph/blob/881a9e613045bacbbadf8940f6b6c5b8bd699335/src/dataSource.ts#L602-L672) · [浏览器验收用例](../scripts/acceptance/remote-operations.mjs)
+
 ## 阶段 8.3 · 检出历史提交
 
 右键提交行或图节点，在「创建分支」后选择「检出此提交…」。默认先确认目标短 Hash 和游离 HEAD 状态；勾选「总是接受」并确认后，同一浏览器的后续检出可直接执行。顶栏显示游离 HEAD 和短 Hash，双击本地分支标签即可返回。Host 在所选仓库校验完整提交对象并回读 HEAD，Git 自行检查工作区和索引能否安全切换。 [上游菜单](https://github.com/mhutchie/vscode-git-graph/blob/881a9e613045bacbbadf8940f6b6c5b8bd699335/web/main.ts) · [浏览器验收用例](../scripts/acceptance/checkout-commit.mjs)

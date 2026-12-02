@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { afterAll, describe, expect, it } from 'vitest'
-import { addTag, checkoutCommit, deleteTag, GitAddTagError, GitPushTagError, GitRenameBranchError, loadTagConfig, pushTag, renameBranch } from '../src/git.ts'
+import { runRemoteOperation, addTag, checkoutCommit, deleteTag, GitAddTagError, GitPushTagError, GitRenameBranchError, loadTagConfig, pushTag, renameBranch } from '../src/git.ts'
 
 const workspace = mkdtempSync(join(tmpdir(), 'dsh-graph-tag-rename-'))
 const signal = new AbortController().signal
@@ -82,6 +82,23 @@ function realSubprocess(beforeSpawn?: (spec: SubprocessSpawnSpec) => void, calls
 async function rejected<T>(promise: Promise<T>): Promise<unknown> {
   return promise.then(() => { throw new Error('expected rejection') }, (cause: unknown) => cause)
 }
+
+describe('remote configuration and fetch defaults', () => {
+  it('keeps the four defaults independent and rejects a stale edit or an unconfigured fetch destination', async () => {
+    const repo = initRepo('remote-settings')
+    const { ctx } = realSubprocess()
+    git(repo, ['config', 'git-graph.repository.fetchAndPrune', 'true'])
+    git(repo, ['config', 'git-graph.dialog.fetchRemote.pruneTags', 'true'])
+    const empty = await runRemoteOperation(ctx, repo, { action: 'list' }, signal)
+    expect(empty).toEqual({ remotes: [], fetchAndPrune: true, fetchAndPruneTags: false, prune: false, pruneTags: true })
+    const remote = { name: 'origin', url: 'example.git', pushUrl: null }
+    await runRemoteOperation(ctx, repo, { action: 'add', remote, fetch: false }, signal)
+    git(repo, ['remote', 'set-url', 'origin', 'changed.git'])
+    await expect(runRemoteOperation(ctx, repo, { action: 'edit', previous: remote, remote: { ...remote, name: 'renamed' } }, signal)).rejects.toThrow()
+    expect(git(repo, ['remote'])).toBe('origin')
+    await expect(runRemoteOperation(ctx, repo, { action: 'fetch', name: 'somewhere.git', prune: false, pruneTags: false }, signal)).rejects.toThrow()
+  })
+})
 
 afterAll(() => rmSync(workspace, { recursive: true, force: true }))
 

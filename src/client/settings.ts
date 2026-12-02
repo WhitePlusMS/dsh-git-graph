@@ -57,6 +57,7 @@ export interface GitGraphDisplaySettings {
   readonly menuCopySubject: boolean
   readonly menuCompare: boolean
   readonly menuCompareWorktree: boolean
+  readonly hiddenRemotes: readonly string[]
   readonly menuHide: boolean
 }
 
@@ -89,6 +90,7 @@ export const DEFAULT_DISPLAY_SETTINGS: GitGraphDisplaySettings = {
   menuCopySubject: true,
   menuCompare: true,
   menuCompareWorktree: true,
+  hiddenRemotes: [],
   menuHide: true,
 }
 
@@ -155,6 +157,7 @@ export function loadDisplaySettings(path: string): GitGraphDisplaySettings {
       menuCopySubject: bool(parsed.menuCopySubject, DEFAULT_DISPLAY_SETTINGS.menuCopySubject),
       menuCompare: bool(parsed.menuCompare, DEFAULT_DISPLAY_SETTINGS.menuCompare),
       menuCompareWorktree: bool(parsed.menuCompareWorktree, DEFAULT_DISPLAY_SETTINGS.menuCompareWorktree),
+      hiddenRemotes: Array.isArray(parsed.hiddenRemotes) ? parsed.hiddenRemotes.filter((name: unknown): name is string => typeof name === 'string') : [],
       menuHide: bool(parsed.menuHide, DEFAULT_DISPLAY_SETTINGS.menuHide),
     }
   } catch {

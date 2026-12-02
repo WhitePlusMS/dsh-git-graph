@@ -1,3 +1,4 @@
+import type { GitGraphRemoteAction, GitGraphRemoteSettings } from './domain.js';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
@@ -36,6 +37,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
         'gitGraph/push-tag-missing': Record<string, never>;
         'gitGraph/push-tag-moved': Record<string, never>;
         'gitGraph/invalid-push-remote': Record<string, never>;
+        'gitGraph/remote-operation-failed': Record<string, never>;
         'gitGraph/delete-tag-failed': Record<string, never>;
         'gitGraph/push-tag-failed': Record<string, never>;
         'gitGraph/invalid-rename-target': Record<string, never>;
@@ -109,6 +111,7 @@ export declare class GitGraphRemoteService extends TypertRemoteService {
     addTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphAddTagRequest>, signal: AbortSignal): Promise<GitGraphAddTagResult>;
     /** Resolve the chosen worktree again before each operation, including nested repositories. */
     private operationRoot;
+    remoteOperation(agent: Agent, request: GitGraphRepositoryRequest<GitGraphRemoteAction>, signal: AbortSignal): Promise<GitGraphRemoteSettings>;
     deleteTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphDeleteTagRequest>, signal: AbortSignal): Promise<GitGraphDeleteTagResult>;
     archiveTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphArchiveTagRequest>, signal: AbortSignal): Promise<GitGraphArchiveTagResult>;
     pushTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphPushTagRequest>, signal: AbortSignal): Promise<GitGraphPushTagResult>;

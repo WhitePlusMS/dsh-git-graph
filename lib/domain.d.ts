@@ -103,6 +103,7 @@ export interface GitGraphInput {
      * Exact full branch refs to restrict history to (OR). Local and remote refs
      * can share the same display name.
      */
+    readonly hiddenRemotes?: string[];
     readonly branches?: string[];
     /**
      * Strict intent for a branch-context **Focus and locate** action. Ordinary
@@ -292,6 +293,37 @@ export declare function branchRef(branch: Pick<GitGraphBranch, 'kind' | 'name'>)
 export declare function localBranchNameFromRef(ref: string): string | null;
 /** Request body for `gitGraph/checkout`: only an exact local branch ref. */
 /** A complete object ID captured from a commit row, never a ref or revision expression. */
+export interface GitGraphRemoteConfig {
+    readonly name: string;
+    readonly url: string | null;
+    readonly pushUrl: string | null;
+}
+export interface GitGraphRemoteSettings {
+    readonly remotes: readonly GitGraphRemoteConfig[];
+    readonly fetchAndPrune: boolean;
+    readonly fetchAndPruneTags: boolean;
+    readonly prune: boolean;
+    readonly pruneTags: boolean;
+}
+export type GitGraphRemoteAction = {
+    readonly action: 'list';
+} | {
+    readonly action: 'add';
+    readonly remote: GitGraphRemoteConfig;
+    readonly fetch: boolean;
+} | {
+    readonly action: 'edit';
+    readonly previous: GitGraphRemoteConfig;
+    readonly remote: GitGraphRemoteConfig;
+} | {
+    readonly action: 'remove' | 'prune';
+    readonly name: string;
+} | {
+    readonly action: 'fetch';
+    readonly name: string | null;
+    readonly prune: boolean;
+    readonly pruneTags: boolean;
+};
 export interface GitGraphCommitTarget {
     readonly hash: string;
 }
