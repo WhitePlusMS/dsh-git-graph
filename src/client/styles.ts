@@ -742,8 +742,9 @@ button.dsh-git-graph-related-hash:hover { text-decoration: underline; }
 .dsh-git-graph-remote-settings table { width: 100%; border-collapse: collapse; text-align: center; white-space: nowrap; }
 .dsh-git-graph-remote-settings :is(th,td) { padding: 3px 5px; }
 .dsh-git-graph-remote-settings td[title] { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
-.dsh-git-graph-remote-settings td[rowspan]:first-child { text-align: left; overflow-wrap: anywhere; white-space: normal; }
+.dsh-git-graph-remote-settings td[rowspan]:first-child { text-align: left; white-space: nowrap; }
 .dsh-git-graph-remote-settings tr[data-remote-name] { border-top: 1px solid var(--git-graph-border); }
+.dsh-git-graph-remote-settings .remote-name { display: inline-block; max-width: 16ch; vertical-align: middle; overflow: hidden; text-overflow: ellipsis; }
 .dsh-git-graph-remote-actions { display: grid; grid-template-columns: repeat(2, 17px); justify-content: center; gap: 2px 4px; }
 .dsh-git-graph-remote-settings button { color: inherit; cursor: pointer; font: inherit; }
 .dsh-git-graph-remote-settings .dsh-git-graph-icon-button { width: 17px; height: 17px; min-width: 0; padding: 0; border: 0; background: transparent; opacity: .75; }
@@ -778,7 +779,9 @@ dialog[data-remote-dialog] .dsh-git-graph-dialog-body { width: 360px; max-width:
 dialog[data-remote-dialog] .dsh-git-graph-dialog-body:empty { display: none; }
 dialog[data-remote-dialog] .dsh-git-graph-dialog-field { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; margin-top: 8px; }
 dialog[data-remote-dialog] input[type=text] { min-height: 0; padding: 4px 6px; border-radius: 3px; background: rgb(128 128 128 / 10%); }
-dialog[data-remote-dialog] input[type=checkbox] { width: 14px; height: 14px; margin: 0; }
+dialog[data-remote-dialog] input[type=checkbox] { appearance: none; position: relative; box-sizing: content-box; width: 15px; height: 15px; margin: 0; padding: 0; border: 1px solid rgb(128 128 128 / 65%); border-radius: 3px; background: rgb(128 128 128 / 10%); color: inherit; cursor: pointer; }
+dialog[data-remote-dialog] input[type=checkbox]:checked::after { content: ''; position: absolute; left: 5px; top: 2px; width: 3px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+dialog[data-remote-dialog] label { cursor: pointer; }
 dialog[data-remote-dialog] .dsh-git-graph-dialog-check { grid-column: 1 / -1; align-items: center; margin-top: 8px; gap: 5px; }
 dialog[data-remote-dialog] .remote-info { display: inline-flex; cursor: help; opacity: .75; }
 dialog[data-remote-dialog] .remote-info svg { width: 15px; height: 15px; }

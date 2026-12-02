@@ -96,6 +96,9 @@ export async function checkRemoteOperations({ page, graph, frontend, frontendPat
     assert.equal(await dialog.locator('b i').textContent(), 'origin')
     assert.equal(await dialog.locator('.remote-info[title]').count(), 2)
     assert.equal(await row('origin').locator('td[title]').getAttribute('title'), 'Fetch URL: ' + alpha)
+    const nameFits = await row('origin').locator('.remote-name').evaluate(name =>
+      name.scrollWidth === name.clientWidth && getComputedStyle(name).whiteSpace === 'nowrap')
+    assert.ok(nameFits, 'short remote names remain visible on one line next to long URLs')
     const pane = await graph.boundingBox(), modal = await dialog.boundingBox()
     assert.ok(Math.abs(modal.x + modal.width / 2 - pane.x - pane.width / 2) < 2, 'dialog centered in the graph pane')
     await page.screenshot({ path: join(output, 'remote-fetch-dialog.png') })

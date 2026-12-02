@@ -180,7 +180,7 @@ export function RemoteSettings({ controls, hidden, onToggle, t }: { controls: Re
       <tbody>{settings.remotes.map(remote => <Fragment key={remote.name}>
         <tr data-remote-name={remote.name}><td rowSpan={2}><button type="button" className={css.iconButton} aria-pressed={!hidden.includes(remote.name)}
           title={t(hidden.includes(remote.name) ? 'remote.show' : 'remote.hide')} onClick={() => onToggle(remote.name)}>
-          {glyph(hidden.includes(remote.name) ? icons.eyeClosed : icons.eyeOpen)}</button>{remote.name}</td>
+          {glyph(hidden.includes(remote.name) ? icons.eyeClosed : icons.eyeOpen)}</button><span className="remote-name" title={remote.name}>{remote.name}</span></td>
           <td title={'Fetch URL: ' + (remote.url || t('remote.unset'))}>{remote.url || t('remote.unset')}</td><td>Fetch</td>
           <td rowSpan={2}><div className="dsh-git-graph-remote-actions">{(['fetch', 'prune', 'edit', 'remove'] as const).map((action, i) =>
             <button key={action} type="button" disabled={pending} className={css.iconButton} data-remote-action={action}
