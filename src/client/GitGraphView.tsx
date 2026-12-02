@@ -17,7 +17,7 @@ import { BUILD_ID } from './build-info.ts'
 import { RichMessage } from './RichMessage.tsx'
 import { highlightedLine, syntaxLanguage } from './highlight.tsx'
 import { css } from './styles.ts'
-import { FetchIcon, RemoteDialog, RemoteFeedback, RemoteSettings, useRemoteSettings } from './RemoteSettings.tsx'
+import { FetchIcon, RemoteDialog, RemoteFeedback, RemoteSettings, useRemoteSettings, type MergeForm } from './RemoteSettings.tsx'
 import { NS, type GitGraphTranslate } from './locales.ts'
 
 interface GitGraphReaders {
@@ -482,11 +482,12 @@ function CopyButton({ value, label, iconOnly = false, className, children, hint,
  * a wrapping row, so a fixed, measured surface is clamped inside the viewport
  * instead of inheriting row clipping.
  */
-function BranchContextMenu({ menu, canCheckout, canTrack, canRename, onFetchBranch, onPullBranch, onPushBranch, filterActive, checkoutPending, onFocus, onCheckout, onTrack, onRename, onFilter, onCopy, onClose }: {
+function BranchContextMenu({ menu, canCheckout, canTrack, canRename, onFetchBranch, onMerge, onPullBranch, onPushBranch, filterActive, checkoutPending, onFocus, onCheckout, onTrack, onRename, onFilter, onCopy, onClose }: {
   readonly menu: BranchMenuState
   readonly canCheckout: boolean
   readonly canTrack: boolean
   readonly onPushBranch: (() => void) | undefined
+  readonly onMerge: (() => void) | undefined
   readonly onPullBranch: (() => void) | undefined
   readonly onFetchBranch: (() => void) | undefined
   readonly canRename: boolean
@@ -503,7 +504,7 @@ function BranchContextMenu({ menu, canCheckout, canTrack, canRename, onFetchBran
   const t = useText()
   const root = useRef<HTMLDivElement>(null)
   const firstItem = useRef<HTMLButtonElement>(null)
-  const estimatedHeight = 12 + (3 + (canCheckout ? 1 : 0) + (canTrack ? 1 : 0) + (canRename ? 1 : 0) + (onFetchBranch ? 1 : 0) + (onPushBranch ? 1 : 0) + (onPullBranch ? 1 : 0)) * MENU_ITEM_HEIGHT
+  const estimatedHeight = 12 + (3 + (canCheckout ? 1 : 0) + (canTrack ? 1 : 0) + (canRename ? 1 : 0) + (onFetchBranch ? 1 : 0) + (onPushBranch ? 1 : 0) + (onPullBranch ? 1 : 0) + (onMerge ? 1 : 0)) * MENU_ITEM_HEIGHT
   const [position, setPosition] = useState(() => floatingPoint(
     menu.point.x + 2, menu.point.y + 2, MENU_WIDTH, estimatedHeight))
 
@@ -594,10 +595,12 @@ function BranchContextMenu({ menu, canCheckout, canTrack, canRename, onFetchBran
         data-branch-action="track" disabled={checkoutPending} onClick={onTrack}>{t('branch.trackCheckout')}</button>}
       {onFetchBranch && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
         data-branch-action="fetch-local" disabled={checkoutPending} onClick={onFetchBranch}>{t('remote.fetchBranch')}</button>}
-      {onPullBranch && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
-        data-branch-action="pull" disabled={checkoutPending} onClick={onPullBranch}>{t('remote.pullBranch')}</button>}
       {canRename && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
         data-branch-action="rename" disabled={checkoutPending} onClick={onRename}>{t('branch.rename')}</button>}
+      {onMerge && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
+        data-branch-action="merge" disabled={checkoutPending} onClick={onMerge}>{t('remote.merge')}</button>}
+      {onPullBranch && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
+        data-branch-action="pull" disabled={checkoutPending} onClick={onPullBranch}>{t('remote.pullBranch')}</button>}
       {onPushBranch && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
         data-branch-action="push" disabled={checkoutPending} onClick={onPushBranch}>{t('remote.pushBranch')}</button>}
       <button type="button" tabIndex={-1} className={css.contextMenuItem}
@@ -654,7 +657,7 @@ function CheckoutCommitDialog({ hash, onCancel, onConfirm }: {
  * selects the target, copies, or starts a read; copy targets the menu commit
  * and comparison always uses the still-selected commit as the baseline.
  */
-function CommitContextMenu({ menu, compareAvailable, compareWorkingAvailable, showCopyHash, showCopySubject, showCompare, showCompareWorking, showHide, onCopyHash, onCopySubject, onCompare, onCompareWorking, onHide, onAddTag, onCreateBranch, onCheckoutCommit, alwaysAccept, writePending, onClose }: {
+function CommitContextMenu({ menu, compareAvailable, compareWorkingAvailable, showCopyHash, showCopySubject, showCompare, showCompareWorking, showHide, onCopyHash, onCopySubject, onCompare, onCompareWorking, onHide, onAddTag, onCreateBranch, onMerge, onCheckoutCommit, alwaysAccept, writePending, onClose }: {
   readonly menu: CommitMenuState
   readonly compareAvailable: boolean
   readonly compareWorkingAvailable: boolean
@@ -668,6 +671,7 @@ function CommitContextMenu({ menu, compareAvailable, compareWorkingAvailable, sh
   readonly onCompare: () => void
   readonly onCompareWorking: () => void
   readonly onHide: () => void
+  readonly onMerge: (() => void) | undefined
   readonly onCheckoutCommit: (() => void) | undefined
   readonly alwaysAccept: boolean
   readonly writePending: boolean
@@ -678,7 +682,7 @@ function CommitContextMenu({ menu, compareAvailable, compareWorkingAvailable, sh
   const t = useText()
   const root = useRef<HTMLDivElement>(null)
   const firstItem = useRef<HTMLButtonElement>(null)
-  const itemCount = 2 + Number(onCheckoutCommit !== undefined) + (showCopyHash ? 1 : 0) + (showCopySubject ? 1 : 0) + (showCompare && compareAvailable ? 1 : 0)
+  const itemCount = 2 + Number(onMerge !== undefined) + Number(onCheckoutCommit !== undefined) + (showCopyHash ? 1 : 0) + (showCopySubject ? 1 : 0) + (showCompare && compareAvailable ? 1 : 0)
     + (showCompareWorking && compareWorkingAvailable ? 1 : 0) + (showHide ? 1 : 0)
   const addTagFirst = !showCopyHash && !showCopySubject
     && !(showCompare && compareAvailable) && !(showCompareWorking && compareWorkingAvailable) && !showHide
@@ -783,6 +787,8 @@ function CommitContextMenu({ menu, compareAvailable, compareWorkingAvailable, sh
         data-commit-action="checkout" disabled={writePending} onClick={() => { onClose(false); onCheckoutCommit() }}>
         {t('commit.checkout')}{alwaysAccept ? '' : '…'}
       </button>}
+      {onMerge && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
+        data-commit-action="merge" disabled={writePending} onClick={() => { onClose(false); onMerge() }}>{t('remote.merge')}</button>}
       {showHide && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
         data-commit-action="hide" onClick={() => {
           onClose(true)
@@ -4301,6 +4307,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const [selectedRefs, setSelectedRefs] = useState<readonly string[]>([])
   const [startup, setStartup] = useState<BranchStartup>('all')
   const [presets, setPresets] = useState<readonly GitGraphBranchPreset[]>([])
+  const [mergeDialog, setMergeDialog] = useState<MergeForm>()
   const [pullTarget, setPullTarget] = useState<{ target: GitGraphPullTarget; source: HTMLButtonElement }>()
   const [pushTarget, setPushTarget] = useState<BranchMenuState>()
   const [fetchTarget, setFetchTarget] = useState<{ target: GitGraphFetchBranchTarget; source: HTMLButtonElement }>()
@@ -4616,7 +4623,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     refresh()
   }), [refresh])
   const remoteControls = useRemoteSettings(remoteOperation, snapshot !== undefined && snapshot.state !== 'not-git',
-    sheet === 'settings' ? readRevision : -1, waitForRefresh)
+    readRevision, waitForRefresh, sheet === 'settings')
   const refreshAll = () => { refreshRepositories(); refresh() }
 
   useLayoutEffect(() => {
@@ -6656,6 +6663,15 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const matchingLocal = sourceBranch && snapshot?.branches.find(item => item.kind === 'local' && item.name === sourceBranch.branch)
   const fetchCandidate = sourceBranch && matchingLocal && !matchingLocal.isCurrent && matchingLocal.name !== snapshot?.branch
     && remoteControls.settings?.showFetchIntoLocalBranch ? { ...sourceBranch, expectedLocalHash: matchingLocal.hash } : undefined
+  const selectedBranch = branchMenu && resolveBranch(branchMenu.branch)
+  const mergeBranch = selectedBranch && remoteControls.settings?.merge[selectedBranch.kind]
+    && !(selectedBranch.kind === 'local' && selectedBranch.name === snapshot?.branch) ? selectedBranch : undefined
+  const activeMerge = remoteControls.settings?.activeMerge
+  const openMerge = (source: string, sourceHash: string) => {
+    if (!snapshot?.head) return
+    setSheet(undefined)
+    setMergeDialog({ action: 'merge', target: { source, sourceHash, expectedHead: snapshot.head, currentBranch: snapshot.branch } })
+  }
   const pullCandidate = sourceBranch && snapshot?.head && remoteControls.settings?.showPullBranch
     ? { ...sourceBranch, currentBranch: snapshot.branch, expectedHead: snapshot.head } : undefined
   const branchLabel = snapshot?.branch ?? (snapshot?.head ? t('commit.detachedAt', { hash: shortHash(snapshot.head) }) : t('branch.detached'))
@@ -6862,6 +6878,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         {error !== undefined && <div className={css.error} role="alert">{t('error.graph', { message: error })}<button type="button" className={css.secondaryButton} onClick={() => void refresh()} disabled={loading}>{t('common.retry')}</button></div>}
         {externalOpenError !== undefined && <div className={css.error} role="alert" data-external-open-error>{externalOpenError}
           <button type="button" className={css.secondaryButton} onClick={() => setExternalOpenError(undefined)}>{t('common.close')}</button></div>}
+        {mergeDialog && remoteControls.settings && <RemoteDialog form={mergeDialog}
+          settings={remoteControls.settings} t={t} close={() => setMergeDialog(undefined)} submit={remoteControls.run} />}
         {pullTarget && remoteControls.settings && <RemoteDialog form={{ action: 'pullBranch', target: pullTarget.target }}
           settings={remoteControls.settings} t={t} close={() => setPullTarget(undefined)} submit={remoteControls.run} />}
         {pushTarget && remoteControls.settings && <RemoteDialog form={{ action: 'pushBranch', branch: pushTarget.branch.name, hash: pushTarget.branch.hash }}
@@ -6937,6 +6955,15 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
             })
             : checkoutNotice.alreadyCurrent ? t('branch.checkoutAlready', { branch: checkoutNotice.branch })
               : t('branch.checkoutSuccess', { branch: checkoutNotice.branch, head: shortHash(checkoutNotice.head) })}
+        </div>}
+        {activeMerge && <div className={css.hint} role="status" data-active-merge>
+          {t(activeMerge.conflicts ? 'remote.mergeConflicts' : 'remote.mergeReady')}
+          {!activeMerge.conflicts && <button type="button" disabled={writePending} onClick={() => setMergeDialog({ action: 'continueMerge', active: activeMerge })}>{t('remote.submit.continueMerge')}</button>}
+          <button type="button" disabled={writePending} onClick={() => setMergeDialog({ action: 'abortMerge', active: activeMerge })}>{t('remote.submit.abortMerge')}</button>
+        </div>}
+        {remoteControls.mergeResult && !activeMerge && <div className={css.hint} role="status" data-merge-result>
+          {t(`remote.mergeResult.${remoteControls.mergeResult}`)}
+          <button type="button" className={css.linkButton} onClick={remoteControls.clearMergeResult}>{t('common.close')}</button>
         </div>}
         {remoteControls.pullResult && <div className={css.hint} data-pull-result role="status">
           {remoteControls.pullResult.before === remoteControls.pullResult.after ? t('remote.pullCurrent')
@@ -7083,6 +7110,10 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       {branchMenu !== undefined && (
         <BranchContextMenu menu={branchMenu} canCheckout={canCheckout(branchMenu.branch)} canTrack={canTrack(branchMenu.branch)}
           canRename={canRenameBranch(branchMenu.branch)}
+          onMerge={mergeBranch && snapshot?.head ? () => {
+            closeBranchMenu(true)
+            openMerge(branchRef(mergeBranch), mergeBranch.hash)
+          } : undefined}
           onPullBranch={pullCandidate ? () => {
             closeBranchMenu(true)
             setSheet(undefined)
@@ -7134,6 +7165,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
             openAddTag(target.commit, target.source, () => target.fallback)
           }}
           alwaysAccept={acceptsCommitCheckout()} writePending={writePending}
+          onMerge={snapshot?.head && remoteControls.settings?.merge.commit ? () => openMerge(commitMenu.commit.hash, commitMenu.commit.hash) : undefined}
           onCheckoutCommit={checkoutCommit && snapshot?.state === 'ready' ? () => {
             if (acceptsCommitCheckout()) runCheckout(commitMenu.commit.hash)
             else setCommitConfirmation({ menu: commitMenu, path: snapshot.path })

@@ -135,6 +135,34 @@ describe('remote configuration and fetch defaults', () => {
     expect(git(repo, ['rev-parse', 'refs/heads/main'])).toBe(base)
   }, 15000)
 
+  it('binds merge and recovery to the selected source and destination and honours repository defaults', async () => {
+    const repo = initRepo('merge-guards')
+    const base = commitFile(repo, 'file', 'start', 'base')
+    git(repo, ['switch', '-c', 'topic'])
+    const tip = commitFile(repo, 'file', 'incoming', 'topic')
+    git(repo, ['switch', 'main'])
+    const { ctx } = realSubprocess()
+    const merge = { action: 'merge', currentBranch: 'main', expectedHead: base, source: 'refs/heads/topic', sourceHash: tip,
+      createNewCommit: true, squash: false, noCommit: true } as const
+    git(repo, ['config', 'git-graph.dialog.merge.noCommit', 'true'])
+    git(repo, ['config', 'git-graph.contextMenuActionsVisibility.commit.merge', 'false'])
+    expect((await runRemoteOperation(ctx, repo, { action: 'list' }, signal)).merge).toMatchObject({ noCommit: true, commit: false })
+    await expect(runRemoteOperation(ctx, repo, { ...merge, sourceHash: base }, signal)).rejects.toThrow(/来源分支/u)
+    await expect(runRemoteOperation(ctx, repo, { ...merge, expectedHead: tip }, signal)).rejects.toThrow(/当前分支/u)
+    expect(git(repo, ['rev-parse', 'HEAD'])).toBe(base)
+    expect((await runRemoteOperation(ctx, repo, merge, signal)).activeMerge).toEqual({ currentBranch: 'main', expectedHead: base, mergeHead: tip, conflicts: false })
+    const finish = { action: 'abortMerge', currentBranch: 'main', expectedHead: base, mergeHead: tip } as const
+    for (const wrong of [{ mergeHead: base }, { currentBranch: 'topic' }, { expectedHead: tip }]) {
+      await expect(runRemoteOperation(ctx, repo, { ...finish, ...wrong }, signal)).rejects.toThrow(/合并状态已改变/u)
+    }
+    await runRemoteOperation(ctx, repo, finish, signal)
+    expect(git(repo, ['show', ':file'])).toBe('start')
+    git(repo, ['config', 'git-graph.dialog.merge.squashMessageFormat', 'Git SQUASH_MSG'])
+    await runRemoteOperation(ctx, repo, { ...merge, squash: true, noCommit: false }, signal)
+    expect(git(repo, ['show', '-s', '--format=%P'])).toBe(base)
+    expect(git(repo, ['show', '-s', '--format=%B'])).toContain(tip)
+  }, 15000)
+
   it('uses pull configuration and produces signed merge and squash commits with the configured message', async () => {
     const remote = initRepo('pull-mode-source'), repo = initRepo('pull-modes')
     const base = commitFile(remote, 'file', 'base', 'base')
@@ -260,7 +288,7 @@ describe('remote configuration and fetch defaults', () => {
     git(repo, ['config', 'git-graph.repository.fetchAndPrune', 'true'])
     git(repo, ['config', 'git-graph.dialog.fetchRemote.pruneTags', 'true'])
     const empty = await runRemoteOperation(ctx, repo, { action: 'list' }, signal)
-    expect(empty).toEqual({ remotes: [], fetchAndPrune: true, fetchAndPruneTags: false, pushDefaults: [], pullNoFastForward: false, pullSquash: false, showPullBranch: true, showPushBranch: true, forceFetch: false, showFetchIntoLocalBranch: true, prune: false, pruneTags: true })
+    expect(empty).toEqual({ remotes: [], fetchAndPrune: true, fetchAndPruneTags: false, pushDefaults: [], merge: { noFastForward: false, squash: false, noCommit: false, local: true, remote: true, commit: true }, pullNoFastForward: false, pullSquash: false, showPullBranch: true, showPushBranch: true, forceFetch: false, showFetchIntoLocalBranch: true, prune: false, pruneTags: true })
     const remote = { name: 'origin', url: 'example.git', pushUrl: null }
     await runRemoteOperation(ctx, repo, { action: 'add', remote, fetch: false }, signal)
     git(repo, ['remote', 'set-url', 'origin', 'changed.git'])

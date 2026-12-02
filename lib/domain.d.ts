@@ -310,7 +310,30 @@ export interface GitGraphPullTarget {
     readonly currentBranch: string | null;
     readonly expectedHead: string;
 }
+export interface GitGraphMergeDestination {
+    readonly currentBranch: string | null;
+    readonly expectedHead: string;
+}
+export interface GitGraphMergeTarget extends GitGraphMergeDestination {
+    /** Exact local / remote-tracking ref, or the full commit id. */
+    readonly source: string;
+    readonly sourceHash: string;
+}
+export interface GitGraphActiveMerge extends GitGraphMergeDestination {
+    readonly mergeHead: string;
+    readonly conflicts: boolean;
+}
 export interface GitGraphRemoteSettings {
+    readonly merge: {
+        readonly noFastForward: boolean;
+        readonly squash: boolean;
+        readonly noCommit: boolean;
+        readonly local: boolean;
+        readonly remote: boolean;
+        readonly commit: boolean;
+    };
+    readonly activeMerge?: GitGraphActiveMerge;
+    readonly mergeResult?: 'merged' | 'unchanged' | 'staged';
     readonly pullNoFastForward: boolean;
     readonly pullSquash: boolean;
     readonly showPullBranch: boolean;
@@ -334,6 +357,14 @@ export interface GitGraphRemoteSettings {
     readonly pruneTags: boolean;
 }
 export type GitGraphRemoteAction = ({
+    readonly action: 'merge';
+    readonly createNewCommit: boolean;
+    readonly squash: boolean;
+    readonly noCommit: boolean;
+} & GitGraphMergeTarget) | ({
+    readonly action: 'continueMerge' | 'abortMerge';
+    readonly mergeHead: string;
+} & GitGraphMergeDestination) | ({
     readonly action: 'pullBranch';
     readonly createNewCommit: boolean;
     readonly squash: boolean;

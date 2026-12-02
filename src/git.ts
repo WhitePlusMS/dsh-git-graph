@@ -2227,10 +2227,11 @@ function validatePushRemotes(requested: readonly string[], configured: readonly 
 
 /** The settings widget shows configured URLs, including a distinct optional push URL. */
 async function readRemoteSettings(ctx: Context, root: string, signal: AbortSignal): Promise<GitGraphRemoteSettings> {
-  const [names, urls, preferences, pushConfig] = await Promise.all([
+  const [activeMerge, names, urls, preferences, pushConfig] = await Promise.all([
+    readActiveMerge(ctx, root, signal),
     checkoutGit(ctx, root, ['remote'], signal),
     checkoutGit(ctx, root, ['config', '--local', '--null', '--get-regexp', '^remote\\..*\\.(url|pushurl)$'], signal, [0, 1]),
-    checkoutGit(ctx, root, ['config', '--null', '--type=bool', '--get-regexp', '^git-graph\\.(repository\\.fetchandprune(tags)?|dialog\\.[pP]ull[Bb]ranch\\.(nofastforward|squashcommits)|dialog\\.[fF]etch[rR]emote\\.prune(tags)?|dialog\\.[fF]etch[Ii]nto[Ll]ocal[Bb]ranch\\.forcefetch|[cC]ontext[Mm]enu[Aa]ctions[Vv]isibility\\.([rR]emote[Bb]ranch\\.(fetch|pull)|branch\\.push))$'], signal, [0, 1]),
+    checkoutGit(ctx, root, ['config', '--null', '--type=bool', '--get-regexp', '^git-graph\\.(repository\\.fetchandprune(tags)?|dialog\\.merge\\.(nofastforward|squashcommits|nocommit)|dialog\\.[pP]ull[Bb]ranch\\.(nofastforward|squashcommits)|dialog\\.[fF]etch[rR]emote\\.prune(tags)?|dialog\\.[fF]etch[Ii]nto[Ll]ocal[Bb]ranch\\.forcefetch|[cC]ontext[Mm]enu[Aa]ctions[Vv]isibility\\.([rR]emote[Bb]ranch\\.(fetch|pull|merge)|branch\\.(push|merge)|commit\\.merge))$'], signal, [0, 1]),
     checkoutGit(ctx, root, ['config', '--null', '--includes', '--get-regexp', '^(branch\\..*\\.(pushremote|remote)|remote\\.pushdefault)$'], signal, [0, 1]),
   ])
   const entries = (output: string) => new Map(output.split('\0').filter(Boolean).map(record => {
@@ -2251,6 +2252,15 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
     if (remote) pushDefaults.push({ branch, remote })
   }
   return {
+    ...(activeMerge ? { activeMerge } : {}),
+    merge: {
+      noFastForward: flags.get('git-graph.dialog.merge.nofastforward') ?? false,
+      squash: flags.get('git-graph.dialog.merge.squashcommits') ?? false,
+      noCommit: flags.get('git-graph.dialog.merge.nocommit') ?? false,
+      local: flags.get('git-graph.contextmenuactionsvisibility.branch.merge') ?? true,
+      remote: flags.get('git-graph.contextmenuactionsvisibility.remotebranch.merge') ?? true,
+      commit: flags.get('git-graph.contextmenuactionsvisibility.commit.merge') ?? true,
+    },
     pullNoFastForward: flags.get('git-graph.dialog.pullbranch.nofastforward') ?? false,
     pullSquash: flags.get('git-graph.dialog.pullbranch.squashcommits') ?? false,
     showPullBranch: flags.get('git-graph.contextmenuactionsvisibility.remotebranch.pull') ?? true,
@@ -2275,12 +2285,72 @@ async function readIntegrationState(ctx: Context, root: string, signal: AbortSig
     checkoutGit(ctx, root, ['rev-parse', '--absolute-git-dir'], signal),
     checkoutGit(ctx, root, ['diff', '--quiet', '--diff-filter=U', '--'], signal, [0, 1]),
   ])
-  const markers = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-apply', 'rebase-merge', 'sequencer']
+  const markers = ['rebase-apply', 'rebase-merge', 'sequencer', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'MERGE_HEAD']
   const active = await Promise.all(markers.map(async marker => {
     try { await lstat(join(gitDir.stdout.trim(), marker)); return marker }
     catch (error) { if (fsFailure(error) === 'missing') return null; throw error }
   }))
   return { ref: currentBranchRef(branch), head: hash.stdout.trim(), operation: active.find(Boolean), conflicts: unmerged.exitCode === 1 }
+}
+
+// MERGE_HEAD is worktree-local and may contain multiple parents for an external octopus merge.
+async function readActiveMerge(ctx: Context, root: string, signal: AbortSignal) {
+  const dir = await checkoutGit(ctx, root, ['rev-parse', '--absolute-git-dir'], signal)
+  let mergeHead: string
+  try { mergeHead = (await readFile(join(dir.stdout.trim(), 'MERGE_HEAD'), 'utf8')).trim() }
+  catch (error) { if (fsFailure(error) === 'missing') return undefined; throw error }
+  if (!COMMIT_HASH_PATTERN.test(mergeHead)) return undefined
+  const state = await readIntegrationState(ctx, root, signal)
+  if (state.operation !== 'MERGE_HEAD') return undefined
+  return { currentBranch: state.ref === null ? null : localBranchNameFromRef(state.ref), expectedHead: state.head, mergeHead, conflicts: state.conflicts }
+}
+
+async function signingArgs(ctx: Context, root: string, signal: AbortSignal) {
+  const signed = await checkoutGit(ctx, root, ['config', '--bool', '--get', 'git-graph.repository.sign.commits'], signal, [0, 1])
+  return signed.stdout.trim() === 'true' ? ['-S'] : []
+}
+
+async function commitSquash(ctx: Context, root: string, signal: AbortSignal, config: string, subject: string, sign: string[]) {
+  const staged = await checkoutGit(ctx, root, ['diff', '--cached', '--quiet', '--'], signal, [0, 1])
+  if (staged.exitCode === 0) return
+  const format = await checkoutGit(ctx, root, ['config', '--get', config], signal, [0, 1])
+  const message = format.stdout.trim() === 'Git SQUASH_MSG' ? ['--no-edit'] : ['-m', subject]
+  await checkoutGit(ctx, root, ['commit', ...sign, ...message], signal, [0], { allowSigning: true })
+}
+
+async function mergeIntoCurrent(ctx: Context, root: string, input: Extract<GitGraphRemoteAction, { action: 'merge' }>, signal: AbortSignal) {
+  const { source, sourceHash, currentBranch, expectedHead } = input
+  const local = localBranchNameFromRef(source), remote = remoteTrackingNameFromRef(source)
+  if (local !== null && local === currentBranch) throw new GitGraphError('所选分支已是当前分支')
+  const checkDestination = async (s: AbortSignal) => {
+    const state = await readIntegrationState(ctx, root, s)
+    const ref = currentBranch === null ? null : localBranchRefFromName(currentBranch)
+    if (state.ref !== ref || state.head !== expectedHead) throw new GitGraphError('当前分支或 HEAD 已改变，请重新确认')
+    if (state.operation || state.conflicts) throw new GitGraphError('请先处理工作树中进行的操作或冲突')
+  }
+  const sign = await signingArgs(ctx, root, signal)
+  await checkDestination(signal)
+  if (local !== null || remote !== null) {
+    if ((await branchByRef(ctx, root, source, signal))?.hash !== sourceHash) throw new GitGraphError('来源分支已改变，请重新确认')
+  } else if (source !== sourceHash || !COMMIT_HASH_PATTERN.test(source)
+    || (await checkoutGit(ctx, root, ['cat-file', '-t', source], signal)).stdout.trim() !== 'commit') throw new GitGraphError('所选提交无效')
+  // Git decides whether --no-commit can pause: a fast-forward has no merge commit to stop before.
+  const options = input.squash ? ['--squash'] : input.createNewCommit ? ['--no-ff'] : []
+  if (input.noCommit) options.push('--no-commit')
+  signal.throwIfAborted()
+  const writing = AbortSignal.timeout(120000)
+  await checkoutGit(ctx, root, ['merge', ...options, ...sign, '--', source], writing, [0], { allowSigning: true })
+  if (input.squash && !input.noCommit) {
+    await checkDestination(writing)
+    const kind = local !== null ? 'branch' : remote !== null ? 'remote-tracking branch' : 'commit'
+    await commitSquash(ctx, root, writing, 'git-graph.dialog.merge.squashMessageFormat', "Merge " + kind + " '" + (local ?? remote ?? source) + "'", sign)
+  }
+  const after = await readIntegrationState(ctx, root, writing)
+  if (after.ref !== (currentBranch === null ? null : localBranchRefFromName(currentBranch))) throw new GitGraphError('当前分支已改变，请检查合并结果')
+  if (after.head !== expectedHead) return 'merged' as const
+  if (input.noCommit && (after.operation === 'MERGE_HEAD' || (input.squash &&
+    (await checkoutGit(ctx, root, ['diff', '--cached', '--quiet', '--'], writing, [0, 1])).exitCode === 1))) return 'staged' as const
+  return 'unchanged' as const
 }
 
 async function pullRemoteBranch(ctx: Context, root: string, input: Extract<GitGraphRemoteAction, { action: 'pullBranch' }>, signal: AbortSignal) {
@@ -2307,22 +2377,15 @@ async function pullRemoteBranch(ctx: Context, root: string, input: Extract<GitGr
     // Once Git starts writing the checked-out worktree, finish and read it back even if the view closes.
     signal.throwIfAborted()
     const integration = AbortSignal.timeout(120000)
-    const signing = await checkoutGit(ctx, root, ['config', '--bool', '--get', 'git-graph.repository.sign.commits'], integration, [0, 1])
-    const sign = signing.stdout.trim() === 'true' ? ['-S'] : []
+    const sign = await signingArgs(ctx, root, integration)
     const mode = input.squash ? ['--squash'] : input.createNewCommit ? ['--no-ff'] : []
     // The network fetch above pins the result and lets us recheck the destination. Git pull itself
     // handles pull.ff, branch-specific rebase, merge conflicts and autostash for that exact commit.
     const options = { allowSigning: true, allowTransport: true, fetchTransport: true }
     await checkoutGit(ctx, root, ['pull', ...mode, ...sign, '--', '.', tip], integration, [0], options)
     if (input.squash) {
-      // A squash without changes must not create an empty commit. On a signing failure the index stays available.
-      const staged = await checkoutGit(ctx, root, ['diff', '--cached', '--quiet', '--'], integration, [0, 1])
-      if (staged.exitCode === 1) {
-        await ensureReady(integration)
-        const format = await checkoutGit(ctx, root, ['config', '--get', 'git-graph.dialog.pullBranch.squashMessageFormat'], integration, [0, 1])
-        const message = format.stdout.trim() === 'Git SQUASH_MSG' ? ['--no-edit'] : ['-m', "Merge branch '" + remoteName + "'"]
-        await checkoutGit(ctx, root, ['commit', ...sign, ...message], integration, [0], { allowSigning: true })
-      }
+      await ensureReady(integration)
+      await commitSquash(ctx, root, integration, 'git-graph.dialog.pullBranch.squashMessageFormat', "Merge branch '" + remoteName + "'", sign)
     }
     const after = await readIntegrationState(ctx, root, integration)
     if (after.ref !== localRef || after.operation || after.conflicts) throw new GitGraphError('请检查本次拉取后的仓库状态')
@@ -2345,6 +2408,22 @@ export async function runRemoteOperation(ctx: Context, root: string, input: GitG
   signal: AbortSignal): Promise<GitGraphRemoteSettings> {
   const current = await readRemoteSettings(ctx, root, signal)
   if (input.action === 'list') return current
+  if (input.action === 'merge') {
+    const mergeResult = await mergeIntoCurrent(ctx, root, input, signal)
+    return { ...await readRemoteSettings(ctx, root, signal), mergeResult }
+  }
+  if ('mergeHead' in input) {
+    const active = current.activeMerge
+    if (!active || active.currentBranch !== input.currentBranch || active.expectedHead !== input.expectedHead || active.mergeHead !== input.mergeHead)
+      throw new GitGraphError('合并状态已改变，请刷新后重新确认')
+    if (input.action === 'continueMerge' && active.conflicts) throw new GitGraphError('请先解决冲突并暂存文件')
+    const sign = input.action === 'continueMerge' ? await signingArgs(ctx, root, signal) : []
+    const config = sign.length ? ['-c', 'commit.gpgSign=true'] : []
+    signal.throwIfAborted()
+    const writing = AbortSignal.timeout(120000)
+    await checkoutGit(ctx, root, [...config, '-c', 'core.editor=true', 'merge', input.action === 'continueMerge' ? '--continue' : '--abort'], writing, [0], { allowSigning: true })
+    return readRemoteSettings(ctx, root, writing)
+  }
   const run = (args: string[], network = false) => checkoutGit(ctx, root, args, signal, [0], {
     allowTransport: network, fetchTransport: network, graceMs: 100,
   })

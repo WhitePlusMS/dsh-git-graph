@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type { GitGraphPullTarget, GitGraphFetchBranchTarget, GitGraphRemoteAction, GitGraphRemoteConfig, GitGraphRemoteSettings } from '../domain.ts'
+import type { GitGraphActiveMerge, GitGraphMergeTarget, GitGraphPullTarget, GitGraphFetchBranchTarget, GitGraphRemoteAction, GitGraphRemoteConfig, GitGraphRemoteSettings } from '../domain.ts'
 import type { GitGraphTranslate } from './locales.ts'
 import { css } from './styles.ts'
 
@@ -53,10 +53,11 @@ function useRemoteDialog() {
 }
 export type RemoteReader = (input: GitGraphRemoteAction, signal: AbortSignal) => Promise<RemoteResult<GitGraphRemoteSettings>>
 
-export function useRemoteSettings(reader: RemoteReader | undefined, ready: boolean, revision: number, refresh: () => Promise<boolean>) {
+export function useRemoteSettings(reader: RemoteReader | undefined, ready: boolean, revision: number, refresh: () => Promise<boolean>, settingsOpen: boolean) {
   const [settings, setSettings] = useState<GitGraphRemoteSettings>()
+  const [mergeResult, setMergeResult] = useState<GitGraphRemoteSettings['mergeResult']>()
   const [pullResult, setPullResult] = useState<GitGraphRemoteSettings['pullResult']>()
-  const [error, setError] = useState<{ message: string; branchAction?: 'pullBranch' | 'fetchBranch' | 'pushBranch' | undefined }>()
+  const [error, setError] = useState<{ message: string; branchAction?: 'merge' | 'continueMerge' | 'abortMerge' | 'pullBranch' | 'fetchBranch' | 'pushBranch' | undefined }>()
   const [dismissed, setDismissed] = useState(false)
   const [operation, setOperation] = useState<GitGraphRemoteAction['action'] | 'fetchAll'>()
   const writer = useRef<AbortController>()
@@ -70,16 +71,17 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
       else setError({ message: result.error.message })
     }).catch((cause: unknown) => { if (!controller.signal.aborted) setError({ message: String(cause) }) })
     return () => controller.abort()
-  }, [reader, ready, revision])
+  }, [reader, ready, revision, settingsOpen])
   const run = useCallback(async (action: GitGraphRemoteAction | 'fetchAll') => {
     if (!reader || writer.current) return
     const controller = new AbortController()
     writer.current = controller
     setDismissed(false)
     setPullResult(undefined)
+    setMergeResult(undefined)
     setOperation(typeof action === 'string' ? action : action.action)
     setError(undefined)
-    const branchAction = typeof action !== 'string' && (action.action === 'fetchBranch' || action.action === 'pushBranch' || action.action === 'pullBranch') ? action.action : undefined
+    const branchAction = typeof action !== 'string' && (action.action === 'merge' || action.action === 'continueMerge' || action.action === 'abortMerge' || action.action === 'fetchBranch' || action.action === 'pushBranch' || action.action === 'pullBranch') ? action.action : undefined
     let completed: GitGraphRemoteSettings | undefined
     let failure: string | undefined
     try {
@@ -97,9 +99,9 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
       if (!controller.signal.aborted) {
         // Pull moves visible branch labels. Publish its outcome only once those labels are current.
         const refreshed = refresh()
-        if (branchAction === 'pullBranch') await refreshed
+        if (branchAction && branchAction !== 'fetchBranch' && branchAction !== 'pushBranch') await refreshed
         if (!controller.signal.aborted) {
-          if (completed) { setSettings(completed); setPullResult(completed.pullResult) }
+          if (completed) { setSettings(completed); setPullResult(completed.pullResult); setMergeResult(completed.mergeResult) }
           if (failure !== undefined) { setDismissed(false); setError({ message: failure, branchAction }) }
           setOperation(undefined)
         }
@@ -107,7 +109,7 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
       writer.current = undefined
     }
   }, [reader, refresh])
-  return { settings, pullResult, clearPullResult: () => setPullResult(undefined), pending: operation !== undefined, operation, error, run, dismissed, dismiss: () => { setDismissed(true); setError(undefined) } }
+  return { settings, mergeResult, clearMergeResult: () => setMergeResult(undefined), pullResult, clearPullResult: () => setPullResult(undefined), pending: operation !== undefined, operation, error, run, dismissed, dismiss: () => { setDismissed(true); setError(undefined) } }
 }
 
 export function RemoteFeedback({ controls, t }: { controls: ReturnType<typeof useRemoteSettings>; t: GitGraphTranslate }) {
@@ -125,7 +127,8 @@ export function RemoteFeedback({ controls, t }: { controls: ReturnType<typeof us
   </dialog>
 }
 
-type Form = { action: 'pullBranch'; target: GitGraphPullTarget } | { action: 'pushBranch'; branch: string; hash: string } | { action: 'fetchBranch'; target: GitGraphFetchBranchTarget } | { action: 'add' } | { action: 'edit' | 'fetch' | 'prune' | 'remove'; remote: GitGraphRemoteConfig }
+export type MergeForm = { action: 'merge'; target: GitGraphMergeTarget } | { action: 'continueMerge' | 'abortMerge'; active: GitGraphActiveMerge }
+type Form = MergeForm | { action: 'pullBranch'; target: GitGraphPullTarget } | { action: 'pushBranch'; branch: string; hash: string } | { action: 'fetchBranch'; target: GitGraphFetchBranchTarget } | { action: 'add' } | { action: 'edit' | 'fetch' | 'prune' | 'remove'; remote: GitGraphRemoteConfig }
 type Text = GitGraphTranslate
 export function RemoteDialog({ form, settings, t, close, submit }: { form: Form; settings: GitGraphRemoteSettings; t: Text;
   close: () => void; submit: (input: GitGraphRemoteAction) => void }) {
@@ -142,8 +145,9 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
   const [url, setUrl] = useState(remote?.url ?? '')
   const [pushUrl, setPushUrl] = useState(remote?.pushUrl ?? '')
   const [fetch, setFetch] = useState(true)
-  const [createNewCommit, setCreateNewCommit] = useState(settings.pullNoFastForward)
-  const [squash, setSquash] = useState(settings.pullSquash)
+  const [createNewCommit, setCreateNewCommit] = useState(form.action === 'merge' ? settings.merge.noFastForward : settings.pullNoFastForward)
+  const [squash, setSquash] = useState(form.action === 'merge' ? settings.merge.squash : settings.pullSquash)
+  const [noCommit, setNoCommit] = useState(settings.merge.noCommit)
   const [force, setForce] = useState(settings.forceFetch)
   const [prune, setPrune] = useState(settings.prune)
   const [tags, setTags] = useState(settings.pruneTags)
@@ -153,6 +157,12 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
     switch (form.action) {
       case 'add': submit({ action: 'add', remote: config, fetch }); break
       case 'edit': submit({ action: 'edit', previous: form.remote, remote: config }); break
+      case 'merge': submit({ action: 'merge', ...form.target, createNewCommit, squash, noCommit }); break
+      case 'continueMerge':
+      case 'abortMerge': {
+        const { currentBranch, expectedHead, mergeHead } = form.active
+        submit({ action: form.action, currentBranch, expectedHead, mergeHead }); break
+      }
       case 'pullBranch': submit({ action: 'pullBranch', ...form.target, createNewCommit, squash }); break
       case 'pushBranch': submit({ action: 'pushBranch', branch: form.branch, expectedLocalHash: form.hash,
         remotes: settings.remotes.map(item => item.name).filter(name => selectedRemotes.includes(name)), setUpstream }); break
@@ -164,11 +174,13 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
   }
   const editing = form.action === 'edit' || form.action === 'add'
   const singlePush = form.action === 'pushBranch' && settings.remotes.length === 1
-  const names = { name: target ? target.name + '/' + target.branch : singlePush ? settings.remotes[0]!.name : remote?.name ?? '',
-    branch: form.action === 'pushBranch' ? form.branch : form.action === 'pullBranch' ? form.target.currentBranch ?? 'HEAD' : target?.branch ?? '' }
+  const source = form.action === 'merge' ? form.target.source : ''
+  const kind = source.startsWith('refs/heads/') ? 'local' : source.startsWith('refs/remotes/') ? 'remote' : 'commit'
+  const names = { kind: t(`remote.mergeKind.${kind}`), name: form.action === 'merge' ? (kind === 'commit' ? source.slice(0, 8) : source.replace(/^refs\/(heads|remotes)\//u, '')) : target ? target.name + '/' + target.branch : singlePush ? settings.remotes[0]!.name : remote?.name ?? '',
+    branch: 'active' in form ? form.active.currentBranch ?? 'HEAD' : form.action === 'pushBranch' ? form.branch : form.action === 'merge' || form.action === 'pullBranch' ? form.target.currentBranch ?? 'HEAD' : target?.branch ?? '' }
   const prompt = singlePush ? 'remote.prompt.pushBranchSingle' : `remote.prompt.${form.action}` as const
   const title = t(prompt, names)
-  const template = t(prompt, { name: '{name}', branch: '{branch}' })
+  const template = t(prompt, { kind: names.kind, name: '{name}', branch: '{branch}' })
   return <dialog ref={modal} className={css.dialog} aria-label={title} data-remote-dialog={form.action}
     onCancel={event => { event.preventDefault(); close() }} onKeyDown={event => {
       event.stopPropagation()
@@ -199,12 +211,15 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
           <label className={css.dialogField}>{t('remote.setUpstream')}<input type="checkbox" checked={setUpstream} onChange={e => changeUpstream(e.target.checked)} /></label>
           <div className={css.dialogField}><span>{t('remote.pushMode')}</span><span>{t('remote.normal')}</span></div>
         </>}
-        {form.action === 'pullBranch' && <>
+        {(form.action === 'pullBranch' || form.action === 'merge') && <>
           <label className={css.dialogCheck}><input type="checkbox" checked={createNewCommit} onChange={e => setCreateNewCommit(e.target.checked)} />{t('remote.pullNoFastForward')}</label>
           <label className={css.dialogCheck}><input type="checkbox" checked={squash} onChange={e => setSquash(e.target.checked)} />{t('remote.pullSquash')}
-            <span className="remote-info" aria-hidden="true" title={t('remote.pullSquashInfo')}>{glyph(icons.info)}</span>
+            <span className="remote-info" aria-hidden="true" title={form.action === 'merge' ? t('remote.mergeSquashInfo', { kind: names.kind }) : t('remote.pullSquashInfo')}>{glyph(icons.info)}</span>
           </label>
         </>}
+        {form.action === 'merge' && <label className={css.dialogCheck}><input type="checkbox" checked={noCommit} onChange={e => setNoCommit(e.target.checked)} />{t('remote.noCommit')}
+          <span className="remote-info" aria-hidden="true" title={t('remote.noCommitInfo')}>{glyph(icons.info)}</span>
+        </label>}
         {form.action === 'fetchBranch' && <label className={css.dialogCheck}>
           <input type="checkbox" checked={force} onChange={e => setForce(e.target.checked)} />{t('remote.forceFetch')}
           <span className="remote-info" aria-hidden="true" title={t('remote.forceFetchInfo')}>{glyph(icons.info)}</span>

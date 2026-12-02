@@ -2,6 +2,14 @@
 
 2026-11-28 复核。DSH 插件基线是 [v0.7.2](https://github.com/WhitePlusMS/dsh-git-graph/releases/tag/v0.7.2)，本地 `master` 的后续提交 `77ab93b` 只更新安装文档。参考项目是 [mhutchie 的 VS Code Git Graph v1.30.0](https://github.com/mhutchie/vscode-git-graph/releases/tag/v1.30.0)，扩展 ID 为 `mhutchie.git-graph`。旧版分析见 [v0.6.2 对照和 v0.5.3 历史快照](https://github.com/WhitePlusMS/dsh-git-graph/blob/77ab93b3228befeb7c910aba6b90b41aec4d247c/docs/FEATURE_GAP_VS_VSCODE.md)。
 
+## 阶段 10.2 · 合并到当前分支
+
+本地非当前分支、远端跟踪分支和提交的右键菜单提供同一个合并确认框。三项复选框依次控制强制创建合并提交、Squash 和暂不提交，读取各自的仓库配置。操作使用当前仓库已有对象，不获取远端。Squash 优先于强制创建合并提交，可配合暂不提交检查暂存区；只选暂不提交仍允许 Git 直接快进。默认普通合并保留父提交关系，Squash 自动提交支持原版消息格式及签名配置。
+
+普通合并保留 MERGE_HEAD 时，显示中止；冲突解决并暂存、刷新后可继续。Squash 依照 Git 语义没有 MERGE_HEAD，界面不会给出无效的继续或中止命令。DSH 将单工作树的恢复操作放在图谱内，并在执行前复核 HEAD、分支和待合并提交。
+
+[原版三个选项](https://github.com/mhutchie/vscode-git-graph/blob/881a9e613045bacbbadf8940f6b6c5b8bd699335/web/main.ts#L1619-L1628) · [原版 Git 参数](https://github.com/mhutchie/vscode-git-graph/blob/881a9e613045bacbbadf8940f6b6c5b8bd699335/src/dataSource.ts#L962-L980)
+
 ## 阶段 10.1 · 拉取到当前分支
 
 右键远端分支标签或下拉列表中的远端分支，确认来源和当前分支。按原版顺序显示「即使可以快进，也创建新的合并提交」和「压缩提交（Squash）」，默认均关闭，读取仓库的 `git-graph.dialog.pullBranch.noFastForward` 和 `squashCommits`。两项同时选择时 Squash 优先。普通拉取交由 Git 处理快进、分叉、合并或变基。
