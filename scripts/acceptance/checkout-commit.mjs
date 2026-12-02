@@ -56,6 +56,7 @@ export async function checkCommitCheckout({ page, graph, frontend, frontendPath,
   assert.equal(git(frontend, 'show', ':shared.txt'), 'staged version')
   assert.equal(readFileSync(path, 'utf8'), 'unstaged version\n')
   git(frontend, 'restore', '--source=HEAD', '--staged', '--worktree', 'shared.txt')
+  assert.equal(git(frontend, 'status', '--porcelain'), '')
 
   writeFileSync(join(frontend, 'keep.txt'), 'compatible change\n')
   await (await open()).click()

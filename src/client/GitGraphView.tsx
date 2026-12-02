@@ -642,7 +642,7 @@ function CheckoutCommitDialog({ hash, onCancel, onConfirm }: {
  * selects the target, copies, or starts a read; copy targets the menu commit
  * and comparison always uses the still-selected commit as the baseline.
  */
-function CommitContextMenu({ menu, compareAvailable, compareWorkingAvailable, showCopyHash, showCopySubject, showCompare, showCompareWorking, showHide, onCopyHash, onCopySubject, onCompare, onCompareWorking, onHide, onAddTag, onCreateBranch, onCheckoutCommit, alwaysAccept, onClose }: {
+function CommitContextMenu({ menu, compareAvailable, compareWorkingAvailable, showCopyHash, showCopySubject, showCompare, showCompareWorking, showHide, onCopyHash, onCopySubject, onCompare, onCompareWorking, onHide, onAddTag, onCreateBranch, onCheckoutCommit, alwaysAccept, writePending, onClose }: {
   readonly menu: CommitMenuState
   readonly compareAvailable: boolean
   readonly compareWorkingAvailable: boolean
@@ -658,6 +658,7 @@ function CommitContextMenu({ menu, compareAvailable, compareWorkingAvailable, sh
   readonly onHide: () => void
   readonly onCheckoutCommit: (() => void) | undefined
   readonly alwaysAccept: boolean
+  readonly writePending: boolean
   readonly onAddTag: () => void
   readonly onCreateBranch: () => void
   readonly onClose: (restoreFocus: boolean) => void
@@ -767,7 +768,7 @@ function CommitContextMenu({ menu, compareAvailable, compareWorkingAvailable, sh
           onCreateBranch()
         }}>{t('commit.createBranch')}</button>
       {onCheckoutCommit && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
-        data-commit-action="checkout" onClick={() => { onClose(false); onCheckoutCommit() }}>
+        data-commit-action="checkout" disabled={writePending} onClick={() => { onClose(false); onCheckoutCommit() }}>
         {t('commit.checkout')}{alwaysAccept ? '' : '…'}
       </button>}
       {showHide && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
@@ -6620,6 +6621,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     ? repositoryTitle(selectedRepository) : snapshot?.path ?? repositoryLabel
   const menuRepositories: GitGraphRepositories = repositories !== undefined && Array.isArray(repositories.repositories)
     ? repositories : { workspace: '', main: null, repositories: [] }
+  const writePending = checkoutPending !== undefined || trackingPending || createPending || tagPending || tagPushPending || renamePending
   const branchLabel = snapshot?.branch ?? (snapshot?.head ? t('commit.detachedAt', { hash: shortHash(snapshot.head) }) : t('branch.detached'))
   const statusLabel = unselected ? t('repository.none')
     : snapshot === undefined ? t('status.loadingWorkspace')
@@ -6642,7 +6644,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     <TagOpenContext.Provider value={openTagDetail}>
     <TagMenuContext.Provider value={openTagMenu}>
     <StashOpenContext.Provider value={openStashByHash}>
-    <section ref={sectionRef} tabIndex={0} aria-label={t('view.title')} aria-busy={loading || checkoutPending !== undefined || trackingPending || createPending || tagPending || tagPushPending || renamePending} style={columnStyle} className={css.card} data-git-graph data-graph-style={display.graphStyle} data-ref-alignment={display.referenceAlignment} data-avatar-loading={authorAvatars.loading} data-checkout-pending={checkoutPending ?? (trackingPending ? 'tracking' : createPending ? 'create-branch' : tagPending ? 'add-tag' : tagPushPending ? 'push-tag' : renamePending ? 'rename-branch' : undefined)} data-add-tag-pending={tagPending} data-tag-push-pending={tagPushPending} data-rename-branch-pending={renamePending} data-open-app-capability={externalOpen}
+    <section ref={sectionRef} tabIndex={0} aria-label={t('view.title')} aria-busy={loading || writePending} style={columnStyle} className={css.card} data-git-graph data-graph-style={display.graphStyle} data-ref-alignment={display.referenceAlignment} data-avatar-loading={authorAvatars.loading} data-checkout-pending={checkoutPending ?? (trackingPending ? 'tracking' : createPending ? 'create-branch' : tagPending ? 'add-tag' : tagPushPending ? 'push-tag' : renamePending ? 'rename-branch' : undefined)} data-add-tag-pending={tagPending} data-tag-push-pending={tagPushPending} data-rename-branch-pending={renamePending} data-open-app-capability={externalOpen}
       onPointerDownCapture={dismissCommitHover} onWheelCapture={dismissCommitHover}
       onKeyDownCapture={event => { if (event.key === 'Escape') dismissCommitHover() }}
       onContextMenu={event => {
@@ -7023,7 +7025,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         <BranchContextMenu menu={branchMenu} canCheckout={canCheckout(branchMenu.branch)} canTrack={canTrack(branchMenu.branch)}
           canRename={canRenameBranch(branchMenu.branch)}
           filterActive={selectedRefs.includes(branchRef(branchMenu.branch))}
-          checkoutPending={checkoutPending !== undefined || trackingPending || createPending || tagPending || renamePending}
+          checkoutPending={writePending}
           onFocus={focusBranchFromMenu} onCheckout={checkoutFromMenu}
           onTrack={() => {
             const target = branchMenu.branch
@@ -7060,7 +7062,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
             const target = commitMenu
             openAddTag(target.commit, target.source, () => target.fallback)
           }}
-          alwaysAccept={acceptsCommitCheckout()}
+          alwaysAccept={acceptsCommitCheckout()} writePending={writePending}
           onCheckoutCommit={checkoutCommit && snapshot?.state === 'ready' ? () => {
             if (acceptsCommitCheckout()) runCheckout(commitMenu.commit.hash)
             else setCommitConfirmation({ menu: commitMenu, path: snapshot.path })
