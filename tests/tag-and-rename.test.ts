@@ -106,6 +106,35 @@ describe('remote configuration and fetch defaults', () => {
     expect(await runRemoteOperation(ctx, repo, { action: 'list' }, signal)).toMatchObject({ forceFetch: true, showFetchIntoLocalBranch: false })
   })
 
+  it('rechecks the pull destination after fetching and refuses an in-progress operation before fetching', async () => {
+    const repo = initRepo('pull-work'), remote = initRepo('pull-source')
+    const base = commitFile(remote, 'file', 'base', 'base')
+    git(repo, ['remote', 'add', 'origin', remote])
+    git(repo, ['fetch', 'origin'])
+    git(repo, ['checkout', '-B', 'main', 'origin/main'])
+    const next = commitFile(remote, 'file', 'next', 'advance')
+    const request = { action: 'pullBranch', name: 'origin', branch: 'main', currentBranch: 'main', expectedHead: base } as const
+    const { ctx, calls } = realSubprocess(spec => {
+      if (spec.argv.includes('fetch')) git(repo, ['switch', '-c', 'other'])
+    })
+    const marker = join(repo, '.git', 'MERGE_HEAD')
+    writeFileSync(marker, base + '\n')
+    await expect(runRemoteOperation(ctx, repo, request, signal)).rejects.toThrow(/进行的操作/u)
+    expect(calls.some(argv => argv.includes('fetch'))).toBe(false)
+    rmSync(marker)
+    await expect(runRemoteOperation(ctx, repo, request, signal)).rejects.toThrow(/已获取远端提交.*重新确认/su)
+    expect(git(repo, ['rev-parse', 'origin/main'])).toBe(next)
+    expect(git(repo, ['branch', '--show-current'])).toBe('other')
+    expect(git(repo, ['rev-parse', 'HEAD'])).toBe(base)
+    expect(git(repo, ['for-each-ref', 'refs/dsh-git-graph/pull'])).toBe('')
+    git(repo, ['switch', '--detach', base])
+    const { ctx: detached } = realSubprocess()
+    const result = await runRemoteOperation(detached, repo, { ...request, currentBranch: null }, signal)
+    expect(result.pullResult).toEqual({ before: base, after: next })
+    expect(git(repo, ['branch', '--show-current'])).toBe('')
+    expect(git(repo, ['rev-parse', 'refs/heads/main'])).toBe(base)
+  }, 15000)
+
   it('pins branch pushes, honours target priority, and stops on cancellation or timeout', async () => {
     const repo = initRepo('branch-push'), last = initRepo('branch-push-last')
     const hash = commitFile(repo, 'tracked', 'start', 'base')
@@ -180,7 +209,7 @@ describe('remote configuration and fetch defaults', () => {
     git(repo, ['config', 'git-graph.repository.fetchAndPrune', 'true'])
     git(repo, ['config', 'git-graph.dialog.fetchRemote.pruneTags', 'true'])
     const empty = await runRemoteOperation(ctx, repo, { action: 'list' }, signal)
-    expect(empty).toEqual({ remotes: [], fetchAndPrune: true, fetchAndPruneTags: false, pushDefaults: [], showPushBranch: true, forceFetch: false, showFetchIntoLocalBranch: true, prune: false, pruneTags: true })
+    expect(empty).toEqual({ remotes: [], fetchAndPrune: true, fetchAndPruneTags: false, pushDefaults: [], showPullBranch: true, showPushBranch: true, forceFetch: false, showFetchIntoLocalBranch: true, prune: false, pruneTags: true })
     const remote = { name: 'origin', url: 'example.git', pushUrl: null }
     await runRemoteOperation(ctx, repo, { action: 'add', remote, fetch: false }, signal)
     git(repo, ['remote', 'set-url', 'origin', 'changed.git'])

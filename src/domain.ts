@@ -385,7 +385,17 @@ export interface GitGraphFetchBranchTarget {
   readonly expectedLocalHash: string
 }
 
+export interface GitGraphPullTarget {
+  readonly name: string
+  readonly branch: string
+  readonly currentBranch: string | null
+  readonly expectedHead: string
+}
+
 export interface GitGraphRemoteSettings {
+  readonly showPullBranch: boolean
+  /** Present only on the reply to a completed pull, never on a settings read. */
+  readonly pullResult?: { readonly before: string; readonly after: string }
   readonly showPushBranch: boolean
   /** null identifies the repository-wide default. Names are case-sensitive. */
   readonly pushDefaults: readonly { readonly branch: string | null; readonly remote: string }[]
@@ -398,6 +408,7 @@ export interface GitGraphRemoteSettings {
   readonly pruneTags: boolean
 }
 export type GitGraphRemoteAction =
+  | ({ readonly action: 'pullBranch' } & GitGraphPullTarget)
   | { readonly action: 'pushBranch'; readonly branch: string; readonly expectedLocalHash: string; readonly remotes: readonly string[]; readonly setUpstream: boolean }
   | ({ readonly action: 'fetchBranch'; readonly force: boolean } & GitGraphFetchBranchTarget)
   | { readonly action: 'list' }

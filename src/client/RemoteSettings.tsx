@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type { GitGraphFetchBranchTarget, GitGraphRemoteAction, GitGraphRemoteConfig, GitGraphRemoteSettings } from '../domain.ts'
+import type { GitGraphPullTarget, GitGraphFetchBranchTarget, GitGraphRemoteAction, GitGraphRemoteConfig, GitGraphRemoteSettings } from '../domain.ts'
 import type { GitGraphTranslate } from './locales.ts'
 import { css } from './styles.ts'
 
@@ -55,7 +55,8 @@ export type RemoteReader = (input: GitGraphRemoteAction, signal: AbortSignal) =>
 
 export function useRemoteSettings(reader: RemoteReader | undefined, ready: boolean, revision: number, refresh: () => void) {
   const [settings, setSettings] = useState<GitGraphRemoteSettings>()
-  const [error, setError] = useState<{ message: string; branchAction?: 'fetchBranch' | 'pushBranch' | undefined }>()
+  const [pullResult, setPullResult] = useState<GitGraphRemoteSettings['pullResult']>()
+  const [error, setError] = useState<{ message: string; branchAction?: 'pullBranch' | 'fetchBranch' | 'pushBranch' | undefined }>()
   const [dismissed, setDismissed] = useState(false)
   const [operation, setOperation] = useState<GitGraphRemoteAction['action'] | 'fetchAll'>()
   const writer = useRef<AbortController>()
@@ -75,6 +76,7 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
     const controller = new AbortController()
     writer.current = controller
     setDismissed(false)
+    setPullResult(undefined)
     setOperation(typeof action === 'string' ? action : action.action)
     setError(undefined)
     try {
@@ -85,9 +87,9 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
       }
       const result = await reader(action, controller.signal)
       if (!result.ok) throw new Error(result.error.message)
-      if (!controller.signal.aborted) setSettings(result.value)
+      if (!controller.signal.aborted) { setSettings(result.value); setPullResult(result.value.pullResult) }
     } catch (cause) {
-      if (!controller.signal.aborted) { setDismissed(false); setError({ message: cause instanceof Error ? cause.message : String(cause), branchAction: typeof action !== 'string' && (action.action === 'fetchBranch' || action.action === 'pushBranch') ? action.action : undefined }) }
+      if (!controller.signal.aborted) { setDismissed(false); setError({ message: cause instanceof Error ? cause.message : String(cause), branchAction: typeof action !== 'string' && (action.action === 'fetchBranch' || action.action === 'pushBranch' || action.action === 'pullBranch') ? action.action : undefined }) }
     } finally {
       if (!controller.signal.aborted) {
         // An add-and-fetch or a multi-step edit can partially succeed.
@@ -97,7 +99,7 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
       writer.current = undefined
     }
   }, [reader, refresh])
-  return { settings, pending: operation !== undefined, operation, error, run, dismissed, dismiss: () => { setDismissed(true); setError(undefined) } }
+  return { settings, pullResult, clearPullResult: () => setPullResult(undefined), pending: operation !== undefined, operation, error, run, dismissed, dismiss: () => { setDismissed(true); setError(undefined) } }
 }
 
 export function RemoteFeedback({ controls, t }: { controls: ReturnType<typeof useRemoteSettings>; t: GitGraphTranslate }) {
@@ -115,12 +117,12 @@ export function RemoteFeedback({ controls, t }: { controls: ReturnType<typeof us
   </dialog>
 }
 
-type Form = { action: 'pushBranch'; branch: string; hash: string } | { action: 'fetchBranch'; target: GitGraphFetchBranchTarget } | { action: 'add' } | { action: 'edit' | 'fetch' | 'prune' | 'remove'; remote: GitGraphRemoteConfig }
+type Form = { action: 'pullBranch'; target: GitGraphPullTarget } | { action: 'pushBranch'; branch: string; hash: string } | { action: 'fetchBranch'; target: GitGraphFetchBranchTarget } | { action: 'add' } | { action: 'edit' | 'fetch' | 'prune' | 'remove'; remote: GitGraphRemoteConfig }
 type Text = GitGraphTranslate
 export function RemoteDialog({ form, settings, t, close, submit }: { form: Form; settings: GitGraphRemoteSettings; t: Text;
   close: () => void; submit: (input: GitGraphRemoteAction) => void }) {
   const remote = 'remote' in form ? form.remote : undefined
-  const target = form.action === 'fetchBranch' ? form.target : undefined
+  const target = form.action === 'fetchBranch' || form.action === 'pullBranch' ? form.target : undefined
   const [selectedRemotes, setSelectedRemotes] = useState<string[]>(() => {
     if (form.action !== 'pushBranch') return []
     const name = settings.pushDefaults.find(item => item.branch === form.branch)?.remote
@@ -141,6 +143,7 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
     switch (form.action) {
       case 'add': submit({ action: 'add', remote: config, fetch }); break
       case 'edit': submit({ action: 'edit', previous: form.remote, remote: config }); break
+      case 'pullBranch': submit({ action: 'pullBranch', ...form.target }); break
       case 'pushBranch': submit({ action: 'pushBranch', branch: form.branch, expectedLocalHash: form.hash,
         remotes: settings.remotes.map(item => item.name).filter(name => selectedRemotes.includes(name)), setUpstream }); break
       case 'fetchBranch': submit({ action: 'fetchBranch', ...form.target, force }); break
@@ -152,7 +155,7 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
   const editing = form.action === 'edit' || form.action === 'add'
   const singlePush = form.action === 'pushBranch' && settings.remotes.length === 1
   const names = { name: target ? target.name + '/' + target.branch : singlePush ? settings.remotes[0]!.name : remote?.name ?? '',
-    branch: form.action === 'pushBranch' ? form.branch : target?.branch ?? '' }
+    branch: form.action === 'pushBranch' ? form.branch : form.action === 'pullBranch' ? form.target.currentBranch ?? 'HEAD' : target?.branch ?? '' }
   const prompt = singlePush ? 'remote.prompt.pushBranchSingle' : `remote.prompt.${form.action}` as const
   const title = t(prompt, names)
   const template = t(prompt, { name: '{name}', branch: '{branch}' })
