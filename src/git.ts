@@ -6,6 +6,7 @@ import type { GitGraphRemoteAction, GitGraphRemoteSettings } from './domain.ts'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { lstat, mkdtemp, readdir, readFile, realpath, rm, rmdir, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SubprocessHandle, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
@@ -2229,7 +2230,7 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
   const [names, urls, preferences] = await Promise.all([
     checkoutGit(ctx, root, ['remote'], signal),
     checkoutGit(ctx, root, ['config', '--local', '--null', '--get-regexp', '^remote\\..*\\.(url|pushurl)$'], signal, [0, 1]),
-    checkoutGit(ctx, root, ['config', '--null', '--type=bool', '--get-regexp', '^git-graph\\.(repository\\.fetchandprune(tags)?|dialog\\.[fF]etch[rR]emote\\.prune(tags)?)$'], signal, [0, 1]),
+    checkoutGit(ctx, root, ['config', '--null', '--type=bool', '--get-regexp', '^git-graph\\.(repository\\.fetchandprune(tags)?|dialog\\.[fF]etch[rR]emote\\.prune(tags)?|dialog\\.[fF]etch[Ii]nto[Ll]ocal[Bb]ranch\\.forcefetch|[cC]ontext[Mm]enu[Aa]ctions[Vv]isibility\\.[rR]emote[Bb]ranch\\.fetch)$'], signal, [0, 1]),
   ])
   const entries = (output: string) => new Map(output.split('\0').filter(Boolean).map(record => {
     const split = record.indexOf('\n')
@@ -2241,6 +2242,8 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
     remotes: names.stdout.split(/\r?\n/u).filter(Boolean).map(name => ({
       name, url: config.get('remote.' + name + '.url') ?? null, pushUrl: config.get('remote.' + name + '.pushurl') ?? null,
     })),
+    forceFetch: flags.get('git-graph.dialog.fetchintolocalbranch.forcefetch') ?? false,
+    showFetchIntoLocalBranch: flags.get('git-graph.contextmenuactionsvisibility.remotebranch.fetch') ?? true,
     fetchAndPrune: flags.get('git-graph.repository.fetchandprune') ?? false,
     fetchAndPruneTags: flags.get('git-graph.repository.fetchandprunetags') ?? false,
     prune: flags.get('git-graph.dialog.fetchremote.prune') ?? false,
@@ -2286,6 +2289,39 @@ export async function runRemoteOperation(ctx: Context, root: string, input: GitG
       }
       await setUrl(old.url, url, false)
       await setUrl(old.pushUrl, pushUrl, true)
+    }
+  } else if (input.action === 'fetchBranch') {
+    const localRef = localBranchRefFromName(input.branch)
+    const trackingRef = 'refs/remotes/' + input.name + '/' + input.branch
+    if (!localRef || input.branch === 'HEAD' || await remoteOfTrackingRef(ctx, root, input.name + '/' + input.branch, signal) !== input.name) {
+      throw new GitGraphError('远端分支已失效，请刷新')
+    }
+    const ensureAvailable = async () => {
+      const [head, occupied] = await Promise.all([
+        checkoutGit(ctx, root, ['symbolic-ref', '--quiet', 'HEAD'], signal, [0, 1]),
+        worktreeBranchOccupant(ctx, root, localRef, signal),
+      ])
+      if (currentBranchRef(head) === localRef || occupied) throw new GitGraphError('本地分支已在工作树中检出，无法获取到此分支')
+    }
+    const [tracking, local] = await Promise.all([
+      branchByRef(ctx, root, trackingRef, signal), branchByRef(ctx, root, localRef, signal), ensureAvailable(),
+    ])
+    if (!tracking || !local || local.hash !== input.expectedLocalHash) throw new GitGraphError('分支已改变，请刷新后重新确认')
+
+    // Network negotiation can outlive the confirmation. Fetch a pinned object, then
+    // let Git atomically update only the local tip the user actually confirmed.
+    const incoming = 'refs/dsh-git-graph/fetch/' + randomUUID()
+    try {
+      await run(['fetch', ...(input.force ? ['-f'] : []), input.name, localRef + ':' + incoming], true)
+      const next = (await run(['rev-parse', '--verify', incoming + '^{commit}'])).stdout.trim()
+      if (!input.force && (await checkoutGit(ctx, root, ['merge-base', '--is-ancestor', local.hash, next], signal, [0, 1])).exitCode !== 0) {
+        throw new GitGraphError('无法快进（non-fast-forward），本地分支与远端分支已分叉')
+      }
+      await ensureAvailable()
+      await run(['update-ref', '--no-deref', '-m', 'fetch ' + input.name + ' ' + input.branch + ':' + input.branch, localRef, next, local.hash])
+    } finally {
+      // Cancellation must also release this operation's private ref.
+      await checkoutGit(ctx, root, ['update-ref', '-d', incoming], AbortSignal.timeout(10000))
     }
   } else if (input.action === 'fetch') {
     if (input.pruneTags && !input.prune) throw new GitGraphError('获取时清理 Tag 需要同时启用 Prune')

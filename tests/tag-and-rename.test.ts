@@ -85,6 +85,27 @@ async function rejected<T>(promise: Promise<T>): Promise<unknown> {
 }
 
 describe('remote configuration and fetch defaults', () => {
+  it('preserves an independently moved destination during a forced fetch and cleans the temporary ref', async () => {
+    const repo = initRepo('fetch-lease'), remote = initRepo('fetch-lease-upstream')
+    const base = commitFile(remote, 'one', 'one', 'base')
+    git(repo, ['remote', 'add', 'origin', remote])
+    git(repo, ['fetch', 'origin'])
+    git(repo, ['checkout', '-b', 'topic', 'origin/main'])
+    git(repo, ['branch', 'main', base])
+    const concurrent = commitFile(repo, 'two', 'two', 'concurrent')
+    commitFile(remote, 'upstream', 'upstream', 'advanced')
+    const { ctx } = realSubprocess(spec => {
+      if (spec.argv.includes('fetch')) git(repo, ['update-ref', 'refs/heads/main', concurrent, base])
+    })
+    await expect(runRemoteOperation(ctx, repo, { action: 'fetchBranch', name: 'origin', branch: 'main', expectedLocalHash: base, force: true }, signal)).rejects.toThrow()
+    expect(git(repo, ['rev-parse', 'main'])).toBe(concurrent)
+    expect(git(repo, ['for-each-ref', 'refs/dsh-git-graph/fetch'])).toBe('')
+    expect(git(repo, ['branch', '--show-current'])).toBe('topic')
+    git(repo, ['config', 'git-graph.dialog.fetchIntoLocalBranch.forceFetch', 'true'])
+    git(repo, ['config', 'git-graph.contextMenuActionsVisibility.remoteBranch.fetch', 'false'])
+    expect(await runRemoteOperation(ctx, repo, { action: 'list' }, signal)).toMatchObject({ forceFetch: true, showFetchIntoLocalBranch: false })
+  })
+
   it('returns authentication refusal and releases a cancelled fetch without changing local refs', async () => {
     const repo = initRepo('remote-http')
     const head = commitFile(repo, 'file.txt', 'contents', 'base')
@@ -121,7 +142,7 @@ describe('remote configuration and fetch defaults', () => {
     git(repo, ['config', 'git-graph.repository.fetchAndPrune', 'true'])
     git(repo, ['config', 'git-graph.dialog.fetchRemote.pruneTags', 'true'])
     const empty = await runRemoteOperation(ctx, repo, { action: 'list' }, signal)
-    expect(empty).toEqual({ remotes: [], fetchAndPrune: true, fetchAndPruneTags: false, prune: false, pruneTags: true })
+    expect(empty).toEqual({ remotes: [], fetchAndPrune: true, fetchAndPruneTags: false, forceFetch: false, showFetchIntoLocalBranch: true, prune: false, pruneTags: true })
     const remote = { name: 'origin', url: 'example.git', pushUrl: null }
     await runRemoteOperation(ctx, repo, { action: 'add', remote, fetch: false }, signal)
     git(repo, ['remote', 'set-url', 'origin', 'changed.git'])

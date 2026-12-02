@@ -2,6 +2,14 @@
 
 2026-11-28 复核。DSH 插件基线是 [v0.7.2](https://github.com/WhitePlusMS/dsh-git-graph/releases/tag/v0.7.2)，本地 `master` 的后续提交 `77ab93b` 只更新安装文档。参考项目是 [mhutchie 的 VS Code Git Graph v1.30.0](https://github.com/mhutchie/vscode-git-graph/releases/tag/v1.30.0)，扩展 ID 为 `mhutchie.git-graph`。旧版分析见 [v0.6.2 对照和 v0.5.3 历史快照](https://github.com/WhitePlusMS/dsh-git-graph/blob/77ab93b3228befeb7c910aba6b90b41aec4d247c/docs/FEATURE_GAP_VS_VSCODE.md)。
 
+## 阶段 9.2 · 获取到同名本地分支
+
+右键远端分支标签或分支下拉中的远端分支，选择「获取到本地分支…」。仅当已配置远端、存在同名本地分支且当前未检出该分支时显示。确认框同时显示来源和目标，默认关闭「强制获取」。普通获取只允许快进；明确选择强制获取允许替换分叉的本地分支。由另一工作树检出的目标会收到错误。
+
+DSH 通过 Git 配置承接原版的 `git-graph.dialog.fetchIntoLocalBranch.forceFetch` 和 `git-graph.contextMenuActionsVisibility.remoteBranch.fetch`。为避免网络等待时覆盖用户刚更新的目标，Host 先获取到一次性私有引用，再用 Git 按确认时的旧 Hash 原子更新本地分支。当前工作树和索引不切换。
+
+[原版菜单](https://github.com/mhutchie/vscode-git-graph/blob/881a9e613045bacbbadf8940f6b6c5b8bd699335/web/main.ts#L1255-L1265) · [原版命令](https://github.com/mhutchie/vscode-git-graph/blob/881a9e613045bacbbadf8940f6b6c5b8bd699335/src/dataSource.ts#L904-L911) · [浏览器用例](../scripts/acceptance/fetch-into-local-branch.mjs)
+
 ## 阶段 9.1 · 远端配置与 Fetch
 
 开发版复现 v1.30.0 的两个入口。顶栏下载图标直接获取所有远端；设置中的远端表显示名称、Fetch URL、Push URL 和操作。名称旁的眼睛只改变仓库图的显示。每个远端依次提供获取、清理、编辑和删除。新增远端默认立即获取，Push URL 留空时回退到 Fetch URL。刷新图谱只读本地数据。

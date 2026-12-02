@@ -411,6 +411,12 @@ const remoteActionSchema: TypertSchema<GitGraphRemoteAction> = { parse(value) {
     case 'prune': case 'remove':
       rejectUnknown(o, ['action', 'name'], '$')
       return { action, name: stringAt(o.name, 'name') }
+    case 'fetchBranch': {
+      rejectUnknown(o, ['action', 'name', 'branch', 'expectedLocalHash', 'force'], '$')
+      const branch = stringAt(o.branch, 'branch')
+      if (localBranchRefFromName(branch) === null) return fail('branch', 'a valid local branch name')
+      return { action, name: stringAt(o.name, 'name'), branch, expectedLocalHash: hashStringAt(o.expectedLocalHash, 'expectedLocalHash'), force: booleanAt(o.force, 'force') }
+    }
     case 'fetch':
       rejectUnknown(o, ['action', 'name', 'prune', 'pruneTags'], '$')
       return { action, name: nullableStringAt(o.name, 'name'), prune: booleanAt(o.prune, 'prune'), pruneTags: booleanAt(o.pruneTags, 'pruneTags') }
@@ -419,8 +425,8 @@ const remoteActionSchema: TypertSchema<GitGraphRemoteAction> = { parse(value) {
 } }
 const remoteSettingsSchema: TypertSchema<GitGraphRemoteSettings> = { parse(value) {
   const o = objectAt(value, '$')
-  rejectUnknown(o, ['remotes', 'fetchAndPrune', 'fetchAndPruneTags', 'prune', 'pruneTags'], '$')
-  return { remotes: arrayAt(o.remotes, 'remotes').map(remoteConfig),
+  rejectUnknown(o, ['remotes', 'fetchAndPrune', 'fetchAndPruneTags', 'prune', 'pruneTags', 'forceFetch', 'showFetchIntoLocalBranch'], '$')
+  return { forceFetch: booleanAt(o.forceFetch, 'forceFetch'), showFetchIntoLocalBranch: booleanAt(o.showFetchIntoLocalBranch, 'showFetchIntoLocalBranch'), remotes: arrayAt(o.remotes, 'remotes').map(remoteConfig),
     fetchAndPrune: booleanAt(o.fetchAndPrune, 'fetchAndPrune'), fetchAndPruneTags: booleanAt(o.fetchAndPruneTags, 'fetchAndPruneTags'),
     prune: booleanAt(o.prune, 'prune'), pruneTags: booleanAt(o.pruneTags, 'pruneTags') }
 } }

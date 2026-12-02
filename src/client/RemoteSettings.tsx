@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type { GitGraphRemoteAction, GitGraphRemoteConfig, GitGraphRemoteSettings } from '../domain.ts'
+import type { GitGraphFetchBranchTarget, GitGraphRemoteAction, GitGraphRemoteConfig, GitGraphRemoteSettings } from '../domain.ts'
 import type { GitGraphTranslate } from './locales.ts'
 import { css } from './styles.ts'
 
@@ -115,15 +115,17 @@ export function RemoteFeedback({ controls, t }: { controls: ReturnType<typeof us
   </dialog>
 }
 
-type Form = { action: 'add' } | { action: 'edit' | 'fetch' | 'prune' | 'remove'; remote: GitGraphRemoteConfig }
+type Form = { action: 'fetchBranch'; target: GitGraphFetchBranchTarget } | { action: 'add' } | { action: 'edit' | 'fetch' | 'prune' | 'remove'; remote: GitGraphRemoteConfig }
 type Text = GitGraphTranslate
-function RemoteDialog({ form, settings, t, close, submit }: { form: Form; settings: GitGraphRemoteSettings; t: Text;
+export function RemoteDialog({ form, settings, t, close, submit }: { form: Form; settings: GitGraphRemoteSettings; t: Text;
   close: () => void; submit: (input: GitGraphRemoteAction) => void }) {
-  const remote = form.action === 'add' ? undefined : form.remote
+  const remote = 'remote' in form ? form.remote : undefined
+  const target = form.action === 'fetchBranch' ? form.target : undefined
   const [name, setName] = useState(remote?.name ?? '')
   const [url, setUrl] = useState(remote?.url ?? '')
   const [pushUrl, setPushUrl] = useState(remote?.pushUrl ?? '')
   const [fetch, setFetch] = useState(true)
+  const [force, setForce] = useState(settings.forceFetch)
   const [prune, setPrune] = useState(settings.prune)
   const [tags, setTags] = useState(settings.pruneTags)
   const modal = useRemoteDialog()
@@ -132,15 +134,16 @@ function RemoteDialog({ form, settings, t, close, submit }: { form: Form; settin
     switch (form.action) {
       case 'add': submit({ action: 'add', remote: config, fetch }); break
       case 'edit': submit({ action: 'edit', previous: form.remote, remote: config }); break
+      case 'fetchBranch': submit({ action: 'fetchBranch', ...form.target, force }); break
       case 'fetch': submit({ action: 'fetch', name: form.remote.name, prune, pruneTags: tags }); break
       default: submit({ action: form.action, name: form.remote.name })
     }
     close()
   }
   const editing = form.action === 'edit' || form.action === 'add'
-  const title = t(`remote.prompt.${form.action}`, { name: remote?.name ?? '' })
-  // Split the translated template first, so names containing punctuation stay literal.
-  const [beforeName, afterName] = t(`remote.prompt.${form.action}`, { name: '{name}' }).split('{name}')
+  const names = { name: target ? target.name + '/' + target.branch : remote?.name ?? '', branch: target?.branch ?? '' }
+  const title = t(`remote.prompt.${form.action}`, names)
+  const template = t(`remote.prompt.${form.action}`, { name: '{name}', branch: '{branch}' })
   return <dialog ref={modal} className={css.dialog} aria-label={title} data-remote-dialog={form.action}
     onCancel={event => { event.preventDefault(); close() }} onKeyDown={event => {
       event.stopPropagation()
@@ -150,7 +153,8 @@ function RemoteDialog({ form, settings, t, close, submit }: { form: Form; settin
       }
     }}>
     <form className={css.dialogForm} onSubmit={event => { event.preventDefault(); save() }}>
-      <div className={css.dialogTitle}>{beforeName}{remote && <><b><i>{remote.name}</i></b>{afterName}</>}</div>
+      <div className={css.dialogTitle}>{template.split(/(\{name\}|\{branch\})/u).map((part, index) =>
+        part === '{name}' || part === '{branch}' ? <b key={index}><i>{part === '{name}' ? names.name : names.branch}</i></b> : part)}</div>
       <div className={css.dialogBody}>
         {editing && <>
           <label className={css.dialogField}>{t('remote.name')}<input type="text" autoFocus value={name} onChange={e => setName(e.target.value)} /></label>
@@ -158,6 +162,10 @@ function RemoteDialog({ form, settings, t, close, submit }: { form: Form; settin
           <label className={css.dialogField}>Push URL<input type="text" value={pushUrl} placeholder={t('remote.fallback')} onChange={e => setPushUrl(e.target.value)} /></label>
         </>}
         {form.action === 'add' && <label className={css.dialogField}>{t('remote.immediate')}<input type="checkbox" checked={fetch} onChange={e => setFetch(e.target.checked)} /></label>}
+        {form.action === 'fetchBranch' && <label className={css.dialogCheck}>
+          <input type="checkbox" checked={force} onChange={e => setForce(e.target.checked)} />{t('remote.forceFetch')}
+          <span className="remote-info" aria-hidden="true" title={t('remote.forceFetchInfo')}>{glyph(icons.info)}</span>
+        </label>}
         {form.action === 'fetch' && <>
           <label className={css.dialogCheck}><input type="checkbox" checked={prune} onChange={e => setPrune(e.target.checked)} />Prune<span className="remote-info" aria-hidden="true" title={t('remote.pruneInfo')}>{glyph(icons.info)}</span></label>
           <label className={css.dialogCheck}><input type="checkbox" checked={tags} onChange={e => setTags(e.target.checked)} />Prune Tags<span className="remote-info" aria-hidden="true" title={t('remote.tagsInfo')}>{glyph(icons.info)}</span></label>

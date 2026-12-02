@@ -298,14 +298,25 @@ export interface GitGraphRemoteConfig {
     readonly url: string | null;
     readonly pushUrl: string | null;
 }
+/** Both refs are selected by the same branch name. Pin the local tip shown at confirmation. */
+export interface GitGraphFetchBranchTarget {
+    readonly name: string;
+    readonly branch: string;
+    readonly expectedLocalHash: string;
+}
 export interface GitGraphRemoteSettings {
+    readonly forceFetch: boolean;
+    readonly showFetchIntoLocalBranch: boolean;
     readonly remotes: readonly GitGraphRemoteConfig[];
     readonly fetchAndPrune: boolean;
     readonly fetchAndPruneTags: boolean;
     readonly prune: boolean;
     readonly pruneTags: boolean;
 }
-export type GitGraphRemoteAction = {
+export type GitGraphRemoteAction = ({
+    readonly action: 'fetchBranch';
+    readonly force: boolean;
+} & GitGraphFetchBranchTarget) | {
     readonly action: 'list';
 } | {
     readonly action: 'add';

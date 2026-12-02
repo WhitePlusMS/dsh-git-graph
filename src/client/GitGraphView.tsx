@@ -1,4 +1,4 @@
-import type { GitGraphRemoteAction, GitGraphRemoteSettings } from '../domain.ts'
+import type { GitGraphFetchBranchTarget, GitGraphRemoteAction, GitGraphRemoteSettings } from '../domain.ts'
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent as ReactFormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type UIEvent as ReactUIEvent } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -17,7 +17,7 @@ import { BUILD_ID } from './build-info.ts'
 import { RichMessage } from './RichMessage.tsx'
 import { highlightedLine, syntaxLanguage } from './highlight.tsx'
 import { css } from './styles.ts'
-import { FetchIcon, RemoteFeedback, RemoteSettings, useRemoteSettings } from './RemoteSettings.tsx'
+import { FetchIcon, RemoteDialog, RemoteFeedback, RemoteSettings, useRemoteSettings } from './RemoteSettings.tsx'
 import { NS, type GitGraphTranslate } from './locales.ts'
 
 interface GitGraphReaders {
@@ -482,10 +482,11 @@ function CopyButton({ value, label, iconOnly = false, className, children, hint,
  * a wrapping row, so a fixed, measured surface is clamped inside the viewport
  * instead of inheriting row clipping.
  */
-function BranchContextMenu({ menu, canCheckout, canTrack, canRename, filterActive, checkoutPending, onFocus, onCheckout, onTrack, onRename, onFilter, onCopy, onClose }: {
+function BranchContextMenu({ menu, canCheckout, canTrack, canRename, onFetchBranch, filterActive, checkoutPending, onFocus, onCheckout, onTrack, onRename, onFilter, onCopy, onClose }: {
   readonly menu: BranchMenuState
   readonly canCheckout: boolean
   readonly canTrack: boolean
+  readonly onFetchBranch: (() => void) | undefined
   readonly canRename: boolean
   readonly filterActive: boolean
   readonly checkoutPending: boolean
@@ -500,7 +501,7 @@ function BranchContextMenu({ menu, canCheckout, canTrack, canRename, filterActiv
   const t = useText()
   const root = useRef<HTMLDivElement>(null)
   const firstItem = useRef<HTMLButtonElement>(null)
-  const estimatedHeight = 12 + (3 + (canCheckout ? 1 : 0) + (canTrack ? 1 : 0) + (canRename ? 1 : 0)) * MENU_ITEM_HEIGHT
+  const estimatedHeight = 12 + (3 + (canCheckout ? 1 : 0) + (canTrack ? 1 : 0) + (canRename ? 1 : 0) + (onFetchBranch ? 1 : 0)) * MENU_ITEM_HEIGHT
   const [position, setPosition] = useState(() => floatingPoint(
     menu.point.x + 2, menu.point.y + 2, MENU_WIDTH, estimatedHeight))
 
@@ -589,6 +590,8 @@ function BranchContextMenu({ menu, canCheckout, canTrack, canRename, filterActiv
         data-branch-action="checkout" disabled={checkoutPending} onClick={onCheckout}>{checkoutPending ? t('branch.checkoutPendingShort') : t('branch.checkout')}</button>}
       {canTrack && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
         data-branch-action="track" disabled={checkoutPending} onClick={onTrack}>{t('branch.trackCheckout')}</button>}
+      {onFetchBranch && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
+        data-branch-action="fetch-local" disabled={checkoutPending} onClick={onFetchBranch}>{t('remote.fetchBranch')}</button>}
       {canRename && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
         data-branch-action="rename" disabled={checkoutPending} onClick={onRename}>{t('branch.rename')}</button>}
       <button type="button" tabIndex={-1} className={css.contextMenuItem}
@@ -4292,6 +4295,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const [selectedRefs, setSelectedRefs] = useState<readonly string[]>([])
   const [startup, setStartup] = useState<BranchStartup>('all')
   const [presets, setPresets] = useState<readonly GitGraphBranchPreset[]>([])
+  const [fetchTarget, setFetchTarget] = useState<GitGraphFetchBranchTarget>()
   const [branchMenu, setBranchMenu] = useState<BranchMenuState>()
   const [commitMenu, setCommitMenu] = useState<CommitMenuState>()
   const [trackingDialog, setTrackingDialog] = useState<TrackingDialogState>()
@@ -6623,6 +6627,18 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const menuRepositories: GitGraphRepositories = repositories !== undefined && Array.isArray(repositories.repositories)
     ? repositories : { workspace: '', main: null, repositories: [] }
   const writePending = remoteControls.pending || checkoutPending !== undefined || trackingPending || createPending || tagPending || tagPushPending || renamePending
+  const fetchBranchTarget = (): GitGraphFetchBranchTarget | undefined => {
+    if (!snapshot || !branchMenu || branchMenu.branch.kind !== 'remote' || !remoteControls.settings?.showFetchIntoLocalBranch) return
+    const remoteRef = resolveBranch(branchMenu.branch)?.name
+    if (!remoteRef) return
+    const remote = [...snapshot.remotes].sort((a, b) => b.length - a.length).find(name => remoteRef.startsWith(name + '/'))
+    if (!remote) return
+    const branch = remoteRef.slice(remote.length + 1)
+    const local = snapshot.branches.find(item => item.kind === 'local' && item.name === branch)
+    if (branch === 'HEAD' || !local || local.isCurrent || branch === snapshot.branch) return
+    return { name: remote, branch, expectedLocalHash: local.hash }
+  }
+  const fetchCandidate = fetchBranchTarget()
   const branchLabel = snapshot?.branch ?? (snapshot?.head ? t('commit.detachedAt', { hash: shortHash(snapshot.head) }) : t('branch.detached'))
   const statusLabel = unselected ? t('repository.none')
     : snapshot === undefined ? t('status.loadingWorkspace')
@@ -6827,6 +6843,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         {error !== undefined && <div className={css.error} role="alert">{t('error.graph', { message: error })}<button type="button" className={css.secondaryButton} onClick={() => void refresh()} disabled={loading}>{t('common.retry')}</button></div>}
         {externalOpenError !== undefined && <div className={css.error} role="alert" data-external-open-error>{externalOpenError}
           <button type="button" className={css.secondaryButton} onClick={() => setExternalOpenError(undefined)}>{t('common.close')}</button></div>}
+        {fetchTarget && remoteControls.settings && <RemoteDialog form={{ action: 'fetchBranch', target: fetchTarget }}
+          settings={remoteControls.settings} t={t} close={() => setFetchTarget(undefined)} submit={remoteControls.run} />}
         {!remoteControls.dismissed && (remoteControls.pending || remoteControls.error) && <RemoteFeedback controls={remoteControls} t={t} />}
         {checkoutError !== undefined && <div className={css.error} role="alert" data-checkout-feedback="failed">{t(detaching ? 'commit.checkoutFailed' : 'branch.checkoutFailed', { message: checkoutError })}</div>}
         {checkoutReadFailed && <div className={css.error} role="alert" data-checkout-feedback="read-failed">{t('branch.checkoutReadFailed')}</div>}
@@ -7037,6 +7055,10 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       {branchMenu !== undefined && (
         <BranchContextMenu menu={branchMenu} canCheckout={canCheckout(branchMenu.branch)} canTrack={canTrack(branchMenu.branch)}
           canRename={canRenameBranch(branchMenu.branch)}
+          onFetchBranch={fetchCandidate ? () => {
+            closeBranchMenu(true)
+            setFetchTarget(fetchCandidate)
+          } : undefined}
           filterActive={selectedRefs.includes(branchRef(branchMenu.branch))}
           checkoutPending={writePending}
           onFocus={focusBranchFromMenu} onCheckout={checkoutFromMenu}
