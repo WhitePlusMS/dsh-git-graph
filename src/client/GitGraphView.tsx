@@ -17,7 +17,7 @@ import { BUILD_ID } from './build-info.ts'
 import { RichMessage } from './RichMessage.tsx'
 import { highlightedLine, syntaxLanguage } from './highlight.tsx'
 import { css } from './styles.ts'
-import { fetchIcon, RemoteFeedback, RemoteSettings, useRemoteSettings } from './RemoteSettings.tsx'
+import { FetchIcon, RemoteFeedback, RemoteSettings, useRemoteSettings } from './RemoteSettings.tsx'
 import { NS, type GitGraphTranslate } from './locales.ts'
 
 interface GitGraphReaders {
@@ -4602,7 +4602,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     refreshWaiter.current = resolve
     refresh()
   }), [refresh])
-  const remoteControls = useRemoteSettings(remoteOperation, snapshot !== undefined && snapshot.state !== 'not-git', readRevision, refresh)
+  const remoteControls = useRemoteSettings(remoteOperation, snapshot !== undefined && snapshot.state !== 'not-git',
+    sheet === 'settings' ? readRevision : -1, refresh)
   const refreshAll = () => { refreshRepositories(); refresh() }
 
   useLayoutEffect(() => {
@@ -6691,7 +6692,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         <div className={css.toolbarActions} role="toolbar" aria-label={t('toolbar.aria')}>
           {remoteOperation && snapshot !== undefined && snapshot.state !== 'not-git' && <button type="button" className={css.iconButton}
             data-fetch-all title={t(remoteControls.settings?.fetchAndPrune ? 'remote.fetchAllPrune' : 'remote.fetchAll')}
-            disabled={writePending} onClick={() => void remoteControls.run('fetchAll')}>{fetchIcon}</button>}
+            disabled={writePending} onClick={() => void remoteControls.run('fetchAll')}><FetchIcon /></button>}
           <button ref={findTrigger} type="button" className={css.iconButton} onClick={() => { if (findOpen) closeFind(); else setFindOpen(true) }}
             aria-expanded={findOpen} title={t('toolbar.find')} aria-label={t('toolbar.find')}><SearchGlyph /></button>
           <button type="button" className={css.filterButton} data-git-graph-dropdown-trigger onClick={event => { sheetTrigger.current = event.currentTarget; setSheet(current => current === 'filter' ? undefined : 'filter') }} aria-expanded={sheet === 'filter'} aria-haspopup="dialog" title={t('filter.title')}>

@@ -10,19 +10,19 @@ function glyph(path: string) {
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>
 }
 const icons = {
-  download: glyph('M8 2v8m-3-3 3 3 3-3M2 11v3h12v-3'),
-  branch: glyph('M4 4v8m8-8v2c0 2-2 3-4 3H4 M3 2h2v2H3z M3 12h2v2H3z M11 2h2v2h-2z'),
-  pencil: glyph('m3 10 7-7 3 3-7 7-4 1z M9 4l3 3'),
-  close: glyph('M3 3l10 10M13 3 3 13'),
-  eyeOpen: glyph('M1 8q7-10 14 0-7 10-14 0z M10 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0z'),
-  eyeClosed: glyph('M1 8q7 8 14 0M4 10l-1 2m5-1v2m4-3 1 2'),
-  plus: glyph('M8 2v12M2 8h12'),
+  download: 'M8 2v8m-3-3 3 3 3-3M2 11v3h12v-3',
+  branch: 'M4 4v8m8-8v2c0 2-2 3-4 3H4 M3 2h2v2H3z M3 12h2v2H3z M11 2h2v2h-2z',
+  pencil: 'm3 10 7-7 3 3-7 7-4 1z M9 4l3 3',
+  close: 'M3 3l10 10M13 3 3 13',
+  eyeOpen: 'M1 8q7-10 14 0-7 10-14 0z M10 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0z',
+  eyeClosed: 'M1 8q7 8 14 0M4 10l-1 2m5-1v2m4-3 1 2',
+  plus: 'M8 2v12M2 8h12',
 }
 
-export const fetchIcon = icons.download
+export function FetchIcon() { return glyph(icons.download) }
 export type RemoteReader = (input: GitGraphRemoteAction, signal: AbortSignal) => Promise<RemoteResult<GitGraphRemoteSettings>>
 
-export function useRemoteSettings(reader: RemoteReader | undefined, open: boolean, revision: number, refresh: () => void) {
+export function useRemoteSettings(reader: RemoteReader | undefined, ready: boolean, revision: number, refresh: () => void) {
   const [settings, setSettings] = useState<GitGraphRemoteSettings>()
   const [error, setError] = useState<string>()
   const [dismissed, setDismissed] = useState(false)
@@ -30,7 +30,7 @@ export function useRemoteSettings(reader: RemoteReader | undefined, open: boolea
   const writer = useRef<AbortController>()
   useEffect(() => () => writer.current?.abort(), [])
   useEffect(() => {
-    if (!reader || !open) return
+    if (!reader || !ready) return
     const controller = new AbortController()
     void reader({ action: 'list' }, controller.signal).then(result => {
       if (controller.signal.aborted) return
@@ -38,7 +38,7 @@ export function useRemoteSettings(reader: RemoteReader | undefined, open: boolea
       else setError(result.error.message)
     }).catch((cause: unknown) => { if (!controller.signal.aborted) setError(String(cause)) })
     return () => controller.abort()
-  }, [reader, open, revision])
+  }, [reader, ready, revision])
   const run = useCallback(async (action: GitGraphRemoteAction | 'fetchAll') => {
     if (!reader || writer.current) return
     const controller = new AbortController()
@@ -146,17 +146,17 @@ export function RemoteSettings({ controls, hidden, onToggle, t }: { controls: Re
       <tbody>{settings.remotes.map(remote => <Fragment key={remote.name}>
         <tr data-remote-name={remote.name}><td rowSpan={2}><button type="button" className={css.iconButton} aria-pressed={!hidden.includes(remote.name)}
           title={t(hidden.includes(remote.name) ? 'remote.show' : 'remote.hide')} onClick={() => onToggle(remote.name)}>
-          {hidden.includes(remote.name) ? icons.eyeClosed : icons.eyeOpen}</button>{remote.name}</td>
+          {glyph(hidden.includes(remote.name) ? icons.eyeClosed : icons.eyeOpen)}</button>{remote.name}</td>
           <td title={remote.url ?? ''}>{remote.url || t('remote.unset')}</td><td>Fetch</td>
           <td rowSpan={2}><div className="dsh-git-graph-remote-actions">{(['fetch', 'prune', 'edit', 'remove'] as const).map((action, i) =>
             <button key={action} type="button" disabled={pending} className={css.iconButton} data-remote-action={action}
               title={t(`remote.${action}`)} aria-label={t(`remote.${action}`)} onClick={() => setForm({ action, remote })}>
-              {icons[(['download', 'branch', 'pencil', 'close'] as const)[i]!]}</button>)}</div></td></tr>
+              {glyph(icons[(['download', 'branch', 'pencil', 'close'] as const)[i]!])}</button>)}</div></td></tr>
         <tr><td title={remote.pushUrl || remote.url || ''}>{remote.pushUrl || remote.url || t('remote.unset')}</td><td>Push</td></tr>
       </Fragment>)}
         {settings.remotes.length === 0 && <tr><td colSpan={4}>{t('remote.empty')}</td></tr>}
       </tbody></table>
-    <button className={css.secondaryButton} disabled={pending} type="button" data-remote-add onClick={() => setForm({ action: 'add' })}>{icons.plus} {t('remote.add')}</button>
+    <button className={css.secondaryButton} disabled={pending} type="button" data-remote-add onClick={() => setForm({ action: 'add' })}>{glyph(icons.plus)} {t('remote.add')}</button>
     {form && <RemoteDialog form={form} settings={settings} t={t} close={() => setForm(undefined)} submit={controls.run} />}
   </section>
 }

@@ -741,6 +741,7 @@ button.dsh-git-graph-related-hash:hover { text-decoration: underline; }
 .dsh-git-graph-remote-settings h3 { margin: 4px 0 8px; font-size: inherit; }
 .dsh-git-graph-remote-settings table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-bottom: 6px; }
 .dsh-git-graph-remote-settings th, .dsh-git-graph-remote-settings td { text-align: left; padding: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-git-graph-remote-settings th:first-child { width: 24%; }
 .dsh-git-graph-remote-settings th:nth-child(3) { width: 42px; }
 .dsh-git-graph-remote-settings th:last-child { width: 58px; }
 .dsh-git-graph-remote-settings tr[data-remote-name] { border-top: 1px solid var(--git-graph-border); }

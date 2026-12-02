@@ -1,3 +1,4 @@
+import { createServer } from 'node:http'
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -84,6 +85,36 @@ async function rejected<T>(promise: Promise<T>): Promise<unknown> {
 }
 
 describe('remote configuration and fetch defaults', () => {
+  it('returns authentication refusal and releases a cancelled fetch without changing local refs', async () => {
+    const repo = initRepo('remote-http')
+    const head = commitFile(repo, 'file.txt', 'contents', 'base')
+    git(repo, ['config', 'credential.helper', ''])
+    const controller = new AbortController()
+    let cancelAtRequest = false
+    const server = createServer((_request, response) => {
+      if (cancelAtRequest) controller.abort()
+      response.writeHead(401, { 'WWW-Authenticate': 'Basic realm="local-fixture"' }).end()
+    })
+    await new Promise<void>(ready => server.listen(0, '127.0.0.1', ready))
+    try {
+      const address = server.address()
+      if (!address || typeof address === 'string') throw new Error('Missing HTTP fixture')
+      git(repo, ['remote', 'add', 'private', 'http://127.0.0.1:' + address.port + '/private.git'])
+      const { ctx } = realSubprocess()
+      const fetch = (operation: AbortSignal) => runRemoteOperation(ctx, repo, { action: 'fetch', name: 'private', prune: false, pruneTags: false }, operation)
+      await expect(fetch(signal)).rejects.toThrow(/credential|Username|authentication|terminal prompts disabled|401/iu)
+      cancelAtRequest = true
+      await expect(fetch(controller.signal)).rejects.toThrow()
+      expect(controller.signal.aborted).toBe(true)
+      expect(git(repo, ['rev-parse', 'HEAD'])).toBe(head)
+      expect(git(repo, ['status', '--porcelain'])).toBe('')
+      expect(git(repo, ['for-each-ref', 'refs/remotes'])).toBe('')
+    } finally {
+      server.closeAllConnections()
+      await new Promise<void>(done => server.close(() => done()))
+    }
+  })
+
   it('keeps the four defaults independent and rejects a stale edit or an unconfigured fetch destination', async () => {
     const repo = initRepo('remote-settings')
     const { ctx } = realSubprocess()

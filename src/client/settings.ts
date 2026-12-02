@@ -157,7 +157,8 @@ export function loadDisplaySettings(path: string): GitGraphDisplaySettings {
       menuCopySubject: bool(parsed.menuCopySubject, DEFAULT_DISPLAY_SETTINGS.menuCopySubject),
       menuCompare: bool(parsed.menuCompare, DEFAULT_DISPLAY_SETTINGS.menuCompare),
       menuCompareWorktree: bool(parsed.menuCompareWorktree, DEFAULT_DISPLAY_SETTINGS.menuCompareWorktree),
-      hiddenRemotes: Array.isArray(parsed.hiddenRemotes) ? parsed.hiddenRemotes.filter((name: unknown): name is string => typeof name === 'string') : [],
+      hiddenRemotes: Array.isArray(parsed.hiddenRemotes) && parsed.hiddenRemotes.length > 0
+        ? parsed.hiddenRemotes.filter((name: unknown): name is string => typeof name === 'string') : DEFAULT_DISPLAY_SETTINGS.hiddenRemotes,
       menuHide: bool(parsed.menuHide, DEFAULT_DISPLAY_SETTINGS.menuHide),
     }
   } catch {
