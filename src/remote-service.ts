@@ -20,7 +20,11 @@ import type {
   GitGraphFileRequest,
   GitGraphQuery,
   GitGraphMetadata,
+  GitGraphDeleteTagRequest,
+  GitGraphArchiveTagRequest,
   GitGraphPushTagRequest,
+  GitGraphDeleteTagResult,
+  GitGraphArchiveTagResult,
   GitGraphPushTagResult,
   GitGraphSnapshot,
   GitGraphWorkingTreeChanges,
@@ -36,7 +40,7 @@ import type {
   GitGraphTrackingCheckoutRequest,
   GitGraphTrackingCheckoutResult,
 } from './domain.ts'
-import { addRepository, addTag as addTagAtCommit, checkoutLocalBranch, checkoutRemoteTrackingBranch, createBranch as createBranchAtCommit, GitAddTagError, GitCheckoutError, GitCreateBranchError, GitGraphError, GitObjectMissingError, GitOutputLimitError, GitPushTagError, GitRenameBranchError, GitRepositoryAddError, GitSubmoduleUnavailableError, GitTrackingCheckoutError, loadAvatarAuthors, loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadMetadata, loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, pushTag as pushTagRef, renameBranch as renameLocalBranch, resolveCheckoutRoot, resolveRepository } from './git.ts'
+import { archiveTag, deleteTag, sanitizePushReason, addRepository, addTag as addTagAtCommit, checkoutLocalBranch, checkoutRemoteTrackingBranch, createBranch as createBranchAtCommit, GitAddTagError, GitCheckoutError, GitCreateBranchError, GitGraphError, GitObjectMissingError, GitOutputLimitError, GitPushTagError, GitRenameBranchError, GitRepositoryAddError, GitSubmoduleUnavailableError, GitTrackingCheckoutError, loadAvatarAuthors, loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadMetadata, loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, pushTag as pushTagRef, renameBranch as renameLocalBranch, resolveCheckoutRoot, resolveRepository } from './git.ts'
 import { AvatarStore } from './avatars.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -73,6 +77,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'gitGraph/push-tag-missing': Record<string, never>
     'gitGraph/push-tag-moved': Record<string, never>
     'gitGraph/invalid-push-remote': Record<string, never>
+    'gitGraph/delete-tag-failed': Record<string, never>
     'gitGraph/push-tag-failed': Record<string, never>
     'gitGraph/invalid-rename-target': Record<string, never>
     'gitGraph/branch-missing': Record<string, never>
@@ -99,7 +104,7 @@ function checkoutWorkspaceOf(agent: Agent): string {
 interface ActiveCheckout {
   readonly key: string
   readonly work: Promise<GitGraphCheckoutResult | GitGraphTrackingCheckoutResult | GitGraphCreateBranchResult
-    | GitGraphAddTagResult | GitGraphPushTagResult | GitGraphRenameBranchResult>
+    | GitGraphDeleteTagResult | GitGraphAddTagResult | GitGraphPushTagResult | GitGraphRenameBranchResult>
 }
 
 const CHECKOUT_ERROR_CODES = {
@@ -625,18 +630,42 @@ export class GitGraphRemoteService extends TypertRemoteService {
    * The same per-worktree guard serializes it with local writes; Git performs a
    * normal non-forced push and each remote gets its own read result.
    */
+  private async tagOperationRoot(agent: Agent, repository: GitGraphRepositoryRequest<unknown>['repository'], signal: AbortSignal) {
+    const target = await resolveRepository(this.hostContext, checkoutWorkspaceOf(agent), repository, signal)
+    const root = await resolveCheckoutRoot(this.hostContext, target, signal)
+    if (repository !== null && root !== target) throw new GitSubmoduleUnavailableError('所选仓库已不可用，请刷新')
+    return root
+  }
+
+  async deleteTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphDeleteTagRequest>, signal: AbortSignal): Promise<GitGraphDeleteTagResult> {
+    const operation = AbortSignal.any([signal, AbortSignal.timeout(60_000)])
+    const root = await this.tagOperationRoot(agent, request.repository, operation)
+    if (this.checkouts.has(root)) throw new RemoteError('gitGraph/checkout-busy', '仓库已有写入操作，请稍后重试', {})
+    this.log.info('delete tag requested: %s', request.input.ref)
+    const work = deleteTag(this.hostContext, root, request.input, operation)
+    this.checkouts.set(root, { key: 'delete-tag', work })
+    try {
+      return await work
+    } catch (error) {
+      throw new RemoteError('gitGraph/delete-tag-failed', sanitizePushReason(error), {})
+    } finally {
+      this.checkouts.delete(root)
+    }
+  }
+
+  async archiveTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphArchiveTagRequest>, signal: AbortSignal): Promise<GitGraphArchiveTagResult> {
+    const operation = AbortSignal.any([signal, AbortSignal.timeout(60_000)])
+    const root = await this.tagOperationRoot(agent, request.repository, operation)
+    return archiveTag(this.hostContext, root, request.input, operation)
+  }
+
   async pushTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphPushTagRequest>, signal: AbortSignal): Promise<GitGraphPushTagResult> {
     const timeout = AbortSignal.timeout(60_000)
     const operation = AbortSignal.any([signal, timeout])
     const input = request.input
     this.log.info('push tag requested: %s to %d remote(s)', input.ref, input.remotes.length)
     try {
-      const cwd = checkoutWorkspaceOf(agent)
-      const targetPath = await resolveRepository(this.hostContext, cwd, request.repository, operation)
-      const root = await resolveCheckoutRoot(this.hostContext, targetPath, operation)
-      if (request.repository !== null && root !== targetPath) {
-        throw new GitSubmoduleUnavailableError('所选子模块已不可用，请刷新仓库列表')
-      }
+      const root = await this.tagOperationRoot(agent, request.repository, operation)
       const key = `push-tag:${input.ref}:${input.objectHash}:${input.remotes.join('\u0000')}`
       const active = this.checkouts.get(root)
       if (active !== undefined) {

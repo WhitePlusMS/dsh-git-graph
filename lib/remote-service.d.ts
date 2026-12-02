@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
-import type { GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphAvatarRequest, GitGraphAvatarResult, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommitDetails, GitGraphCommitRequest, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphPushTagRequest, GitGraphPushTagResult, GitGraphSnapshot, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest, GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.js';
+import type { GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphAvatarRequest, GitGraphAvatarResult, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommitDetails, GitGraphCommitRequest, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphQuery, GitGraphMetadata, GitGraphDeleteTagRequest, GitGraphArchiveTagRequest, GitGraphPushTagRequest, GitGraphDeleteTagResult, GitGraphArchiveTagResult, GitGraphPushTagResult, GitGraphSnapshot, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest, GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.js';
 declare module '@deepseek-ai/dsh-typert-protocol' {
     interface RemoteErrorDetailsMap {
         'gitGraph/missing-object': Record<string, never>;
@@ -36,6 +36,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
         'gitGraph/push-tag-missing': Record<string, never>;
         'gitGraph/push-tag-moved': Record<string, never>;
         'gitGraph/invalid-push-remote': Record<string, never>;
+        'gitGraph/delete-tag-failed': Record<string, never>;
         'gitGraph/push-tag-failed': Record<string, never>;
         'gitGraph/invalid-rename-target': Record<string, never>;
         'gitGraph/branch-missing': Record<string, never>;
@@ -109,6 +110,9 @@ export declare class GitGraphRemoteService extends TypertRemoteService {
      * The same per-worktree guard serializes it with local writes; Git performs a
      * normal non-forced push and each remote gets its own read result.
      */
+    private tagOperationRoot;
+    deleteTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphDeleteTagRequest>, signal: AbortSignal): Promise<GitGraphDeleteTagResult>;
+    archiveTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphArchiveTagRequest>, signal: AbortSignal): Promise<GitGraphArchiveTagResult>;
     pushTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphPushTagRequest>, signal: AbortSignal): Promise<GitGraphPushTagResult>;
     /**
      * Rename one confirmed local branch through Git's own non-force rename.

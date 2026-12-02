@@ -3,7 +3,7 @@
  * interpolation is used, so a repository path never becomes command text.
  */
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { lstat, mkdtemp, readdir, readFile, realpath, rmdir, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdtemp, readdir, readFile, realpath, rm, rmdir, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -31,7 +31,11 @@ import type {
   GitGraphFileRequest,
   GitGraphInput,
   GitGraphMetadata,
+  GitGraphDeleteTagRequest,
+  GitGraphArchiveTagRequest,
   GitGraphPushTagRequest,
+  GitGraphDeleteTagResult,
+  GitGraphArchiveTagResult,
   GitGraphPushTagResult,
   GitGraphRef,
   GitGraphRepositories,
@@ -2191,55 +2195,74 @@ function validatePushRemotes(requested: readonly string[], configured: readonly 
   return remotes
 }
 
-/**
- * Push one exact tag ref to explicitly selected configured remotes. Each remote
- * gets one non-forced push from the confirmed object to the complete tag ref.
- * Explicit flags prevent repository push settings from adding other refs.
- * Remote failures are returned per remote; a stale local tag stops the batch.
- */
+/** Recheck the tag object selected in the graph before acting on its name. */
+async function confirmedTag(ctx: Context, root: string, request: { ref: string; objectHash: string }, signal: AbortSignal) {
+  const name = tagNameFromRef(request.ref)
+  if (name === null || !COMMIT_HASH_PATTERN.test(request.objectHash)) throw pushTagFailure('invalid-target', 'Tag 引用或对象无效')
+  const tag = await tagState(ctx, root, request.ref, signal)
+  if (!tag) throw pushTagFailure('tag-missing', `Tag ${name} 已不存在`)
+  if (tag.objectHash !== request.objectHash.toLowerCase()) throw pushTagFailure('tag-moved', `Tag ${name} 在确认后已变化，请刷新`)
+  return tag
+}
+
+async function configuredTagRemotes(ctx: Context, root: string, remotes: readonly string[], signal: AbortSignal) {
+  const configured = await checkoutGit(ctx, root, ['remote'], signal)
+  return validatePushRemotes(remotes, configured.stdout.split(/\r?\n/u))
+}
+
+export async function deleteTag(ctx: Context, root: string, request: GitGraphDeleteTagRequest,
+  signal: AbortSignal): Promise<GitGraphDeleteTagResult> {
+  const tag = await confirmedTag(ctx, root, request, signal)
+  if (request.remote !== null) {
+    await configuredTagRemotes(ctx, root, [request.remote], signal)
+    // Only proceed to the local compare-and-delete after the remote acknowledges deletion.
+    await checkoutGit(ctx, root, ['push', '--delete', '--', request.remote, tag.ref], signal, [0], { allowTransport: true })
+  }
+  await checkoutGit(ctx, root, ['update-ref', '--no-deref', '-d', tag.ref, tag.objectHash], signal)
+  return { ref: tag.ref }
+}
+
+export async function archiveTag(ctx: Context, root: string, request: GitGraphArchiveTagRequest,
+  signal: AbortSignal): Promise<GitGraphArchiveTagResult> {
+  const tag = await confirmedTag(ctx, root, request, signal)
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-tag-archive-'))
+  const file = join(directory, 'archive')
+  try {
+    // Git writes binary output directly, preserving bytes across the text subprocess bridge.
+    await checkoutGit(ctx, root, ['archive', `--format=${request.format}`, '-o', file, tag.objectHash], signal)
+    return { base64: (await readFile(file, { signal })).toString('base64') }
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}
+
 export async function pushTag(
   ctx: Context,
   root: string,
   request: GitGraphPushTagRequest,
   signal: AbortSignal,
 ): Promise<GitGraphPushTagResult> {
-  const name = tagNameFromRef(request.ref)
-  if (name === null || !COMMIT_HASH_PATTERN.test(request.objectHash)) {
-    throw pushTagFailure('invalid-target', '只能推送合法的 refs/tags 引用和完整对象 Hash')
-  }
-  if (request.remotes.length === 0 || request.remotes.length > MAX_PUSH_TAG_REMOTES) {
-    throw pushTagFailure('invalid-remote', '请选择 1 到 32 个已配置远端')
-  }
-  const configuredResult = await runGit(ctx, root, ['remote'], signal)
-  const configured = configuredResult.stdout.split(/\r?\n/u).filter(value => value.length > 0)
-  const remotes = validatePushRemotes(request.remotes, configured)
-
-  const inspected = await tagState(ctx, root, request.ref, signal)
-  if (inspected === undefined) throw pushTagFailure('tag-missing', `Tag ${name} 已不存在或不是可推送的提交目标`)
-  if (inspected.objectHash.toLowerCase() !== request.objectHash.toLowerCase()) {
-    throw pushTagFailure('tag-moved',
-      `Tag ${name} 在确认后已变化（当前对象 ${inspected.objectHash.slice(0, 12)}），未推送`)
-  }
-
+  const inspected = await confirmedTag(ctx, root, request, signal)
+  const name = inspected.name
+  const remotes = await configuredTagRemotes(ctx, root, request.remotes, signal)
   const results: GitGraphPushTagResult['remotes'][number][] = []
   for (let index = 0; index < remotes.length; index += 1) {
     signal.throwIfAborted()
     const latest = await tagState(ctx, root, request.ref, signal)
     if (latest === undefined || latest.objectHash !== inspected.objectHash) {
       const reason = `Tag ${name} 在推送前发生变化，未推送`
-      for (const remote of remotes.slice(index)) results.push({ remote, ok: false, reason })
+      results.push({ remote: remotes[index]!, ok: false, reason })
       break
     }
     const remote = remotes[index]!
     try {
-      await runGitWithOptions(ctx, root, ['push', '--quiet', '--no-progress',
-        '--no-follow-tags', '--recurse-submodules=no', '--', remote,
-        `${inspected.objectHash}:${request.ref}`], signal,
-        [0], undefined, { allowTransport: true, graceMs: 100 })
+      await checkoutGit(ctx, root, ['push', '--', remote, name], signal,
+        [0], { allowTransport: true, graceMs: 100 })
       results.push({ remote, ok: true, reason: null })
     } catch (error: unknown) {
       if (signal.aborted) signal.throwIfAborted()
       results.push({ remote, ok: false, reason: sanitizePushReason(error) })
+      break
     }
   }
   return { ref: request.ref, name, objectHash: inspected.objectHash, remotes: results }

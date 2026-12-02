@@ -1,6 +1,6 @@
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { InvocationDescriptor, TypertSchema } from '@deepseek-ai/dsh-typert-protocol'
-import type { GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphBranch, GitGraphBranchFocus, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphDiffLine, GitGraphFileDiff, GitGraphPushTagRequest, GitGraphPushTagResult, GitGraphQuery, GitGraphRef, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphRepoState, GitGraphSnapshot, GitGraphSort, GitGraphTagConfig, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.ts'
+import type { GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphBranch, GitGraphBranchFocus, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphDiffLine, GitGraphFileDiff, GitGraphDeleteTagRequest, GitGraphArchiveTagRequest, GitGraphPushTagRequest, GitGraphDeleteTagResult, GitGraphArchiveTagResult, GitGraphPushTagResult, GitGraphQuery, GitGraphRef, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphRepoState, GitGraphSnapshot, GitGraphSort, GitGraphTagConfig, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.ts'
 import { isRepositoryId, isRepositoryPath, COMMIT_HASH_PATTERN, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_PUSH_TAG_REMOTES, MAX_REPOSITORY_PATH_LENGTH, MAX_REPOSITORY_SCAN_DEPTH, remoteTrackingNameFromRef, tagNameFromRef, tagRefFromName, WORKTREE_HASH } from './domain.ts'
 
 // Namespace for this package's Remote contributions. It equals the npm package
@@ -501,6 +501,42 @@ function parseAddTagResult(value: unknown): GitGraphAddTagResult {
 export const gitGraphAddTagRequestSchema: TypertSchema<GitGraphAddTagRequest> = { parse: parseAddTagRequest }
 export const gitGraphAddTagResultSchema: TypertSchema<GitGraphAddTagResult> = { parse: parseAddTagResult }
 
+function tagTarget(object: Record<string, unknown>) {
+  const ref = stringAt(object.ref, '$.ref')
+  if (tagNameFromRef(ref) === null) fail('$.ref', 'a valid full tag ref')
+  return { ref, objectHash: hashStringAt(object.objectHash, '$.objectHash') }
+}
+const gitGraphDeleteTagRequestSchema: TypertSchema<GitGraphDeleteTagRequest> = { parse(value) {
+  const object = objectAt(value, '$')
+  rejectUnknown(object, ['ref', 'objectHash', 'remote'], '$')
+  const remote = object.remote === null ? null : stringAt(object.remote, '$.remote')
+  if (remote !== null && !validTagRemote(remote)) fail('$.remote', 'a remote name')
+  return { ...tagTarget(object), remote }
+} }
+const gitGraphArchiveTagRequestSchema: TypertSchema<GitGraphArchiveTagRequest> = { parse(value) {
+  const object = objectAt(value, '$')
+  rejectUnknown(object, ['ref', 'objectHash', 'format'], '$')
+  const format = object.format
+  if (format !== 'zip' && format !== 'tar') return fail('$.format', 'zip or tar')
+  return { ...tagTarget(object), format }
+} }
+const gitGraphDeleteTagResultSchema: TypertSchema<GitGraphDeleteTagResult> = { parse(value) {
+  const object = objectAt(value, '$')
+  rejectUnknown(object, ['ref'], '$')
+  const ref = stringAt(object.ref, '$.ref')
+  if (tagNameFromRef(ref) === null) fail('$.ref', 'a valid full tag ref')
+  return { ref }
+} }
+const gitGraphArchiveTagResultSchema: TypertSchema<GitGraphArchiveTagResult> = { parse(value) {
+  const object = objectAt(value, '$')
+  rejectUnknown(object, ['base64'], '$')
+  return { base64: stringAt(object.base64, '$.base64') }
+} }
+
+function validTagRemote(remote: string): boolean {
+  return remote.length > 0 && remote.length <= 256 && !remote.startsWith('-') && !/[\u0000-\u0020\u007f]/u.test(remote)
+}
+
 function parsePushTagRequest(value: unknown): GitGraphPushTagRequest {
   const object = objectAt(value, '$')
   rejectUnknown(object, ['ref', 'objectHash', 'remotes'], '$')
@@ -963,6 +999,14 @@ export const gitGraphAddTagInvocation = createGitGraphInvocation({
   schemas: { input: repositoryRequestSchema(gitGraphAddTagRequestSchema), result: gitGraphAddTagResultSchema, sessionId: sessionIdSchema },
 })
 
+export const gitGraphDeleteTagInvocation = createGitGraphInvocation({
+  method: 'deleteTag', inputSymbol: 'GitGraphDeleteTagRequest', resultSymbol: 'GitGraphDeleteTagResult',
+  schemas: { input: repositoryRequestSchema(gitGraphDeleteTagRequestSchema), result: gitGraphDeleteTagResultSchema, sessionId: sessionIdSchema },
+})
+export const gitGraphArchiveTagInvocation = createGitGraphInvocation({
+  method: 'archiveTag', inputSymbol: 'GitGraphArchiveTagRequest', resultSymbol: 'GitGraphArchiveTagResult',
+  schemas: { input: repositoryRequestSchema(gitGraphArchiveTagRequestSchema), result: gitGraphArchiveTagResultSchema, sessionId: sessionIdSchema },
+})
 export const gitGraphPushTagInvocation = createGitGraphInvocation({
   method: 'pushTag', inputSymbol: 'GitGraphPushTagRequest', resultSymbol: 'GitGraphPushTagResult',
   schemas: { input: repositoryRequestSchema(gitGraphPushTagRequestSchema), result: gitGraphPushTagResultSchema, sessionId: sessionIdSchema },
@@ -992,6 +1036,8 @@ export const gitGraphDescriptors = [
   gitGraphTrackingCheckoutInvocation,
   gitGraphCreateBranchInvocation,
   gitGraphAddTagInvocation,
+  gitGraphDeleteTagInvocation,
+  gitGraphArchiveTagInvocation,
   gitGraphPushTagInvocation,
   gitGraphRenameBranchInvocation,
 ] as const

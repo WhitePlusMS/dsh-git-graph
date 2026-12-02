@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import type { GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphDiffHunk, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphInput, GitGraphMetadata, GitGraphPushTagRequest, GitGraphPushTagResult, GitGraphRepositories, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryId, GitGraphSignature, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTagConfig, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTree, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from './domain.js';
+import type { GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphDiffHunk, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphInput, GitGraphMetadata, GitGraphDeleteTagRequest, GitGraphArchiveTagRequest, GitGraphPushTagRequest, GitGraphDeleteTagResult, GitGraphArchiveTagResult, GitGraphPushTagResult, GitGraphRepositories, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryId, GitGraphSignature, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTagConfig, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTree, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from './domain.js';
 import type { AvatarAuthor } from './avatars.js';
 /** Minimal execution identity shared by the tool and the independent view. */
 export interface GitGraphExecutionContext {
@@ -215,12 +215,8 @@ export declare function createBranch(ctx: Context, root: string, request: GitGra
 export declare function addTag(ctx: Context, root: string, request: GitGraphAddTagRequest, signal: AbortSignal): Promise<GitGraphAddTagResult>;
 /** Remove ANSI controls and URL userinfo before a Git reason reaches the UI. */
 export declare function sanitizePushReason(error: unknown): string;
-/**
- * Push one exact tag ref to explicitly selected configured remotes. Each remote
- * gets one non-forced push from the confirmed object to the complete tag ref.
- * Explicit flags prevent repository push settings from adding other refs.
- * Remote failures are returned per remote; a stale local tag stops the batch.
- */
+export declare function deleteTag(ctx: Context, root: string, request: GitGraphDeleteTagRequest, signal: AbortSignal): Promise<GitGraphDeleteTagResult>;
+export declare function archiveTag(ctx: Context, root: string, request: GitGraphArchiveTagRequest, signal: AbortSignal): Promise<GitGraphArchiveTagResult>;
 export declare function pushTag(ctx: Context, root: string, request: GitGraphPushTagRequest, signal: AbortSignal): Promise<GitGraphPushTagResult>;
 /**
  * Rename one direct local branch through Git's own non-force rename command.

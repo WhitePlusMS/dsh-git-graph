@@ -42,6 +42,8 @@ const cases: ReadonlyArray<{ method: string; request: unknown; result: unknown }
   { method: 'trackingCheckout', request: { ref: 'refs/remotes/origin/feature', localBranch: 'tracking-feature', expectedHash: other, mode: 'create' }, result: { ref: 'refs/remotes/origin/feature', remoteHash: other, branch: 'tracking-feature', head: other, upstream: 'origin/feature', alreadyCurrent: false, created: true } },
   { method: 'createBranch', request: { commitHash: other, branchName: 'release/from-commit', checkout: true }, result: { ref: 'refs/heads/release/from-commit', branch: 'release/from-commit', commitHash: other, head: other, checkout: true, checkedOut: true } },
   { method: 'addTag', request: { commitHash: other, tagName: '发布/v1.0', annotated: true, message: '第一行\n第二行' }, result: { ref: 'refs/tags/发布/v1.0', name: '发布/v1.0', objectHash: hash, targetHash: other, annotated: true } },
+  { method: 'deleteTag', request: { ref: 'refs/tags/v1', objectHash: hash, remote: null }, result: { ref: 'refs/tags/v1' } },
+  { method: 'archiveTag', request: { ref: 'refs/tags/v1', objectHash: hash, format: 'tar' }, result: { base64: 'AAAA' } },
   { method: 'pushTag', request: { ref: 'refs/tags/发布/v1.0', objectHash: hash, remotes: ['origin', 'backup'] }, result: { ref: 'refs/tags/发布/v1.0', name: '发布/v1.0', objectHash: hash, remotes: [{ remote: 'origin', ok: true, reason: null }, { remote: 'backup', ok: false, reason: 'rejected' }] } },
   { method: 'renameBranch', request: { ref: 'refs/heads/feature', expectedHash: other, newBranchName: 'feature-renamed' }, result: { oldRef: 'refs/heads/feature', ref: 'refs/heads/feature-renamed', branch: 'feature-renamed', commitHash: other, head: other, wasCurrent: true, upstream: 'origin/feature' } },
 ]

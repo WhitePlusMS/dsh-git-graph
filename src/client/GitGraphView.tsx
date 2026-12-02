@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { GitGraphAvatar, GitGraphAvatarRequest, GitGraphAvatarResult } from '../domain.ts'
 import type { GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryId, GitGraphRepositories } from '../domain.ts'
-import type { GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphPushTagRequest, GitGraphPushTagResult, GitGraphQuery, GitGraphMetadata, GitGraphRef, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from '../domain.ts'
+import type { GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphBranch, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphDeleteTagRequest, GitGraphArchiveTagRequest, GitGraphPushTagRequest, GitGraphDeleteTagResult, GitGraphArchiveTagResult, GitGraphPushTagResult, GitGraphQuery, GitGraphMetadata, GitGraphRef, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from '../domain.ts'
 import { branchRef, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_REPOSITORY_SCAN_DEPTH, normalizeRepositoryPath, remoteTrackingNameFromRef, repositoryIgnoreKey, WORKTREE_HASH } from '../domain.ts'
 import { layoutGraph, type GraphLayout } from './graph-layout.ts'
 import { loadBranchPreferences, saveBranchPreferences, loadDisplaySettings, saveDisplaySettings, fileChangeReviewKey, DEFAULT_DISPLAY_SETTINGS, COLUMN_LIMITS, clampColumnWidth, type BranchStartup, type CommitColumn, type GitGraphBranchPreset, type GitGraphDisplaySettings, type GraphDateFormat, type GraphLineStyle, type GraphPalette, type GraphRefFilter } from './settings.ts'
@@ -32,6 +32,8 @@ interface GitGraphReaders {
   readonly trackingCheckout?: (request: GitGraphTrackingCheckoutRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphTrackingCheckoutResult>>
   readonly createBranch?: (request: GitGraphCreateBranchRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphCreateBranchResult>>
   readonly addTag?: (request: GitGraphAddTagRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphAddTagResult>>
+  readonly deleteTag?: (request: GitGraphDeleteTagRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphDeleteTagResult>>
+  readonly archiveTag?: (request: GitGraphArchiveTagRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphArchiveTagResult>>
   readonly pushTag?: (request: GitGraphPushTagRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphPushTagResult>>
   readonly renameBranch?: (request: GitGraphRenameBranchRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphRenameBranchResult>>
   readonly canOpenWorkspacePath?: ((signal: AbortSignal) => Promise<RemoteResult<boolean>>) | undefined
@@ -166,7 +168,10 @@ interface AddTagNotice {
     readonly remotes: readonly GitGraphPushTagResult['remotes'][number][]
   }
 }
-interface TagPushDialogState {
+type TagCommand = 'details' | 'delete' | 'push' | 'archive' | 'copy'
+type TagDialogAction = 'push' | 'delete' | 'archive'
+interface TagActionDialogState {
+  readonly action: TagDialogAction
   readonly tag: GitGraphTag
   readonly repository: GitGraphRepositoryId
   readonly repositoryPath: string
@@ -730,9 +735,10 @@ function CommitContextMenu({ menu, compareAvailable, compareWorkingAvailable, sh
 }
 
 /** One command on a graph tag label. Left-click details stay untouched. */
-function TagContextMenu({ menu, onPush, onClose }: {
+function TagContextMenu({ menu, hasRemotes, onAction, onClose }: {
   readonly menu: TagMenuState
-  readonly onPush: () => void
+  readonly hasRemotes: boolean
+  readonly onAction: (action: TagCommand) => void
   readonly onClose: (restoreFocus: boolean) => void
 }) {
   const t = useText()
@@ -775,21 +781,36 @@ function TagContextMenu({ menu, onPush, onClose }: {
     }
   }, [onClose])
 
+  const items: TagCommand[] = []
+  if (menu.tag.annotated) items.push('details')
+  items.push('delete')
+  if (hasRemotes) items.push('push')
+  items.push('archive', 'copy')
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     event.stopPropagation()
     if (event.key === 'Tab') { closeToSource(); return }
-    if (event.key === 'Escape') { event.preventDefault(); closeToSource() }
+    if (event.key === 'Escape') { event.preventDefault(); closeToSource(); return }
+    const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
+    const index = buttons.findIndex(button => button === document.activeElement)
+    const next = event.key === 'ArrowDown' ? index + 1 : event.key === 'ArrowUp' ? index - 1
+      : event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : undefined
+    if (next === undefined) return
+    event.preventDefault()
+    buttons[(next + buttons.length) % buttons.length]?.focus()
   }
 
   return (
     <div ref={root} className={css.contextMenu} role="menu" aria-label={t('tag.menuAria', { name: menu.tag.name })}
       data-git-graph-context-menu data-tag-menu data-tag-name={menu.tag.name} data-tag-object={menu.tag.objectHash}
       style={{ left: position.left, top: position.top }} onKeyDown={onKeyDown}>
-      <button ref={firstItem} type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
-        data-tag-action="push" onClick={() => {
-          onClose(false)
-          onPush()
-        }}>{t('tag.pushMenu')}</button>
+      {items.map((action, index) => <Fragment key={action}>
+        {action === 'archive' && <hr role="separator" />}
+        <button ref={index === 0 ? firstItem : undefined} type="button" role="menuitem" tabIndex={-1}
+          className={css.contextMenuItem} data-tag-action={action} onClick={() => {
+            onClose(action === 'copy' || action === 'details')
+            onAction(action)
+          }}>{t(`tag.${action}Menu`)}</button>
+      </Fragment>)}
     </div>
   )
 }
@@ -1358,17 +1379,23 @@ function AddTagDialog({ dialog, collision, pending, error, onCancel, onSubmit, o
  * multiple remotes use native checkboxes with the repository's default target
  * preselected. Results stay visible per remote when any push fails.
  */
-function TagPushDialog({ dialog, pending, error, results, onCancel, onSubmit }: {
-  readonly dialog: TagPushDialogState
+function TagActionDialog({ dialog, pending, error, results, onCancel, onSubmit, onDelete, onArchive }: {
+  readonly dialog: TagActionDialogState
   readonly pending: boolean
   readonly error: string | undefined
   readonly results: readonly GitGraphPushTagResult['remotes'][number][] | undefined
   readonly onCancel: () => void
+  readonly onDelete: (remote: string | null) => void
+  readonly onArchive: (format: 'zip' | 'tar') => void
   readonly onSubmit: (request: GitGraphPushTagRequest) => void
 }) {
   const t = useText()
   const root = useRef<HTMLDivElement>(null)
   const submitRef = useRef<HTMLButtonElement>(null)
+  const [deleteRemote, setDeleteRemote] = useState('')
+  const [format, setFormat] = useState<'zip' | 'tar'>('zip')
+  const { action } = dialog
+  const title = t(action === 'push' ? 'tag.pushTitle' : action === 'delete' ? 'tag.deleteMenu' : 'tag.archiveMenu')
   const multiple = dialog.remotes.length > 1
   const initial = multiple
     ? new Set(dialog.defaultRemote !== null && dialog.remotes.includes(dialog.defaultRemote)
@@ -1387,7 +1414,7 @@ function TagPushDialog({ dialog, pending, error, results, onCancel, onSubmit }: 
     }
     if (event.key !== 'Tab') return
     const focusable = Array.from(root.current?.querySelectorAll<HTMLElement>(
-      'button:not(:disabled), input:not(:disabled)') ?? [])
+      'button:not(:disabled), input:not(:disabled), select:not(:disabled)') ?? [])
     if (focusable.length === 0) return
     const index = focusable.findIndex(item => item === document.activeElement)
     const next = event.shiftKey ? (index <= 0 ? focusable.length - 1 : index - 1) : (index + 1) % focusable.length
@@ -1406,8 +1433,11 @@ function TagPushDialog({ dialog, pending, error, results, onCancel, onSubmit }: 
 
   const submit = (event: ReactFormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (pending) return
+    if (action === 'delete') { onDelete(deleteRemote || null); return }
+    if (action === 'archive') { onArchive(format); return }
     const remotes = dialog.remotes.filter(remote => selected.has(remote))
-    if (pending || remotes.length === 0) return
+    if (remotes.length === 0) return
     onSubmit({ ref: `refs/tags/${dialog.tag.name}`, objectHash: dialog.tag.objectHash, remotes })
   }
 
@@ -1415,23 +1445,23 @@ function TagPushDialog({ dialog, pending, error, results, onCancel, onSubmit }: 
     <div className={css.dialogBackdrop} onMouseDown={event => {
       if (event.target === event.currentTarget && !pending) onCancel()
     }}>
-      <div ref={root} className={css.dialog} role="dialog" aria-modal="true" aria-label={t('tag.pushAria')}
-        data-tag-push-dialog data-tag-push-ref={`refs/tags/${dialog.tag.name}`}
+      <div ref={root} className={css.dialog} role="dialog" aria-modal="true" aria-label={title}
+        data-tag-dialog={action} data-tag-push-dialog={action === 'push' || undefined} data-tag-push-ref={`refs/tags/${dialog.tag.name}`}
         data-tag-push-object={dialog.tag.objectHash} data-tag-push-pending={pending} onKeyDown={onKeyDown}>
         <form className={css.dialogForm} onSubmit={submit} data-tag-push-form>
-          <div className={css.dialogTitle}>{t('tag.pushTitle')}</div>
+          <div className={css.dialogTitle}>{title}</div>
           <div className={css.dialogBody}>
             <div className={css.dialogField}>
               <span>{t('tag.pushTag')}</span>
               <code className={css.trackingRef} data-tag-push-name>{dialog.tag.name}</code>
             </div>
-            {!multiple && <div className={css.dialogField}>
+            {action === 'push' && !multiple && <div className={css.dialogField}>
               <span>{t('tag.pushRemote')}</span>
               <code className={css.trackingRef} data-tag-push-remote={dialog.remotes[0]}>
                 {dialog.remotes[0]}
               </code>
             </div>}
-            {multiple && <div className={css.dialogField} role="group" aria-label={t('tag.pushRemotes')} data-tag-push-remotes>
+            {action === 'push' && multiple && <div className={css.dialogField} role="group" aria-label={t('tag.pushRemotes')} data-tag-push-remotes>
               <span>{t('tag.pushRemotes')}</span>
               {dialog.remotes.map(remote => <label key={remote} className={css.dialogCheck}>
                 <input type="checkbox" checked={selected.has(remote)} disabled={pending}
@@ -1440,7 +1470,22 @@ function TagPushDialog({ dialog, pending, error, results, onCancel, onSubmit }: 
                 <span>{remote}</span>
               </label>)}
             </div>}
-            <p className={css.sheetNote}>{multiple ? t('tag.pushMultipleHint') : t('tag.pushSingleHint')}</p>
+            {action === 'delete' && dialog.remotes.length === 1 && <label className={css.dialogCheck}>
+              <input type="checkbox" checked={deleteRemote !== ''} disabled={pending}
+                onChange={event => setDeleteRemote(event.target.checked ? dialog.remotes[0]! : '')} />
+              {t('tag.deleteFrom', { remote: dialog.remotes[0]! })}
+            </label>}
+            {action === 'delete' && multiple && <label className={css.dialogField}>{t('tag.deleteRemote')}
+              <select value={deleteRemote} disabled={pending} onChange={event => setDeleteRemote(event.target.value)}>
+                <option value="">{t('tag.localOnly')}</option>
+                {dialog.remotes.map(remote => <option key={remote}>{remote}</option>)}
+              </select>
+            </label>}
+            {action === 'archive' && <label className={css.dialogField}>{t('tag.archiveFormat')}
+              <select value={format} disabled={pending} onChange={event => setFormat(event.target.value === 'zip' ? 'zip' : 'tar')}>
+                <option value="zip">ZIP</option><option value="tar">TAR</option>
+              </select>
+            </label>}
             {results !== undefined && <div role="status" data-tag-push-results>
               {results.map(result => <p key={result.remote} data-tag-push-result-remote={result.remote}
                 data-tag-push-result-ok={result.ok}>
@@ -1449,15 +1494,15 @@ function TagPushDialog({ dialog, pending, error, results, onCancel, onSubmit }: 
               </p>)}
             </div>}
             {error !== undefined && <div className={css.dialogError} role="alert" data-tag-push-error>
-              {t('tag.pushFailed', { message: error })}
+              {action === 'push' ? t('tag.pushFailed', { message: error }) : error}
             </div>}
-            {pending && <p className={css.sheetNote} role="status" data-tag-push-pending-label>{t('tag.pushPending')}</p>}
+            {pending && action === 'push' && <p className={css.sheetNote} role="status" data-tag-push-pending-label>{t('tag.pushPending')}</p>}
           </div>
           <div className={css.dialogActions}>
             <button type="button" className={css.secondaryButton} disabled={pending}
               data-tag-push-cancel onClick={onCancel}>{t('tag.pushCancel')}</button>
             <button ref={submitRef} type="submit" className={css.primaryButton}
-              disabled={pending || selected.size === 0} data-tag-push-submit>{t('tag.pushSubmit')}</button>
+              disabled={pending || (action === 'push' && selected.size === 0)} data-tag-push-submit>{t(action === 'push' ? 'tag.pushSubmit' : action === 'delete' ? 'tag.deleteSubmit' : 'tag.archiveSubmit')}</button>
           </div>
         </form>
       </div>
@@ -4127,7 +4172,7 @@ interface RepositoryControls {
   readonly openWorkspacePath?: ((path: string, signal: AbortSignal) => Promise<RemoteResult<unknown>>) | undefined
 }
 
-function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorkingTree, readWorkingTreeFile, compare, metadata, avatars: readAvatars, checkout, trackingCheckout, createBranch, addTag, pushTag, renameBranch,
+function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorkingTree, readWorkingTreeFile, compare, metadata, avatars: readAvatars, checkout, trackingCheckout, createBranch, addTag, deleteTag, archiveTag, pushTag, renameBranch,
   canOpenWorkspacePath, openWorkspacePath,
   repository, unselected = false, autoSelectFirst = true, repositories, ignored = [], scanDepth = 0, scanning = false,
   addError, addPending = false, listingError, refreshRepositories, repositoryFocus = 0, onDepth, onScan, onClearAddError,
@@ -4218,7 +4263,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const [tagNotice, setTagNotice] = useState<AddTagNotice>()
   const [tagReadFailed, setTagReadFailed] = useState(false)
   const [tagMenu, setTagMenu] = useState<TagMenuState>()
-  const [tagPushDialog, setTagPushDialog] = useState<TagPushDialogState>()
+  const [tagPushDialog, setTagPushDialog] = useState<TagActionDialogState>()
   const [tagPushPending, setTagPushPending] = useState(false)
   const [tagPushError, setTagPushError] = useState<string>()
   const [tagPushResults, setTagPushResults] = useState<readonly GitGraphPushTagResult['remotes'][number][]>()
@@ -5123,7 +5168,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   }, [commitMenu])
 
   const openTagMenu = useCallback<OpenTagMenu>((name, commitHash, source, point, fallback) => {
-    if (snapshot === undefined || snapshot.state !== 'ready' || snapshot.remotes.length === 0
+    if (snapshot === undefined || snapshot.state !== 'ready'
       || tagDialog !== undefined || tagPushDialog !== undefined || tagController.current !== undefined
       || tagPushController.current !== undefined) return false
     const tag = graphMetadata?.tags.find(candidate =>
@@ -5151,14 +5196,15 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setTagMenu(undefined)
   }, [tagMenu])
 
-  const openTagPush = useCallback((menu: TagMenuState) => {
-    if (snapshot === undefined || snapshot.state !== 'ready' || snapshot.remotes.length === 0
+  const openTagAction = useCallback((menu: TagMenuState, action: TagDialogAction) => {
+    if (snapshot === undefined || snapshot.state !== 'ready'
       || tagDialog !== undefined || tagPushDialog !== undefined || tagController.current !== undefined
       || tagPushController.current !== undefined) return
     const config = graphMetadata?.config
     setTagPushResults(undefined)
     setTagPushError(undefined)
     setTagPushDialog({
+      action,
       tag: menu.tag,
       repository,
       repositoryPath: snapshot.path,
@@ -5221,6 +5267,46 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       }
     })()
   }, [closeTagPush, invalidateLocate, pushTag, refresh, repository, snapshot?.path, tagPushDialog, waitForRefresh])
+  const runTagAction = async (selection: { action: 'delete'; remote: string | null } | { action: 'archive'; format: 'zip' | 'tar' }) => {
+    const dialog = tagPushDialog
+    if (!dialog || dialog.action !== selection.action || dialog.repository !== repository
+      || dialog.repositoryPath !== snapshot?.path || tagPushController.current) return
+    const target = { ref: 'refs/tags/' + dialog.tag.name, objectHash: dialog.tag.objectHash }
+    const controller = new AbortController()
+    tagPushController.current = controller
+    setTagPushPending(true)
+    setTagPushError(undefined)
+    try {
+      if (selection.action === 'delete') {
+        if (!deleteTag) throw new Error(t('tag.deleteMenu'))
+        const result = await deleteTag({ ...target, remote: selection.remote }, controller.signal)
+        if (!result.ok) throw result.error
+        controller.signal.throwIfAborted()
+        setTagDetail(undefined)
+        refresh()
+      } else {
+        if (!archiveTag) throw new Error(t('tag.archiveMenu'))
+        const result = await archiveTag({ ...target, format: selection.format }, controller.signal)
+        if (!result.ok) throw result.error
+        controller.signal.throwIfAborted()
+        const bytes = Uint8Array.from(atob(result.value.base64), char => char.charCodeAt(0))
+        const url = URL.createObjectURL(new Blob([bytes], { type: selection.format === 'zip' ? 'application/zip' : 'application/x-tar' }))
+        const link = document.createElement('a')
+        link.href = url
+        link.download = dialog.tag.name.replace(/[/\\:*?"<>|]/gu, '-') + '.' + selection.format
+        link.click()
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      }
+      closeTagPush(true)
+    } catch (error) {
+      if (!controller.signal.aborted) setTagPushError(error instanceof Error ? error.message : String(error))
+    } finally {
+      if (tagPushController.current === controller) {
+        tagPushController.current = undefined
+        setTagPushPending(false)
+      }
+    }
+  }
   const copyCommitText = async (text: string) => {
     const sequence = ++copySequence.current
     try { await navigator.clipboard.writeText(text) } catch { /* Copy failure leaves the graph unchanged. */ }
@@ -6931,7 +7017,12 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       )}
       {tagMenu !== undefined && (
         <TagContextMenu menu={tagMenu}
-          onPush={() => openTagPush(tagMenu)}
+          hasRemotes={(snapshot?.remotes.length ?? 0) > 0}
+          onAction={action => {
+            if (action === 'details') openTagDetail(tagMenu.tag.name)
+            else if (action === 'copy') void copyCommitText(tagMenu.tag.name)
+            else openTagAction(tagMenu, action)
+          }}
           onClose={closeTagMenu} />
       )}
       {tagDialog !== undefined && tagDialogView !== undefined && (
@@ -6941,9 +7032,11 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           onOverwrite={overwriteTag} onRename={renameCollidingTag} />
       )}
       {tagPushDialog !== undefined && (
-        <TagPushDialog key={`${tagPushDialog.repositoryPath}:${tagPushDialog.tag.name}:${tagPushDialog.tag.objectHash}`}
+        <TagActionDialog key={`${tagPushDialog.repositoryPath}:${tagPushDialog.tag.name}:${tagPushDialog.tag.objectHash}`}
           dialog={tagPushDialog} pending={tagPushPending} error={tagPushError} results={tagPushResults}
-          onCancel={() => closeTagPush(true)} onSubmit={runTagPush} />
+          onCancel={() => closeTagPush(true)} onSubmit={runTagPush}
+          onDelete={remote => void runTagAction({ action: 'delete', remote })}
+          onArchive={format => void runTagAction({ action: 'archive', format })} />
       )}
       {renameDialog !== undefined && (
         <RenameBranchDialog key={`${renameDialog.repositoryPath}:${renameDialog.ref}:${renameDialog.tip}`} dialog={renameDialog}

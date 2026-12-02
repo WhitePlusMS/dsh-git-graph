@@ -386,6 +386,22 @@ export interface GitGraphAddTagResult {
  * The Host pins the checked tag object as the source and uses the complete tag
  * ref as the destination. A same-named branch cannot be substituted.
  */
+export interface GitGraphDeleteTagRequest {
+    readonly ref: string;
+    readonly objectHash: string;
+    readonly remote: string | null;
+}
+export interface GitGraphDeleteTagResult {
+    readonly ref: string;
+}
+export interface GitGraphArchiveTagRequest {
+    readonly ref: string;
+    readonly objectHash: string;
+    readonly format: 'zip' | 'tar';
+}
+export interface GitGraphArchiveTagResult {
+    readonly base64: string;
+}
 export interface GitGraphPushTagRequest {
     readonly ref: string;
     /** Object observed in refs/tags when the action was confirmed. */
