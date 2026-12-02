@@ -140,7 +140,6 @@ export const css = {
   settingsControl: 'dsh-git-graph-settings-control',
   settingsCheck: 'dsh-git-graph-settings-check',
   settingsNote: 'dsh-git-graph-settings-note',
-  settingsActions: 'dsh-git-graph-settings-actions',
   settingsWide: 'dsh-git-graph-settings-wide',
   settingsInline: 'dsh-git-graph-settings-inline',
   settingsToggles: 'dsh-git-graph-settings-toggles',
@@ -1596,20 +1595,6 @@ dialog[data-remote-feedback] [role=alert] p { max-width: 360px; margin: 10px 0 0
 .dsh-git-graph-settings-toggles { display: flex; flex-wrap: wrap; min-width: 0; gap: 4px 12px; }
 .dsh-git-graph-settings-wide { min-width: 0; }
 .dsh-git-graph-settings-note { grid-column: 1 / -1; margin: 0; color: var(--git-graph-tertiary); line-height: 1.55; }
-.dsh-git-graph-settings-actions {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 9px 0 4px;
-  border-top: 1px solid var(--git-graph-border);
-  gap: 8px;
-  /* The form scrolls inside the dropdown; its actions must not scroll away. */
-  position: sticky;
-  bottom: 0;
-  background: var(--git-graph-layer);
-  box-shadow: 0 -8px 12px -8px color-mix(in srgb, #000 45%, transparent);
-}
 .dsh-git-graph-find-bar { display: flex; align-items: center; gap: 6px; font-size: 12px; min-width: 0; }
 .dsh-git-graph-find-count { color: var(--git-graph-secondary); font-weight: 600; }
 .dsh-git-graph-find-highlight {

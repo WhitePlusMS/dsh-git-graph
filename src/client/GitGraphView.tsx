@@ -3364,10 +3364,9 @@ function SettingsToggle({ label, checked, onChange }: {
   )
 }
 
-function SettingsPanel({ settings, onChange, onClose, diagnostics, hiddenHashes = [], onUnhide }: {
+function SettingsPanel({ settings, onChange, diagnostics, hiddenHashes = [], onUnhide }: {
   readonly settings: GitGraphDisplaySettings
   readonly onChange: (next: GitGraphDisplaySettings) => void
-  readonly onClose: () => void
   /** Which bundle is running and what geometry it measured; `undefined` hides it. */
   readonly diagnostics?: string
   readonly hiddenHashes?: readonly string[]
@@ -3504,10 +3503,6 @@ function SettingsPanel({ settings, onChange, onClose, diagnostics, hiddenHashes 
       </SettingsSection>
       <p className={css.settingsNote}>{t('settings.avatarHint')}</p>
       {diagnostics !== undefined && <p className={`${css.settingsNote} ${css.mono}`} data-build-id>{diagnostics}</p>}
-      <div className={css.settingsActions}>
-        <button type="button" className={css.secondaryButton} onClick={() => onChange(DEFAULT_DISPLAY_SETTINGS)}>{t('settings.reset')}</button>
-        <button type="button" className={css.secondaryButton} onClick={onClose}>{t('settings.close')}</button>
-      </div>
     </div>
   )
 }
@@ -6633,6 +6628,15 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     : snapshot === undefined ? t('status.loadingWorkspace')
       : snapshot.state === 'not-git' ? t('status.notGit')
         : snapshot.workingTree.changed ? t('status.dirty') : t('status.clean')
+  const changeDisplaySettings = (next: GitGraphDisplaySettings) => {
+    const initialChanged = next.historyInitial !== display.historyInitial
+    const reflogChanged = next.historyReflog !== display.historyReflog
+    setDisplay(next)
+    if (initialChanged || reflogChanged) {
+      cancelGraphRead()
+      setMaxCommits(initialChanged ? next.historyInitial : Math.max(1, Math.min(MAX_COMMITS, maxCommits)))
+    }
+  }
   const tagNoticeFailedPushes = tagNotice?.push?.remotes.filter(remote => !remote.ok) ?? []
   // Metadata can arrive after the dialog opened; keep its repository-bound
   // defaults and remotes current without remounting and losing typed values.
@@ -6757,18 +6761,14 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
               {remoteOperation && <RemoteSettings controls={remoteControls} t={t} hidden={display.hiddenRemotes} onToggle={name =>
                 setDisplay(current => ({ ...current, hiddenRemotes: current.hiddenRemotes.includes(name)
                   ? current.hiddenRemotes.filter(item => item !== name) : [...current.hiddenRemotes, name] }))} />}
-              <SettingsPanel settings={display} onChange={next => {
-                const initialChanged = next.historyInitial !== display.historyInitial
-                const reflogChanged = next.historyReflog !== display.historyReflog
-                setDisplay(next)
-                if (initialChanged || reflogChanged) {
-                  cancelGraphRead()
-                  setMaxCommits(initialChanged ? next.historyInitial : Math.max(1, Math.min(MAX_COMMITS, maxCommits)))
-                }
-              }} onClose={() => setSheet(undefined)}
+              <SettingsPanel settings={display} onChange={changeDisplaySettings}
                 hiddenHashes={hiddenHashes}
                 onUnhide={hash => setHiddenHashes(current => hash === undefined ? [] : current.filter(item => item !== hash))}
                 diagnostics={`build ${BUILD_ID} · ${measuredOk ? '已测量' : '等距回退'} · ${measureLog.current} · 节点 ${layout.nodes.length}`} />
+            </div>
+            <div className={css.sheetFooter}>
+              <button type="button" className={css.secondaryButton} onClick={() => changeDisplaySettings(DEFAULT_DISPLAY_SETTINGS)}>{t('settings.reset')}</button>
+              <button type="button" className={css.secondaryButton} onClick={() => setSheet(undefined)}>{t('settings.close')}</button>
             </div>
           </Dropdown>
         )}

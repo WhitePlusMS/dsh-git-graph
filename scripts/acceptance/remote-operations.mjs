@@ -2,6 +2,44 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+// Keep actions reachable at both ends of the settings scroll area, even in a short pane.
+async function checkSettingsFooter(page, graph, output) {
+  const dialog = graph.getByRole('dialog', { name: '设置', exact: true })
+  const body = dialog.locator('.dsh-git-graph-dropdown-body')
+  const close = dialog.getByRole('button', { name: '关闭设置', exact: true })
+  const reset = dialog.getByRole('button', { name: '恢复默认显示', exact: true })
+  const viewport = page.viewportSize()
+  try {
+    for (const size of [{ width: 1920, height: 800 }, { width: 1460, height: 570 }]) {
+      await page.setViewportSize(size)
+      const position = await close.boundingBox()
+      assert.ok(position)
+      for (const atBottom of [false, true]) {
+        const bounds = await body.evaluate((scroll, end) => {
+          scroll.scrollTop = end ? scroll.scrollHeight : 0
+          const last = scroll.querySelector('[data-build-id]').getBoundingClientRect()
+          const rect = scroll.getBoundingClientRect()
+          return { bottom: rect.bottom, top: rect.top, lastTop: last.top, lastBottom: last.bottom, scroll: scroll.scrollTop }
+        }, atBottom)
+        const after = await close.boundingBox()
+        assert.ok(after && Math.abs(after.y - position.y) < 1 && bounds.bottom <= after.y, 'scrollable content ends above the fixed actions')
+        if (atBottom) assert.ok(bounds.scroll > 0 && bounds.lastTop >= bounds.top && bounds.lastBottom <= bounds.bottom + 1, 'last setting is fully visible')
+        await close.click({ trial: true })
+        await reset.click({ trial: true })
+      }
+    }
+    await page.screenshot({ path: join(output, 'settings-footer.png') })
+    const palette = dialog.locator('select').filter({ has: page.locator('option[value="classic"]') })
+    await palette.selectOption('accessible')
+    await reset.click()
+    assert.equal(await palette.inputValue(), 'classic')
+    await close.click()
+    await dialog.waitFor({ state: 'hidden' })
+  } finally {
+    await page.setViewportSize(viewport)
+  }
+}
+
 // External repositories advance independently of the selected dirty working tree.
 export async function checkRemoteOperations({ page, graph, frontend, frontendPath, backend, git, select, output }) {
   const seed = join(output, 'remote-seed')
@@ -71,6 +109,8 @@ export async function checkRemoteOperations({ page, graph, frontend, frontendPat
     assert.equal(refs('refs/remotes/origin/main'), base)
     await add('backup', beta, false)
     assert.equal(refs('refs/remotes/backup/main'), '')
+    await settings()
+    await checkSettingsFooter(page, graph, output)
     await click('backup', 'edit')
     await dialog.getByLabel('名称', { exact: true }).fill('mirror')
     await dialog.getByLabel('Push URL', { exact: true }).fill(alpha)
