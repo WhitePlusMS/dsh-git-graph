@@ -783,6 +783,9 @@ dialog[data-remote-dialog] input[type=checkbox]:checked::after { content: ''; po
 dialog[data-remote-dialog] label { cursor: pointer; }
 dialog[data-remote-dialog] .dsh-git-graph-dialog-check { grid-column: 1 / -1; align-items: center; margin-top: 8px; gap: 5px; }
 [data-git-graph] button[data-fetch-dialog-active] { background: rgb(128 128 128 / 10%); }
+dialog[data-remote-dialog=pushBranch] details { border: 1px solid var(--git-graph-border); padding: 3px 6px; border-radius: 3px; }
+dialog[data-remote-dialog=pushBranch] summary { cursor: pointer; overflow-wrap: anywhere; }
+dialog[data-remote-dialog=pushBranch] details label { display: flex; }
 dialog[data-remote-dialog=fetchBranch] .dsh-git-graph-dialog-check { justify-content: center; }
 dialog[data-remote-dialog] .remote-info { display: inline-flex; cursor: help; opacity: .75; }
 dialog[data-remote-dialog] .remote-info svg { width: 15px; height: 15px; }

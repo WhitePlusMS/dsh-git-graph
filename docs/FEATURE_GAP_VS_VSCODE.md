@@ -2,6 +2,12 @@
 
 2026-11-28 复核。DSH 插件基线是 [v0.7.2](https://github.com/WhitePlusMS/dsh-git-graph/releases/tag/v0.7.2)，本地 `master` 的后续提交 `77ab93b` 只更新安装文档。参考项目是 [mhutchie 的 VS Code Git Graph v1.30.0](https://github.com/mhutchie/vscode-git-graph/releases/tag/v1.30.0)，扩展 ID 为 `mhutchie.git-graph`。旧版分析见 [v0.6.2 对照和 v0.5.3 历史快照](https://github.com/WhitePlusMS/dsh-git-graph/blob/77ab93b3228befeb7c910aba6b90b41aec4d247c/docs/FEATURE_GAP_VS_VSCODE.md)。
 
+## 阶段 9.3 · 普通推送本地分支
+
+本地分支右键菜单在有远端且启用该菜单项时提供「推送分支…」。单远端直接确认，多远端可多选。默认依次取所选分支的 pushRemote、remote、仓库 remote.pushDefault、origin、首个可用远端。设置上游默认勾选。依次推送，遇到错误停止并显示已完成的远端。使用完整的同名分支引用，避免同名标签歧义；跟随标签遵循 Git 配置。强推与带租约强推按计划单列阶段 11.5。
+
+[原版菜单](https://github.com/mhutchie/vscode-git-graph/blob/881a9e613045bacbbadf8940f6b6c5b8bd699335/web/main.ts#L1012-L1052) · [原版多远端处理](https://github.com/mhutchie/vscode-git-graph/blob/881a9e613045bacbbadf8940f6b6c5b8bd699335/src/dataSource.ts#L783-L797) · [真实页面用例](../scripts/acceptance/push-local-branch.mjs)
+
 ## 阶段 9.2 · 获取到同名本地分支
 
 右键远端分支标签或分支下拉中的远端分支，选择「获取到本地分支…」。仅当已配置远端、存在同名本地分支且当前未检出该分支时显示。确认框同时显示来源和目标，默认关闭「强制获取」。普通获取只允许快进；明确选择强制获取允许替换分叉的本地分支。由另一工作树检出的目标会收到错误。

@@ -106,6 +106,44 @@ describe('remote configuration and fetch defaults', () => {
     expect(await runRemoteOperation(ctx, repo, { action: 'list' }, signal)).toMatchObject({ forceFetch: true, showFetchIntoLocalBranch: false })
   })
 
+  it('pins branch pushes, honours target priority, and stops on cancellation or timeout', async () => {
+    const repo = initRepo('branch-push'), last = initRepo('branch-push-last')
+    const hash = commitFile(repo, 'tracked', 'start', 'base')
+    git(repo, ['branch', 'topic', hash])
+    const controller = new AbortController()
+    let cancel = true
+    const server = createServer((_request, res) => {
+      if (cancel) { controller.abort(); res.end() }
+      else res.setTimeout(2500, () => res.destroy())
+    })
+    await new Promise<void>(ready => server.listen(0, '127.0.0.1', ready))
+    try {
+      const address = server.address()
+      if (!address || typeof address === 'string') throw new Error('Missing push fixture')
+      git(repo, ['remote', 'add', 'origin', 'http://127.0.0.1:' + address.port + '/origin'])
+      git(repo, ['remote', 'add', 'other', last])
+      git(repo, ['config', 'git-graph.contextMenuActionsVisibility.branch.push', 'false'])
+      git(repo, ['config', 'remote.pushDefault', 'other'])
+      git(repo, ['config', 'branch.topic.remote', 'origin'])
+      git(repo, ['config', 'branch.topic.pushRemote', 'missing'])
+      const { ctx, calls } = realSubprocess()
+      const settings = await runRemoteOperation(ctx, repo, { action: 'list' }, signal)
+      expect(settings.showPushBranch).toBe(false)
+      expect(settings.pushDefaults).toEqual([{ branch: null, remote: 'other' }, { branch: 'topic', remote: 'origin' }])
+      const request = { action: 'pushBranch', branch: 'topic', remotes: ['origin', 'other'], expectedLocalHash: hash, setUpstream: true } as const
+      await expect(runRemoteOperation(ctx, repo, { ...request, expectedLocalHash: '0'.repeat(40) }, signal)).rejects.toThrow(/改变/u)
+      expect(calls.some(args => args.includes('push'))).toBe(false)
+      await expect(runRemoteOperation(ctx, repo, request, controller.signal)).rejects.toThrow()
+      cancel = false
+      await expect(runRemoteOperation(ctx, repo, request, AbortSignal.timeout(1600))).rejects.toThrow()
+      expect(calls.filter(args => args.includes('push')).length).toBe(2)
+      expect(git(last, ['for-each-ref', 'refs/heads/topic'])).toBe('')
+    } finally {
+      server.closeAllConnections()
+      await new Promise<void>(done => server.close(() => done()))
+    }
+  }, 15000)
+
   it('returns authentication refusal and releases a cancelled fetch without changing local refs', async () => {
     const repo = initRepo('remote-http')
     const head = commitFile(repo, 'file.txt', 'contents', 'base')
@@ -142,7 +180,7 @@ describe('remote configuration and fetch defaults', () => {
     git(repo, ['config', 'git-graph.repository.fetchAndPrune', 'true'])
     git(repo, ['config', 'git-graph.dialog.fetchRemote.pruneTags', 'true'])
     const empty = await runRemoteOperation(ctx, repo, { action: 'list' }, signal)
-    expect(empty).toEqual({ remotes: [], fetchAndPrune: true, fetchAndPruneTags: false, forceFetch: false, showFetchIntoLocalBranch: true, prune: false, pruneTags: true })
+    expect(empty).toEqual({ remotes: [], fetchAndPrune: true, fetchAndPruneTags: false, pushDefaults: [], showPushBranch: true, forceFetch: false, showFetchIntoLocalBranch: true, prune: false, pruneTags: true })
     const remote = { name: 'origin', url: 'example.git', pushUrl: null }
     await runRemoteOperation(ctx, repo, { action: 'add', remote, fetch: false }, signal)
     git(repo, ['remote', 'set-url', 'origin', 'changed.git'])

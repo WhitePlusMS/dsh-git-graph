@@ -411,6 +411,13 @@ const remoteActionSchema: TypertSchema<GitGraphRemoteAction> = { parse(value) {
     case 'prune': case 'remove':
       rejectUnknown(o, ['action', 'name'], '$')
       return { action, name: stringAt(o.name, 'name') }
+    case 'pushBranch': {
+      rejectUnknown(o, ['action', 'branch', 'expectedLocalHash', 'remotes', 'setUpstream'], '$')
+      const branch = stringAt(o.branch, 'branch')
+      if (localBranchRefFromName(branch) === null) return fail('branch', 'a valid local branch name')
+      return { action, branch, expectedLocalHash: hashStringAt(o.expectedLocalHash, 'expectedLocalHash'),
+        remotes: arrayAt(o.remotes, 'remotes').map(value => stringAt(value, 'remote')), setUpstream: booleanAt(o.setUpstream, 'setUpstream') }
+    }
     case 'fetchBranch': {
       rejectUnknown(o, ['action', 'name', 'branch', 'expectedLocalHash', 'force'], '$')
       const branch = stringAt(o.branch, 'branch')
@@ -425,8 +432,13 @@ const remoteActionSchema: TypertSchema<GitGraphRemoteAction> = { parse(value) {
 } }
 const remoteSettingsSchema: TypertSchema<GitGraphRemoteSettings> = { parse(value) {
   const o = objectAt(value, '$')
-  rejectUnknown(o, ['remotes', 'fetchAndPrune', 'fetchAndPruneTags', 'prune', 'pruneTags', 'forceFetch', 'showFetchIntoLocalBranch'], '$')
-  return { forceFetch: booleanAt(o.forceFetch, 'forceFetch'), showFetchIntoLocalBranch: booleanAt(o.showFetchIntoLocalBranch, 'showFetchIntoLocalBranch'), remotes: arrayAt(o.remotes, 'remotes').map(remoteConfig),
+  rejectUnknown(o, ['remotes', 'fetchAndPrune', 'fetchAndPruneTags', 'prune', 'pruneTags', 'forceFetch', 'showFetchIntoLocalBranch', 'pushDefaults', 'showPushBranch'], '$')
+  const pushDefaults = arrayAt(o.pushDefaults, 'pushDefaults').map(value => {
+    const item = objectAt(value, 'pushDefault')
+    rejectUnknown(item, ['branch', 'remote'], 'pushDefault')
+    return { branch: nullableStringAt(item.branch, 'branch'), remote: stringAt(item.remote, 'remote') }
+  })
+  return { pushDefaults, showPushBranch: booleanAt(o.showPushBranch, 'showPushBranch'), forceFetch: booleanAt(o.forceFetch, 'forceFetch'), showFetchIntoLocalBranch: booleanAt(o.showFetchIntoLocalBranch, 'showFetchIntoLocalBranch'), remotes: arrayAt(o.remotes, 'remotes').map(remoteConfig),
     fetchAndPrune: booleanAt(o.fetchAndPrune, 'fetchAndPrune'), fetchAndPruneTags: booleanAt(o.fetchAndPruneTags, 'fetchAndPruneTags'),
     prune: booleanAt(o.prune, 'prune'), pruneTags: booleanAt(o.pruneTags, 'pruneTags') }
 } }

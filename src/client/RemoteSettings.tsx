@@ -55,7 +55,7 @@ export type RemoteReader = (input: GitGraphRemoteAction, signal: AbortSignal) =>
 
 export function useRemoteSettings(reader: RemoteReader | undefined, ready: boolean, revision: number, refresh: () => void) {
   const [settings, setSettings] = useState<GitGraphRemoteSettings>()
-  const [error, setError] = useState<{ message: string; fetchBranch?: boolean }>()
+  const [error, setError] = useState<{ message: string; branchAction?: 'fetchBranch' | 'pushBranch' | undefined }>()
   const [dismissed, setDismissed] = useState(false)
   const [operation, setOperation] = useState<GitGraphRemoteAction['action'] | 'fetchAll'>()
   const writer = useRef<AbortController>()
@@ -87,7 +87,7 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
       if (!result.ok) throw new Error(result.error.message)
       if (!controller.signal.aborted) setSettings(result.value)
     } catch (cause) {
-      if (!controller.signal.aborted) { setDismissed(false); setError({ message: cause instanceof Error ? cause.message : String(cause), fetchBranch: typeof action !== 'string' && action.action === 'fetchBranch' }) }
+      if (!controller.signal.aborted) { setDismissed(false); setError({ message: cause instanceof Error ? cause.message : String(cause), branchAction: typeof action !== 'string' && (action.action === 'fetchBranch' || action.action === 'pushBranch') ? action.action : undefined }) }
     } finally {
       if (!controller.signal.aborted) {
         // An add-and-fetch or a multi-step edit can partially succeed.
@@ -109,18 +109,25 @@ export function RemoteFeedback({ controls, t }: { controls: ReturnType<typeof us
       if (event.key === 'Enter') event.preventDefault()
     }}>
     {controls.error
-      ? <div role="alert" data-remote-error><strong>{glyph(icons.alert)} {t(controls.error.fetchBranch ? 'remote.fetchBranchError' : 'remote.error')}</strong><p>{controls.error.message}</p></div>
+      ? <div role="alert" data-remote-error><strong>{glyph(icons.alert)} {t(controls.error.branchAction ? `remote.${controls.error.branchAction}Error` : 'remote.error')}</strong><p>{controls.error.message}</p></div>
       : <div role="status">{glyph(icons.loading)} {status}</div>}
     <div className={css.dialogActions}><button type="button" onClick={controls.dismiss}>{t('remote.dismiss')}</button></div>
   </dialog>
 }
 
-type Form = { action: 'fetchBranch'; target: GitGraphFetchBranchTarget } | { action: 'add' } | { action: 'edit' | 'fetch' | 'prune' | 'remove'; remote: GitGraphRemoteConfig }
+type Form = { action: 'pushBranch'; branch: string; hash: string } | { action: 'fetchBranch'; target: GitGraphFetchBranchTarget } | { action: 'add' } | { action: 'edit' | 'fetch' | 'prune' | 'remove'; remote: GitGraphRemoteConfig }
 type Text = GitGraphTranslate
 export function RemoteDialog({ form, settings, t, close, submit }: { form: Form; settings: GitGraphRemoteSettings; t: Text;
   close: () => void; submit: (input: GitGraphRemoteAction) => void }) {
   const remote = 'remote' in form ? form.remote : undefined
   const target = form.action === 'fetchBranch' ? form.target : undefined
+  const [selectedRemotes, setSelectedRemotes] = useState<string[]>(() => {
+    if (form.action !== 'pushBranch') return []
+    const name = settings.pushDefaults.find(item => item.branch === form.branch)?.remote
+      ?? settings.pushDefaults.find(item => item.branch === null)?.remote ?? settings.remotes[0]?.name
+    return name ? [name] : []
+  })
+  const [setUpstream, changeUpstream] = useState(true)
   const [name, setName] = useState(remote?.name ?? '')
   const [url, setUrl] = useState(remote?.url ?? '')
   const [pushUrl, setPushUrl] = useState(remote?.pushUrl ?? '')
@@ -134,6 +141,8 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
     switch (form.action) {
       case 'add': submit({ action: 'add', remote: config, fetch }); break
       case 'edit': submit({ action: 'edit', previous: form.remote, remote: config }); break
+      case 'pushBranch': submit({ action: 'pushBranch', branch: form.branch, expectedLocalHash: form.hash,
+        remotes: settings.remotes.map(item => item.name).filter(name => selectedRemotes.includes(name)), setUpstream }); break
       case 'fetchBranch': submit({ action: 'fetchBranch', ...form.target, force }); break
       case 'fetch': submit({ action: 'fetch', name: form.remote.name, prune, pruneTags: tags }); break
       default: submit({ action: form.action, name: form.remote.name })
@@ -141,13 +150,17 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
     close()
   }
   const editing = form.action === 'edit' || form.action === 'add'
-  const names = { name: target ? target.name + '/' + target.branch : remote?.name ?? '', branch: target?.branch ?? '' }
-  const title = t(`remote.prompt.${form.action}`, names)
-  const template = t(`remote.prompt.${form.action}`, { name: '{name}', branch: '{branch}' })
+  const singlePush = form.action === 'pushBranch' && settings.remotes.length === 1
+  const names = { name: target ? target.name + '/' + target.branch : singlePush ? settings.remotes[0]!.name : remote?.name ?? '',
+    branch: form.action === 'pushBranch' ? form.branch : target?.branch ?? '' }
+  const prompt = singlePush ? 'remote.prompt.pushBranchSingle' : `remote.prompt.${form.action}` as const
+  const title = t(prompt, names)
+  const template = t(prompt, { name: '{name}', branch: '{branch}' })
   return <dialog ref={modal} className={css.dialog} aria-label={title} data-remote-dialog={form.action}
     onCancel={event => { event.preventDefault(); close() }} onKeyDown={event => {
       event.stopPropagation()
       if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); close(); return }
+      if (event.target instanceof Element && event.target.closest('[data-push-remotes]')) return
       if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
         event.preventDefault()
         event.currentTarget.querySelector('form')?.requestSubmit()
@@ -163,6 +176,16 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
           <label className={css.dialogField}>Push URL<input type="text" value={pushUrl} placeholder={t('remote.fallback')} onChange={e => setPushUrl(e.target.value)} /></label>
         </>}
         {form.action === 'add' && <label className={css.dialogField}>{t('remote.immediate')}<input type="checkbox" checked={fetch} onChange={e => setFetch(e.target.checked)} /></label>}
+        {form.action === 'pushBranch' && <>
+          {!singlePush && <div className={css.dialogField}><span>{t('remote.pushTo')}</span>
+            <details data-push-remotes><summary>{selectedRemotes.join(', ') || t('remote.chooseRemotes')}</summary>
+              {settings.remotes.map(({ name }) => <label className={css.dialogCheck} key={name}>
+                <input type="checkbox" checked={selectedRemotes.includes(name)} onChange={e => { const checked = e.target.checked; setSelectedRemotes(prev => checked ? [...prev, name] : prev.filter(item => item !== name)) }} />{name}
+              </label>)}
+            </details></div>}
+          <label className={css.dialogField}>{t('remote.setUpstream')}<input type="checkbox" checked={setUpstream} onChange={e => changeUpstream(e.target.checked)} /></label>
+          <div className={css.dialogField}><span>{t('remote.pushMode')}</span><span>{t('remote.normal')}</span></div>
+        </>}
         {form.action === 'fetchBranch' && <label className={css.dialogCheck}>
           <input type="checkbox" checked={force} onChange={e => setForce(e.target.checked)} />{t('remote.forceFetch')}
           <span className="remote-info" aria-hidden="true" title={t('remote.forceFetchInfo')}>{glyph(icons.info)}</span>

@@ -2227,10 +2227,11 @@ function validatePushRemotes(requested: readonly string[], configured: readonly 
 
 /** The settings widget shows configured URLs, including a distinct optional push URL. */
 async function readRemoteSettings(ctx: Context, root: string, signal: AbortSignal): Promise<GitGraphRemoteSettings> {
-  const [names, urls, preferences] = await Promise.all([
+  const [names, urls, preferences, pushConfig] = await Promise.all([
     checkoutGit(ctx, root, ['remote'], signal),
     checkoutGit(ctx, root, ['config', '--local', '--null', '--get-regexp', '^remote\\..*\\.(url|pushurl)$'], signal, [0, 1]),
-    checkoutGit(ctx, root, ['config', '--null', '--type=bool', '--get-regexp', '^git-graph\\.(repository\\.fetchandprune(tags)?|dialog\\.[fF]etch[rR]emote\\.prune(tags)?|dialog\\.[fF]etch[Ii]nto[Ll]ocal[Bb]ranch\\.forcefetch|[cC]ontext[Mm]enu[Aa]ctions[Vv]isibility\\.[rR]emote[Bb]ranch\\.fetch)$'], signal, [0, 1]),
+    checkoutGit(ctx, root, ['config', '--null', '--type=bool', '--get-regexp', '^git-graph\\.(repository\\.fetchandprune(tags)?|dialog\\.[fF]etch[rR]emote\\.prune(tags)?|dialog\\.[fF]etch[Ii]nto[Ll]ocal[Bb]ranch\\.forcefetch|[cC]ontext[Mm]enu[Aa]ctions[Vv]isibility\\.([rR]emote[Bb]ranch\\.fetch|branch\\.push))$'], signal, [0, 1]),
+    checkoutGit(ctx, root, ['config', '--null', '--includes', '--get-regexp', '^(branch\\..*\\.(pushremote|remote)|remote\\.pushdefault)$'], signal, [0, 1]),
   ])
   const entries = (output: string) => new Map(output.split('\0').filter(Boolean).map(record => {
     const split = record.indexOf('\n')
@@ -2238,8 +2239,20 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
   }))
   const config = entries(urls.stdout)
   const flags = new Map([...entries(preferences.stdout)].map(([key, value]) => [key.toLowerCase(), value === 'true']))
+  const remoteNames = names.stdout.split(/\r?\n/u).filter(Boolean)
+  const configured = entries(pushConfig.stdout)
+  const pushDefaults: { branch: string | null; remote: string }[] = []
+  const defaultRemote = [configured.get('remote.pushdefault'), 'origin', remoteNames[0]].find(name => name && remoteNames.includes(name))
+  if (defaultRemote) pushDefaults.push({ branch: null, remote: defaultRemote })
+  const branches = new Set([...configured.keys()].filter(key => key.startsWith('branch.')).map(key => key.slice(7, key.lastIndexOf('.'))))
+  for (const branch of branches) {
+    const remote = [configured.get('branch.' + branch + '.pushremote'), configured.get('branch.' + branch + '.remote')]
+      .find(name => name && remoteNames.includes(name))
+    if (remote) pushDefaults.push({ branch, remote })
+  }
   return {
-    remotes: names.stdout.split(/\r?\n/u).filter(Boolean).map(name => ({
+    pushDefaults, showPushBranch: flags.get('git-graph.contextmenuactionsvisibility.branch.push') ?? true,
+    remotes: remoteNames.map(name => ({
       name, url: config.get('remote.' + name + '.url') ?? null, pushUrl: config.get('remote.' + name + '.pushurl') ?? null,
     })),
     forceFetch: flags.get('git-graph.dialog.fetchintolocalbranch.forcefetch') ?? false,
@@ -2258,6 +2271,25 @@ export async function runRemoteOperation(ctx: Context, root: string, input: GitG
   const run = (args: string[], network = false) => checkoutGit(ctx, root, args, signal, [0], {
     allowTransport: network, fetchTransport: network, graceMs: 100,
   })
+  if (input.action === 'pushBranch') {
+    const ref = localBranchRefFromName(input.branch)
+    if (!ref) throw new GitGraphError('本地分支无效')
+    const remotes = validatePushRemotes(input.remotes, current.remotes.map(remote => remote.name))
+    const completed: string[] = []
+    for (const remote of remotes) {
+      try {
+        if ((await branchByRef(ctx, root, ref, signal))?.hash !== input.expectedLocalHash) throw new GitGraphError('本地分支已改变，请重新确认')
+        // Use an explicit branch destination, including when a tag shares the source name.
+        // Disable mirror mode for this invocation; a normal push must never mirror other refs.
+        await run(['-c', 'remote.' + remote + '.mirror=false', 'push', ...(input.setUpstream ? ['--set-upstream'] : []), '--', remote, ref + ':' + ref], true)
+        completed.push(remote)
+      } catch (cause) {
+        const previous = completed.length ? '已推送：' + completed.join('、') + '。' : ''
+        throw new GitGraphError(previous + '推送 ' + remote + ' 未完成：' + sanitizePushReason(cause))
+      }
+    }
+    return readRemoteSettings(ctx, root, signal)
+  }
   // Lookup before passing a destination to Git: a fetch action selects a name, never a URL.
   const selectedName = input.action === 'edit' ? input.previous.name : input.action === 'add' ? null : input.name
   const selected = current.remotes.find(remote => remote.name === selectedName)

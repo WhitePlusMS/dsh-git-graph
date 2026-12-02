@@ -386,6 +386,9 @@ export interface GitGraphFetchBranchTarget {
 }
 
 export interface GitGraphRemoteSettings {
+  readonly showPushBranch: boolean
+  /** null identifies the repository-wide default. Names are case-sensitive. */
+  readonly pushDefaults: readonly { readonly branch: string | null; readonly remote: string }[]
   readonly forceFetch: boolean
   readonly showFetchIntoLocalBranch: boolean
   readonly remotes: readonly GitGraphRemoteConfig[]
@@ -395,6 +398,7 @@ export interface GitGraphRemoteSettings {
   readonly pruneTags: boolean
 }
 export type GitGraphRemoteAction =
+  | { readonly action: 'pushBranch'; readonly branch: string; readonly expectedLocalHash: string; readonly remotes: readonly string[]; readonly setUpstream: boolean }
   | ({ readonly action: 'fetchBranch'; readonly force: boolean } & GitGraphFetchBranchTarget)
   | { readonly action: 'list' }
   | { readonly action: 'add'; readonly remote: GitGraphRemoteConfig; readonly fetch: boolean }

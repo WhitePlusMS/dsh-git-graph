@@ -482,10 +482,11 @@ function CopyButton({ value, label, iconOnly = false, className, children, hint,
  * a wrapping row, so a fixed, measured surface is clamped inside the viewport
  * instead of inheriting row clipping.
  */
-function BranchContextMenu({ menu, canCheckout, canTrack, canRename, onFetchBranch, filterActive, checkoutPending, onFocus, onCheckout, onTrack, onRename, onFilter, onCopy, onClose }: {
+function BranchContextMenu({ menu, canCheckout, canTrack, canRename, onFetchBranch, onPushBranch, filterActive, checkoutPending, onFocus, onCheckout, onTrack, onRename, onFilter, onCopy, onClose }: {
   readonly menu: BranchMenuState
   readonly canCheckout: boolean
   readonly canTrack: boolean
+  readonly onPushBranch: (() => void) | undefined
   readonly onFetchBranch: (() => void) | undefined
   readonly canRename: boolean
   readonly filterActive: boolean
@@ -501,7 +502,7 @@ function BranchContextMenu({ menu, canCheckout, canTrack, canRename, onFetchBran
   const t = useText()
   const root = useRef<HTMLDivElement>(null)
   const firstItem = useRef<HTMLButtonElement>(null)
-  const estimatedHeight = 12 + (3 + (canCheckout ? 1 : 0) + (canTrack ? 1 : 0) + (canRename ? 1 : 0) + (onFetchBranch ? 1 : 0)) * MENU_ITEM_HEIGHT
+  const estimatedHeight = 12 + (3 + (canCheckout ? 1 : 0) + (canTrack ? 1 : 0) + (canRename ? 1 : 0) + (onFetchBranch ? 1 : 0) + (onPushBranch ? 1 : 0)) * MENU_ITEM_HEIGHT
   const [position, setPosition] = useState(() => floatingPoint(
     menu.point.x + 2, menu.point.y + 2, MENU_WIDTH, estimatedHeight))
 
@@ -594,6 +595,8 @@ function BranchContextMenu({ menu, canCheckout, canTrack, canRename, onFetchBran
         data-branch-action="fetch-local" disabled={checkoutPending} onClick={onFetchBranch}>{t('remote.fetchBranch')}</button>}
       {canRename && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
         data-branch-action="rename" disabled={checkoutPending} onClick={onRename}>{t('branch.rename')}</button>}
+      {onPushBranch && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
+        data-branch-action="push" disabled={checkoutPending} onClick={onPushBranch}>{t('remote.pushBranch')}</button>}
       <button type="button" tabIndex={-1} className={css.contextMenuItem}
         data-branch-action="filter" onClick={onFilter}>{filterActive ? t('branch.filterRemove') : t('branch.filterAdd')}</button>
       <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
@@ -4295,13 +4298,14 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const [selectedRefs, setSelectedRefs] = useState<readonly string[]>([])
   const [startup, setStartup] = useState<BranchStartup>('all')
   const [presets, setPresets] = useState<readonly GitGraphBranchPreset[]>([])
+  const [pushTarget, setPushTarget] = useState<BranchMenuState>()
   const [fetchTarget, setFetchTarget] = useState<{ target: GitGraphFetchBranchTarget; source: HTMLButtonElement }>()
   useLayoutEffect(() => {
-    if (!fetchTarget) return
-    const { source } = fetchTarget
+    const source = fetchTarget?.source ?? pushTarget?.source
+    if (!source) return
     source.setAttribute('data-fetch-dialog-active', '')
     return () => source.removeAttribute('data-fetch-dialog-active')
-  }, [fetchTarget])
+  }, [fetchTarget, pushTarget])
   const [branchMenu, setBranchMenu] = useState<BranchMenuState>()
   const [commitMenu, setCommitMenu] = useState<CommitMenuState>()
   const [trackingDialog, setTrackingDialog] = useState<TrackingDialogState>()
@@ -6851,6 +6855,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         {error !== undefined && <div className={css.error} role="alert">{t('error.graph', { message: error })}<button type="button" className={css.secondaryButton} onClick={() => void refresh()} disabled={loading}>{t('common.retry')}</button></div>}
         {externalOpenError !== undefined && <div className={css.error} role="alert" data-external-open-error>{externalOpenError}
           <button type="button" className={css.secondaryButton} onClick={() => setExternalOpenError(undefined)}>{t('common.close')}</button></div>}
+        {pushTarget && remoteControls.settings && <RemoteDialog form={{ action: 'pushBranch', branch: pushTarget.branch.name, hash: pushTarget.branch.hash }}
+          settings={remoteControls.settings} t={t} close={() => setPushTarget(undefined)} submit={remoteControls.run} />}
         {fetchTarget && remoteControls.settings && <RemoteDialog form={{ action: 'fetchBranch', target: fetchTarget.target }}
           settings={remoteControls.settings} t={t} close={() => setFetchTarget(undefined)} submit={remoteControls.run} />}
         {!remoteControls.dismissed && (remoteControls.pending || remoteControls.error) && <RemoteFeedback controls={remoteControls} t={t} />}
@@ -7063,6 +7069,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       {branchMenu !== undefined && (
         <BranchContextMenu menu={branchMenu} canCheckout={canCheckout(branchMenu.branch)} canTrack={canTrack(branchMenu.branch)}
           canRename={canRenameBranch(branchMenu.branch)}
+          onPushBranch={branchMenu.branch.kind === 'local' && remoteControls.settings?.showPushBranch && remoteControls.settings.remotes.length > 0
+            ? () => { closeBranchMenu(true); setSheet(undefined); setPushTarget(branchMenu) } : undefined}
           onFetchBranch={fetchCandidate ? () => {
             closeBranchMenu(true)
             setSheet(undefined)
