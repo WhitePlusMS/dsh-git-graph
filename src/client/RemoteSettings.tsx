@@ -79,6 +79,9 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
     setPullResult(undefined)
     setOperation(typeof action === 'string' ? action : action.action)
     setError(undefined)
+    const branchAction = typeof action !== 'string' && (action.action === 'fetchBranch' || action.action === 'pushBranch' || action.action === 'pullBranch') ? action.action : undefined
+    let completed: GitGraphRemoteSettings | undefined
+    let failure: string | undefined
     try {
       if (action === 'fetchAll') {
         const config = await reader({ action: 'list' }, controller.signal)
@@ -87,14 +90,19 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
       }
       const result = await reader(action, controller.signal)
       if (!result.ok) throw new Error(result.error.message)
-      if (!controller.signal.aborted) { setSettings(result.value); setPullResult(result.value.pullResult) }
+      completed = result.value
     } catch (cause) {
-      if (!controller.signal.aborted) { setDismissed(false); setError({ message: cause instanceof Error ? cause.message : String(cause), branchAction: typeof action !== 'string' && (action.action === 'fetchBranch' || action.action === 'pushBranch' || action.action === 'pullBranch') ? action.action : undefined }) }
+      failure = cause instanceof Error ? cause.message : String(cause)
     } finally {
       if (!controller.signal.aborted) {
-        // A remote operation can move refs even on failure. Keep actions locked until the graph rereads HEAD.
-        await refresh()
-        if (!controller.signal.aborted) setOperation(undefined)
+        // Pull moves visible branch labels. Publish its outcome only once those labels are current.
+        const refreshed = refresh()
+        if (branchAction === 'pullBranch') await refreshed
+        if (!controller.signal.aborted) {
+          if (completed) { setSettings(completed); setPullResult(completed.pullResult) }
+          if (failure !== undefined) { setDismissed(false); setError({ message: failure, branchAction }) }
+          setOperation(undefined)
+        }
       }
       writer.current = undefined
     }
