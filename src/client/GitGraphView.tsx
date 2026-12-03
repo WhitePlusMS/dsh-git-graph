@@ -17,7 +17,7 @@ import { BUILD_ID } from './build-info.ts'
 import { RichMessage } from './RichMessage.tsx'
 import { highlightedLine, syntaxLanguage } from './highlight.tsx'
 import { css } from './styles.ts'
-import { FetchIcon, RemoteDialog, RemoteFeedback, RemoteSettings, useRemoteSettings, type MergeForm } from './RemoteSettings.tsx'
+import { FetchIcon, RemoteDialog, RemoteFeedback, RemoteSettings, useRemoteSettings, type MergeForm, type ReplayForm } from './RemoteSettings.tsx'
 import { NS, type GitGraphTranslate } from './locales.ts'
 
 interface GitGraphReaders {
@@ -658,7 +658,7 @@ function CheckoutCommitDialog({ hash, onCancel, onConfirm }: {
  * selects the target, copies, or starts a read; copy targets the menu commit
  * and comparison always uses the still-selected commit as the baseline.
  */
-function CommitContextMenu({ menu, compareAvailable, compareWorkingAvailable, showCopyHash, showCopySubject, showCompare, showCompareWorking, showHide, onCopyHash, onCopySubject, onCompare, onCompareWorking, onHide, onAddTag, onCreateBranch, onMerge, onCheckoutCommit, alwaysAccept, writePending, onClose }: {
+function CommitContextMenu({ menu, compareAvailable, compareWorkingAvailable, showCopyHash, showCopySubject, showCompare, showCompareWorking, showHide, onCopyHash, onCopySubject, onCompare, onCompareWorking, onHide, onAddTag, onCreateBranch, onCherryPick, onRevert, onMerge, onCheckoutCommit, alwaysAccept, writePending, onClose }: {
   readonly menu: CommitMenuState
   readonly compareAvailable: boolean
   readonly compareWorkingAvailable: boolean
@@ -673,6 +673,8 @@ function CommitContextMenu({ menu, compareAvailable, compareWorkingAvailable, sh
   readonly onCompareWorking: () => void
   readonly onHide: () => void
   readonly onMerge: (() => void) | undefined
+  readonly onCherryPick: (() => void) | undefined
+  readonly onRevert: (() => void) | undefined
   readonly onCheckoutCommit: (() => void) | undefined
   readonly alwaysAccept: boolean
   readonly writePending: boolean
@@ -683,7 +685,7 @@ function CommitContextMenu({ menu, compareAvailable, compareWorkingAvailable, sh
   const t = useText()
   const root = useRef<HTMLDivElement>(null)
   const firstItem = useRef<HTMLButtonElement>(null)
-  const itemCount = 2 + Number(onMerge !== undefined) + Number(onCheckoutCommit !== undefined) + (showCopyHash ? 1 : 0) + (showCopySubject ? 1 : 0) + (showCompare && compareAvailable ? 1 : 0)
+  const itemCount = 2 + Number(!!onCherryPick) + Number(!!onRevert) + Number(onMerge !== undefined) + Number(onCheckoutCommit !== undefined) + (showCopyHash ? 1 : 0) + (showCopySubject ? 1 : 0) + (showCompare && compareAvailable ? 1 : 0)
     + (showCompareWorking && compareWorkingAvailable ? 1 : 0) + (showHide ? 1 : 0)
   const addTagFirst = !showCopyHash && !showCopySubject
     && !(showCompare && compareAvailable) && !(showCompareWorking && compareWorkingAvailable) && !showHide
@@ -788,6 +790,10 @@ function CommitContextMenu({ menu, compareAvailable, compareWorkingAvailable, sh
         data-commit-action="checkout" disabled={writePending} onClick={() => { onClose(false); onCheckoutCommit() }}>
         {t('commit.checkout')}{alwaysAccept ? '' : '…'}
       </button>}
+      {onCherryPick && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
+        data-commit-action="cherryPick" disabled={writePending} onClick={() => { onClose(false); onCherryPick() }}>{t('remote.cherryPick')}</button>}
+      {onRevert && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
+        data-commit-action="revert" disabled={writePending} onClick={() => { onClose(false); onRevert() }}>{t('remote.revert')}</button>}
       {onMerge && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
         data-commit-action="merge" disabled={writePending} onClick={() => { onClose(false); onMerge() }}>{t('remote.merge')}</button>}
       {showHide && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
@@ -4308,7 +4314,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const [selectedRefs, setSelectedRefs] = useState<readonly string[]>([])
   const [startup, setStartup] = useState<BranchStartup>('all')
   const [presets, setPresets] = useState<readonly GitGraphBranchPreset[]>([])
-  const [mergeDialog, setMergeDialog] = useState<MergeForm>()
+  const [mergeDialog, setMergeDialog] = useState<MergeForm | ReplayForm>()
   const [pullTarget, setPullTarget] = useState<{ target: GitGraphPullTarget; source: HTMLButtonElement }>()
   const [pushTarget, setPushTarget] = useState<BranchMenuState>()
   const [fetchTarget, setFetchTarget] = useState<{ target: GitGraphFetchBranchTarget; source: HTMLButtonElement }>()
@@ -6671,6 +6677,16 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const mergeBranch = selectedBranch && remoteControls.settings?.merge[selectedBranch.kind]
     && !(selectedBranch.kind === 'local' && selectedBranch.name === snapshot?.branch) ? selectedBranch : undefined
   const activeMerge = remoteControls.settings?.activeMerge
+  const replay = remoteControls.settings?.activeReplay
+  const openReplay = (action: 'cherryPick' | 'revert') => {
+    if (!snapshot?.head || !commitMenu) return
+    const commit = commitMenu.commit
+    const parents = commit.parents.map(hash => {
+      const parent = snapshot.commits.find(item => item.hash === hash)
+      return shortHash(hash) + (parent ? ': ' + parent.subject : '')
+    })
+    setMergeDialog({ action, parents, target: { currentBranch: snapshot.branch, expectedHead: snapshot.head, commitHash: commit.hash } })
+  }
   const openMerge = (source: string, sourceHash: string) => {
     if (!snapshot?.head) return
     setSheet(undefined)
@@ -6883,7 +6899,16 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         {externalOpenError !== undefined && <div className={css.error} role="alert" data-external-open-error>{externalOpenError}
           <button type="button" className={css.secondaryButton} onClick={() => setExternalOpenError(undefined)}>{t('common.close')}</button></div>}
         {mergeDialog && remoteControls.settings && <RemoteDialog form={mergeDialog}
-          settings={remoteControls.settings} t={t} close={() => setMergeDialog(undefined)} submit={remoteControls.run} />}
+          settings={remoteControls.settings} t={t} close={() => setMergeDialog(undefined)} submit={async action => {
+            if (await remoteControls.run(action) && action.action === 'cherryPick' && action.noCommit) {
+              invalidateLocate()
+              setViewingFile(undefined)
+              setSelectedHash(undefined)
+              setWorkingTreeFile(undefined)
+              setComparison(undefined)
+              setShowWorkingTree(true)
+            }
+          }} />}
         {pullTarget && remoteControls.settings && <RemoteDialog form={{ action: 'pullBranch', target: pullTarget.target }}
           settings={remoteControls.settings} t={t} close={() => setPullTarget(undefined)} submit={remoteControls.run} />}
         {pushTarget && remoteControls.settings && <RemoteDialog form={{ action: 'pushBranch', branch: pushTarget.branch.name, hash: pushTarget.branch.hash }}
@@ -6959,6 +6984,11 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
             })
             : checkoutNotice.alreadyCurrent ? t('branch.checkoutAlready', { branch: checkoutNotice.branch })
               : t('branch.checkoutSuccess', { branch: checkoutNotice.branch, head: shortHash(checkoutNotice.head) })}
+        </div>}
+        {replay && <div className={css.hint} role="status" data-active-replay={replay.kind}>
+          {t(`remote.active.${replay.kind}`)} · {shortHash(replay.commitHash)}
+          {(['continue', 'skip', 'abort'] as const).filter(step => step !== 'continue' || !replay.conflicts).map(step =>
+            <button type="button" key={step} disabled={writePending} onClick={() => setMergeDialog({ action: 'recoverReplay', active: replay, step })}>{t(`remote.step.${step}`)}</button>)}
         </div>}
         {activeMerge && <div className={css.hint} role="status" data-active-merge>
           {t(activeMerge.conflicts ? 'remote.mergeConflicts' : 'remote.mergeReady')}
@@ -7169,6 +7199,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
             openAddTag(target.commit, target.source, () => target.fallback)
           }}
           alwaysAccept={acceptsCommitCheckout()} writePending={writePending}
+          onCherryPick={snapshot?.head && remoteControls.settings?.replay.cherryPick ? () => openReplay('cherryPick') : undefined}
+          onRevert={snapshot?.head && remoteControls.settings?.replay.revert ? () => openReplay('revert') : undefined}
           onMerge={snapshot?.head && remoteControls.settings?.merge.commit ? () => openMerge(commitMenu.commit.hash, commitMenu.commit.hash) : undefined}
           onCheckoutCommit={checkoutCommit && snapshot?.state === 'ready' ? () => {
             if (acceptsCommitCheckout()) runCheckout(commitMenu.commit.hash)

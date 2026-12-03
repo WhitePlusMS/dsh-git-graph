@@ -325,7 +325,22 @@ export interface GitGraphActiveMerge extends GitGraphMergeDestination {
     readonly mergeHead: string;
     readonly conflicts: boolean;
 }
+export type GitGraphReplayKind = 'cherryPick' | 'revert';
+export interface GitGraphReplayTarget extends GitGraphMergeDestination {
+    readonly commitHash: string;
+}
+export interface GitGraphActiveReplay extends GitGraphReplayTarget {
+    readonly kind: GitGraphReplayKind;
+    readonly conflicts: boolean;
+}
 export interface GitGraphRemoteSettings {
+    readonly replay: {
+        readonly cherryPick: boolean;
+        readonly revert: boolean;
+        readonly recordOrigin: boolean;
+        readonly noCommit: boolean;
+    };
+    readonly activeReplay?: GitGraphActiveReplay;
     readonly merge: {
         readonly noFastForward: boolean;
         readonly squash: boolean;
@@ -359,6 +374,18 @@ export interface GitGraphRemoteSettings {
     readonly pruneTags: boolean;
 }
 export type GitGraphRemoteAction = ({
+    readonly action: 'cherryPick';
+    readonly recordOrigin: boolean;
+    readonly noCommit: boolean;
+    readonly parentIndex: number;
+} & GitGraphReplayTarget) | ({
+    readonly action: 'revert';
+    readonly parentIndex: number;
+} & GitGraphReplayTarget) | ({
+    readonly action: 'recoverReplay';
+    readonly kind: GitGraphReplayKind;
+    readonly step: 'continue' | 'skip' | 'abort';
+} & GitGraphReplayTarget) | ({
     readonly action: 'merge';
     readonly createNewCommit: boolean;
     readonly squash: boolean;
