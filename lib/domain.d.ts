@@ -333,8 +333,13 @@ export interface GitGraphActiveReplay extends GitGraphReplayTarget {
     readonly kind: GitGraphReplayKind;
     readonly conflicts: boolean;
 }
+export type GitGraphStashTarget = Pick<GitGraphStash, 'selector' | 'hash'>;
 export interface GitGraphRemoteSettings {
     readonly stash: {
+        readonly applyStash: boolean;
+        readonly copyName: boolean;
+        readonly copyHash: boolean;
+        readonly applyIndex: boolean;
         readonly save: boolean;
         readonly includeUntracked: boolean;
     };
@@ -377,7 +382,10 @@ export interface GitGraphRemoteSettings {
     readonly prune: boolean;
     readonly pruneTags: boolean;
 }
-export type GitGraphRemoteAction = {
+export type GitGraphRemoteAction = ({
+    readonly action: 'applyStash';
+    readonly reinstateIndex: boolean;
+} & GitGraphStashTarget) | {
     readonly action: 'pushStash';
     readonly message: string;
     readonly includeUntracked: boolean;

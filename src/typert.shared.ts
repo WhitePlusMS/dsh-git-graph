@@ -396,6 +396,11 @@ function remoteConfig(value: unknown): GitGraphRemoteConfig {
   rejectUnknown(o, ['name', 'url', 'pushUrl'], 'remote')
   return { name: stringAt(o.name, 'name'), url: nullableStringAt(o.url, 'url'), pushUrl: nullableStringAt(o.pushUrl, 'pushUrl') }
 }
+function stashTarget(o: WireObject) {
+  const selector = stringAt(o.selector, 'selector')
+  if (!/^refs\/stash@\{(?:0|[1-9]\d*)\}$/u.test(selector)) return fail('selector', 'an exact stash reflog selector')
+  return { selector, hash: hashStringAt(o.hash, 'hash') }
+}
 const remoteActionSchema: TypertSchema<GitGraphRemoteAction> = { parse(value) {
   const o = objectAt(value, '$')
   const action = o.action
@@ -412,6 +417,9 @@ const remoteActionSchema: TypertSchema<GitGraphRemoteAction> = { parse(value) {
     case 'prune': case 'remove':
       rejectUnknown(o, ['action', 'name'], '$')
       return { action, name: stringAt(o.name, 'name') }
+    case 'applyStash':
+      rejectUnknown(o, ['action', 'selector', 'hash', 'reinstateIndex'], '$')
+      return { action, ...stashTarget(o), reinstateIndex: booleanAt(o.reinstateIndex, 'reinstateIndex') }
     case 'pushStash':
       rejectUnknown(o, ['action', 'message', 'includeUntracked'], '$')
       return { action, message: stringAt(o.message, 'message'), includeUntracked: booleanAt(o.includeUntracked, 'includeUntracked') }
@@ -481,8 +489,11 @@ const remoteSettingsSchema: TypertSchema<GitGraphRemoteSettings> = { parse(value
     return { branch: nullableStringAt(item.branch, 'branch'), remote: stringAt(item.remote, 'remote') }
   })
   const stashFlags = objectAt(o.stash, 'stash')
-  rejectUnknown(stashFlags, ['save', 'includeUntracked'], 'stash')
-  const stash = { save: booleanAt(stashFlags.save, 'save'), includeUntracked: booleanAt(stashFlags.includeUntracked, 'includeUntracked') }
+  rejectUnknown(stashFlags, ['applyStash', 'copyName', 'copyHash', 'applyIndex', 'save', 'includeUntracked'], 'stash')
+  const stash = {
+    applyStash: booleanAt(stashFlags.applyStash, 'applyStash'), copyName: booleanAt(stashFlags.copyName, 'copyName'),
+    copyHash: booleanAt(stashFlags.copyHash, 'copyHash'), applyIndex: booleanAt(stashFlags.applyIndex, 'applyIndex'),
+    save: booleanAt(stashFlags.save, 'save'), includeUntracked: booleanAt(stashFlags.includeUntracked, 'includeUntracked') }
   const flags = objectAt(o.replay, 'replay')
   rejectUnknown(flags, ['cherryPick', 'revert', 'recordOrigin', 'noCommit'], 'replay')
   const replay = { cherryPick: booleanAt(flags.cherryPick, 'cherryPick'), revert: booleanAt(flags.revert, 'revert'),

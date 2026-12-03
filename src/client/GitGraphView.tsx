@@ -1,4 +1,4 @@
-import type { GitGraphFetchBranchTarget, GitGraphPullTarget, GitGraphRemoteAction, GitGraphRemoteSettings } from '../domain.ts'
+import type { GitGraphStashTarget, GitGraphFetchBranchTarget, GitGraphPullTarget, GitGraphRemoteAction, GitGraphRemoteSettings } from '../domain.ts'
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent as ReactFormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type UIEvent as ReactUIEvent } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -447,7 +447,7 @@ function CopyButton({ value, label, iconOnly = false, className, children, hint,
     : className ?? css.secondaryButton
   return <button type="button" className={buttonClass} title={feedback ?? hint ?? `${label} · ${value}`} aria-label={label} data-copy-state={state}
     data-branch-ref={branch === undefined ? undefined : branchRef(branch)}
-    data-tag-ref={tagRef} data-stash-ref={stashRef}
+    data-tag-ref={tagRef} data-stash-ref={stashRef} data-stash-selector={stashRef ? value : undefined}
     onContextMenu={onContextMenu} onKeyDown={onKeyDown} onDoubleClick={onDoubleClick}
     onClick={event => {
       event.stopPropagation()
@@ -4327,7 +4327,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const [selectedRefs, setSelectedRefs] = useState<readonly string[]>([])
   const [startup, setStartup] = useState<BranchStartup>('all')
   const [presets, setPresets] = useState<readonly GitGraphBranchPreset[]>([])
-  const [stashMenu, setStashMenu] = useState<ReferenceMenuAnchor>()
+  const [stashMenu, setStashMenu] = useState<ReferenceMenuAnchor & { stash?: GitGraphStashTarget }>()
   const [mergeDialog, setMergeDialog] = useState<MergeForm | ReplayForm | StashForm>()
   const [pullTarget, setPullTarget] = useState<{ target: GitGraphPullTarget; source: HTMLButtonElement }>()
   const [pushTarget, setPushTarget] = useState<BranchMenuState>()
@@ -6692,17 +6692,34 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     && !(selectedBranch.kind === 'local' && selectedBranch.name === snapshot?.branch) ? selectedBranch : undefined
   const activeMerge = remoteControls.settings?.activeMerge
   const replay = remoteControls.settings?.activeReplay
+  const stashActions = ['applyStash', 'copyName', 'copyHash'] as const
   const openStashMenu = (event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) => {
-    if (!remoteControls.settings?.stash.save || writePending) return
     if (!('clientX' in event) && event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
-    const source = event.currentTarget
+    if (!(event.target instanceof Element)) return
+    // Other ref badges and inline controls keep their own menus.
+    const source = event.target.closest<HTMLElement | SVGElement>('button, a, input, select, textarea, [data-commit-node], [data-commit-hash]')
+    if (!source) return
+    const save = source.hasAttribute('data-worktree-row')
+    const hash = source.dataset.stashRef ?? source.dataset.commitHash ?? source.dataset.commitNode
+    const ref = source.dataset.stashSelector ?? (hash && snapshot?.commits.find(commit => commit.hash === hash)
+      ?.refs.find(ref => ref.kind === 'stash' && ref.name.startsWith('refs/'))?.name)
+    const selector = ref?.startsWith('refs/stash@{') ? ref : graphMetadata?.stashes.find(item => item.hash === hash)?.selector
+    if (!save && !(selector && hash)) return
+    const flags = remoteControls.settings?.stash
+    if (!flags) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (writePending || (save ? !flags.save : !stashActions.some(action => flags[action]))) return
     const box = source.getBoundingClientRect()
     const point = 'clientX' in event && (event.clientX || event.clientY)
       ? { x: event.clientX, y: event.clientY } : { x: box.left, y: box.bottom }
-    event.preventDefault()
-    event.stopPropagation()
     dismissCommitHover()
-    setStashMenu({ source, point, fallback: sectionRef.current })
+    setSheet(undefined)
+    setCommitMenu(undefined)
+    setTagMenu(undefined)
+    setBranchMenu(undefined)
+    setFileMenu(undefined)
+    setStashMenu({ source, point, fallback: sectionRef.current, ...(hash && selector ? { stash: { selector, hash } } : {}) })
   }
   const openReplay = (action: 'cherryPick' | 'revert') => {
     if (!snapshot?.head || !commitMenu) return
@@ -6753,7 +6770,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     <StashOpenContext.Provider value={openStashByHash}>
     <section ref={sectionRef} tabIndex={0} aria-label={t('view.title')} aria-busy={loading || writePending} style={columnStyle} className={css.card} data-git-graph data-graph-style={display.graphStyle} data-ref-alignment={display.referenceAlignment} data-avatar-loading={authorAvatars.loading} data-checkout-pending={checkoutPending ?? (trackingPending ? 'tracking' : createPending ? 'create-branch' : tagPending ? 'add-tag' : tagPushPending ? 'push-tag' : renamePending ? 'rename-branch' : undefined)} data-add-tag-pending={tagPending} data-tag-push-pending={tagPushPending} data-rename-branch-pending={renamePending} data-open-app-capability={externalOpen}
       onPointerDownCapture={dismissCommitHover} onWheelCapture={dismissCommitHover}
-      onKeyDownCapture={event => { if (event.key === 'Escape') dismissCommitHover() }}
+      onContextMenuCapture={openStashMenu}
+      onKeyDownCapture={event => { if (event.key === 'Escape') dismissCommitHover(); else openStashMenu(event) }}
       onContextMenu={event => {
         if (!(event.target instanceof Element) || event.target.closest('[data-git-graph-context-menu]') === null) return
         event.preventDefault()
@@ -7084,7 +7102,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
               <div className={css.commitList} ref={listRef}>
                 {snapshot.workingTree.changed && (
                   <>
-                    <button type="button" className={css.workingTreeRow} data-worktree-row onContextMenu={openStashMenu} onKeyDown={openStashMenu} title={t('worktree.open')} onClick={toggleWorkingTree} aria-expanded={showWorkingTree}>
+                    <button type="button" className={css.workingTreeRow} data-worktree-row title={t('worktree.open')} onClick={toggleWorkingTree} aria-expanded={showWorkingTree}>
                       <span className={css.commitDescription}><span className={css.headDot} />{t('worktree.title')}</span>
                       {display.showDate && <span className={css.commitDate}>—</span>}
                       {display.showAuthor && <span className={css.commitAuthor}>—</span>}
@@ -7256,8 +7274,19 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           pending={createPending} error={createError}
           onCancel={() => closeCreateDialog(true)} onSubmit={runCreateBranch} />
       )}
-      {stashMenu && <ReferenceMenu kind="stash" menu={stashMenu} label={t('worktree.title')} onClose={() => setStashMenu(undefined)}
-        items={[{ action: 'pushStash', label: t('remote.pushStash'), run: () => {
+      {stashMenu && <ReferenceMenu kind="stash" menu={stashMenu} label={stashMenu.stash?.selector ?? t('worktree.title')} onClose={() => setStashMenu(undefined)}
+        items={stashMenu.stash ? stashActions.filter(action => remoteControls.settings?.stash[action]).map(action => ({
+          action, label: t(`remote.${action}`), separator: action === 'copyName' && !!remoteControls.settings?.stash.applyStash,
+          run: () => {
+            const stash = stashMenu.stash!
+            stashMenu.source.focus()
+            setStashMenu(undefined)
+            if (action === 'copyName' || action === 'copyHash') {
+              const value = action === 'copyName' ? stash.selector : stash.hash
+              void copyFilePath(value, value, stashMenu.point)
+            } else setMergeDialog({ action, stash })
+          },
+        })) : [{ action: 'pushStash', label: t('remote.pushStash'), run: () => {
           stashMenu.source.focus()
           setStashMenu(undefined)
           setMergeDialog({ action: 'pushStash' })
