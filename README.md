@@ -11,290 +11,179 @@
 </p>
 
 <p align="center">
-  <a href="README.zh.md">中文说明</a> · <a href="https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/readme-header.svg">Static title</a>
+  <a href="README.zh.md">中文说明</a>
 </p>
 
 # dsh-git-graph
 
-[dsh-git-graph](https://github.com/WhitePlusMS/dsh-git-graph) by **WhitePlusMS** is a Git visualization plugin for the native right sidebar of **DeepSeek Harness (DSH) Web**. Browse your workspace's commit history, branches, and file changes without an API key or conversation message. The sidebar can also check out an existing local branch when you explicitly choose it; all graph/file reads and the model-facing `git_graph` tool remain read-only.
+**Current release: 1.0.0**
+
+Open Git Graph in the right sidebar of DeepSeek Harness (DSH) Web to follow a branch, read the patch behind a commit, or pick up a file review where you left off. Once you finish a review, you can merge the whole feature branch into your current branch or cherry-pick just the commits you need. You can work directly with the repository on the DSH Host without sending a chat message or entering a model API key.
 
 **Quick facts**
 
 | Item | Value |
 | --- | --- |
-| Plugin name | `dsh-git-graph` (repository and DSH bundle row id) |
-| Repository | https://github.com/WhitePlusMS/dsh-git-graph |
-| Install source | GitHub Release archive (`dsh-git-graph.tgz`) or the Awesome DSH Plugin catalog |
-| Requires | DSH **0.2.2-rc.1 or newer** (`>=0.2.2-rc.1 <0.3.0`), Node.js **24.9+**, `dsh` CLI, pnpm, Git on the DSH Host |
-| Operations | Read-only graph plus explicit sidebar checkout/create of local branches, tracking-branch selection, local tag creation or confirmed overwrite, repository-configured signed annotated tags, and confirmed tag pushes to configured remotes; the model-facing `git_graph` tool is read-only. No stage, commit, pull, fetch, or merge |
-| Languages and license | Chinese / English UI · MIT |
+| Plugin | `dsh-git-graph` in the DSH sidebar · [WhitePlusMS/dsh-git-graph](https://github.com/WhitePlusMS/dsh-git-graph) |
+| Install | npm package `@whiteplusms/dsh-git-graph` or the prebuilt [GitHub Release archive](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) |
+| Requires | DSH `>=0.2.2-rc.1 <0.3.0` · Node.js 24.9+ · `dsh` CLI · pnpm · Git on the DSH Host |
+| Git access | The sidebar can change the selected repository when you run a Git action. The model’s `git_graph` tool reads history, references and working-tree status. |
+| Languages and license | English and Chinese UI · [MIT and third-party notices](LICENSE) |
 
 <p align="center">
-  <a href="#install-or-update">Install</a> · <a href="#usage">Usage</a> · <a href="#keyboard-controls">Keyboard controls</a> · <a href="#faq">FAQ</a> · <a href="#scope">Scope</a> · <a href="#uninstall">Uninstall</a> · <a href="#documentation">Documentation</a>
+  <a href="#features">Features</a> · <a href="#install-and-open">Install</a> · <a href="#git-operations">Git operations</a> · <a href="#keyboard-controls">Keyboard controls</a> · <a href="#faq">FAQ</a> · <a href="#scope">Scope</a> · <a href="#update-or-uninstall">Update or uninstall</a> · <a href="#documentation">Docs</a>
 </p>
 
-![Native sidebar, commit graph, and filtering demo](https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/demo.gif)
-
-The GIFs were recorded with 0.4.0; the comparison and full-source screenshots below are from 0.5.0. They show earlier versions. The new branch navigation, dropdown controls, and dynamic graph alignment in 0.6.0 were checked in real DSH; see the [fix and validation record](docs/ARCHITECTURE_FIX_REPORT_20261022.md).
-
-<details>
-<summary>More screenshots: commit comparison, full source, English, and narrow screens</summary>
-
-![Real author avatars and inline commit details](https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/display-avatar.png)
-
-![Two-commit file diff](https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/compare-diff-0.5.0.png)
-
-![Full historical file text](https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/source-0.5.0.png)
-
-![Full source at 360px](https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/source-360-0.5.0.png)
-
-![English light theme](https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/display-light-en.png)
-
-![360px sidebar](https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/display-360.png)
-
-</details>
-
-## What's new in 0.7.2
-
-- Commit rows and graph nodes share a context menu for copying the full hash or subject and comparing the target with the selected commit. `Ctrl/Cmd`-click compares two commits in either direction; every parent hash has a jump control when loaded and visible, with copy/status fallback otherwise.
-- Remote-tracking labels, merged remote chips, details references, and top-bar remote rows open the same tracking checkout confirmation. It shows the full remote ref, suggests a safe local name, supports renaming or explicitly using an existing same-named branch, and changes Git only after confirmation. Existing branches and upstreams are never overwritten.
-- Check any number of exact local and remote refs in the branch panel for a union history, save filters, sorting and startup mode per repository, and save named glob presets. The Host's Git wildcard matcher remains authoritative.
-- The plugin is now published to npm as `@whiteplusms/dsh-git-graph`, so `dsh plugin --profile web add @whiteplusms/dsh-git-graph` installs and upgrades it directly. The GitHub Release archive stays available. The unscoped npm name `dsh-git-graph` belongs to another plugin.
-- The Loader name, Typert namespace and client bundle id follow the package name; the bundle row id stays `dsh-git-graph`, so existing installations upgrade in place.
-- Fixed Git reads failing when DSH filters inherited `GIT_CONFIG_KEY_n` variables while keeping `GIT_CONFIG_COUNT`.
-- Added Tag creation, repository-configured signing, explicit same-name overwrite, and confirmed Tag pushes. Local creation remains the default, ordinary pushes never force, and every create/push is verified by a Git read-back. See [Tag operations and DSH configuration mapping](#tag-operations-and-dsh-configuration-mapping).
-
-## What's new in 0.7.1
-
-- The prebuilt archive excludes demonstration images to reduce download size; screenshots remain available online.
-
-## What's new in 0.7.0
-
-- **Browse direct submodules from the sidebar.** Open the repository menu next to the branch control to switch between the main repository and a submodule. The graph, commit details, and file diff follow the selection.
-- Uninitialized submodules are listed but disabled. Refresh after initializing one. The menu also lists a tracked Git repository such as `third_party/MinerU` if it already has a local worktree, even when the main repository has no `.gitmodules`.
-- Verified in DSH **0.2.2-rc.1** with a real Git submodule fixture and the existing MinerU worktree. The first release covers direct submodules.
-
-## What's new in 0.6.2
-
-- Target **DSH 0.2.2-rc.1** and Node.js **24.9+**. The installed plugin was checked in a real DSH Host and sidebar; see the [validation record](docs/DSH_0.2.2_RC1_TEST_REPORT.md).
-
-## What's new in 0.6.1
-
-- Update the DSH runtime and peer dependencies to **0.2.1-rc.5** and Cordis to **4.0.5**. This release targets that runtime. Restart DSH after updating.
-
-## What's new in 0.6.0
-
-- Select a local or remote branch to focus its history and locate its tip, without checking it out. Branches, filters, and settings open from the top bar as dropdowns.
-- Keep graph nodes aligned while commit details, file diffs, and uncommitted changes expand or collapse. Cancel obsolete reads when switching or closing views; load tag/stash metadata only when opened.
-- Show when search stops at its 2,000-commit budget, preserve comma-containing references, use native Git branch patterns, and include file type changes. Root and subdirectory sessions share repository settings.
-
-See the [0.6.0 release notes](CHANGELOG.md#060--2026-10-22) for fixes and upgrade details.
-
-## Features
-
-- **History** — Commit topology, branches, tags, HEAD, search, and history filters.
-- **Branch navigation** — Search local/remote branches in the branch dropdown, focus one branch, and locate its latest commit without changing the working tree.
-- **Branch actions** — Right-click a graph branch label, commit-detail reference, or top-bar branch row for **Focus and locate**, **Check out branch**, **Check out tracking branch**, **Add to/Remove from branch filter**, and **Copy branch name**; the menu key / `Shift+F10` opens the same menu. Checkout appears only for an exact non-current local branch. Double-clicking a non-current local graph label runs the same checkout; double-clicking a remote-tracking graph label opens the tracking confirmation. Copy remains in the context menu.
-- **Commit actions** — Right-click a row or SVG node (or press Menu/`Shift+F10`) to copy its full hash or subject, or compare it with the selected commit. `Ctrl/Cmd`-click another row/node uses the earlier selection as the base and the second commit as the target. The comparison panel keeps the base-to-target file status and rename direction.
-- **Parents** — Details list every parent hash. Loaded, visible parents have a jump action that selects, scrolls to, and focuses that row; filtered, unloaded, shallow, or deleted parents retain full-hash copying and an explicit status.
-- **Branch filters and presets** — Check any number of exact local/remote refs for a deduplicated union history. Selection, startup mode, glob, type filter, and sort are stored per repository; named glob presets apply the Host's Git wildcard matching.
-- **Submodules** — Switch between the main repository and its direct submodules from the repository dropdown.
-- **Commit details** — Inline details with author/committer dates, parents, references, signature status, and copying.
-- **References** — Every reference on a commit is shown; matching local/remote labels combine, chips wrap onto another line, and the row height follows. Two alternative layouts remain.
-- **File changes** — File tree/list views, per-file diffs, and uncommitted changes; select two commits and open each changed file's diff. A historical commit and the actual on-disk working tree share one comparison surface, including staged + unstaged edits, untracked/recreated files, renames, binary files, conflicts, and missing files. File-row menus copy repository-relative or absolute paths, open historical source, compare against the current file, and open the working file.
-- **File review** — Start a review using the review icon in the commit details or comparison. Pending files are bold, and opening a diff or file marks it as reviewed. Use the file context menu to mark a file reviewed or pending. Progress is saved in the current browser by repository and comparison direction. A review ends automatically when every file is reviewed, or earlier through the review icon.
-- **Remotes and Fetch** — The download button fetches all remotes. Open Settings → Remote Configuration to fetch, prune, edit, delete or add a remote. New remotes fetch immediately by default. Single-remote fetch offers Prune and Prune Tags.
-- **Tags and stashes** — Right-click a commit row or node for **Create Tag…**. Name, annotated/lightweight type, message and recent-tag hint follow the upstream flow. Local creation is the default; a configured default push is still split into create, Git read-back, and an explicit push to one remote. A same-name tag opens a second confirmation with **Overwrite existing Tag** and **Choose another name**; only overwrite replaces the local object, bound to the object hash shown at confirmation. Right-click a tag to view its annotation, delete it locally or on a selected remote, push, download a ZIP or TAR of its revision, or copy its name. Push follows Git configuration and stops on the first rejected remote. Remote deletion must succeed before local deletion. Graph tag labels and the metadata strip open one precise tag detail with annotated object/target/tagger/date/message and signature state. Stash entries open by full hash after a reflog check, with base/index/optional untracked-parent changes and adjacent-stash navigation.
-- **Deep history and relations** — Configurable initial/incremental/auto paging within a 2000-commit safe limit, end-vs-limit status, optional reflog history, body/hash/date/ref search, exact-hash location across the loaded range, parent/child jumps, and on-demand reachability in the expanded commit.
-- **File opening** — The graph uses the installed DSH Session Remote contract (`canOpenWorkspacePath()` / `openWorkspacePath`) and shows **Open in system application** only when the Host answer is true and the row resolves to a current working file. The built-in read-only preview is always available; a refused or failed desktop action is reported, and no system process or `file://` URL is created by this plugin.
-- **Historical source** — Read and copy the complete text of an old or new file version, with its path, commit hash, line numbers, and size.
-- **Messages & authors** — Commit messages with links, bold, italic, and inline code; real author avatars from GitHub, Gravatar, and the repository's own Git service (Gitea/Gogs).
-- **Display settings** — Resizable columns, date display options, compact rows, optional dimming outside HEAD history, and colour presets, saved per repository.
-- **Interface** — Chinese/English, light/dark themes, pane fullscreen, and narrow-screen support.
-
-**Commit details and file diffs**
-
-![Commit details and per-file diff demo](https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/diff.gif)
-
-**Commit comparison and uncommitted changes**
-
-![Changed-file comparison and working-tree diff demo](https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/compare.gif)
-
-## Install or update
-
-Requires DSH **0.2.2-rc.1 or newer** (`engines.dsh: >=0.2.2-rc.1 <0.3.0`), Node.js **24.9+**, the `dsh` CLI, pnpm for plugin installation, and Git installed on the DSH Host.
-
-Install the latest prebuilt Release package through DSH's plugin page, the CLI, or [Awesome DSH Plugin](https://awesome-dsh-plugin.com/). The catalog lists **WhitePlusMS/dsh-git-graph** and derives its download count from npm, so the npm route below is the one that keeps it counted.
-
-**npm (recommended)** — the package name is the install name, and updates are just a version bump:
-
-```powershell
-dsh plugin --profile web add @whiteplusms/dsh-git-graph
-```
-
-**Release archive** — without npm, open **Plugins → Add plugin** in DSH, paste this URL, install it, and choose **Enable now**:
-
-```text
-https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
-```
-
-Or install from the terminal:
-
-```powershell
-dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
-```
-
-The archive includes the built `lib/` entry points. You do not need to clone this repository, build it locally, or keep a development folder at a fixed path.
-
-The same archive URL works in the plugin page and the CLI. It tracks the latest Release and contains the files DSH needs to load the plugin.
-
-> **Name note.** The unscoped npm package `dsh-git-graph` is a **different, unrelated plugin** (author `enoughpower`, version 0.1.x, with staging and commit features), so this project publishes as `@whiteplusms/dsh-git-graph`. `dsh-git-graph` remains only the DSH bundle row id.
-
-
-Check the installed version:
-
-```powershell
-dsh plugin --profile web list @whiteplusms/dsh-git-graph
-```
-
-Start DSH Web with `dsh web`. Upgrading never needs a version in the command: the npm name and the `latest/download` archive both follow the newest Release. Re-run the same install command, then restart the same DSH instance.
-
-```powershell
-dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
-```
-
-Use the same profile name for installation, startup, and removal.
-
-For a custom profile, local `.tgz` installation, or source builds, see the [development guide](docs/DEVELOPMENT.md#本地安装与自定义-profile).
-
-## Usage
-
-1. Select a workspace in DSH Web and open the right sidebar.
-2. Select **dsh-git-graph** from the sidebar's start page.
-3. If the workspace has direct submodules, select the repository name in the top bar and choose one to browse its history. Select the main repository from the same menu to return.
-4. Select a commit for inline details, or a file for its diff. Select **Uncommitted Changes** to inspect working-tree changes.
-5. Right-click a branch label or top-bar branch row (or press Menu/Shift+F10) for **Focus and locate**, **Check out branch**, **Check out tracking branch**, or **Copy branch name**. Double-clicking a remote-tracking graph label opens the same tracking confirmation.
-6. Right-click a commit row or node and choose **Create Tag…**, then enter its name, type, message and optional remote push. If the name exists, **Overwrite existing Tag** performs the bound replacement while **Choose another name** returns to the form with every value kept. Right-click a graph tag label for **Push Tag…**, choose configured remotes with checkboxes, and read a result for each remote.
-7. Right-click a commit row or node for hash/subject copying or **Compare with selected commit**; `Ctrl/Cmd`-click a second commit for the same comparison. Close the panel to return to normal details.
-8. Check exact refs in the branch panel to build a union filter, or save/apply a named glob preset in the filter panel. Branch selection and sorting are remembered per repository.
-9. Choose **Compare commit…** and a base commit, then select a changed file. In a historical file viewer, switch between **Diff** and **Full source**, and choose the old or new version.
-
-Use **Settings** to adjust the display. Settings are saved separately for each repository.
-
-Initials are the default. Enabling real avatars for a repository allows external requests: GitHub repositories search public commits by author email; other repositories ask their own Git service first (Gitea/Gogs `/avatar` endpoint) and then Gravatar; GitHub noreply addresses resolve directly. Missing images or failed requests retain initials.
-
-## Tag operations and DSH configuration mapping
-
-Create Tag is available from a commit row or graph node. With one remote, **Push to remote** is a checkbox; with multiple remotes, the same label is a native select containing **Don't push** and the actual remote names. When a remote is selected, the plugin creates the tag, reads its actual ref and object back from Git, and only then calls the separate push operation. A failed push keeps the local tag visible and shows **Tag was created locally, but the push failed** with Git's reason; retry from the tag's context menu. Overwrite confirmation replaces only the local object. Ordinary pushes never include force.
-
-The selected repository's effective Git configuration supplies the dialog defaults. The Host reads these keys; the browser receives only booleans, the type, the default remote name, and public remote names, never private signing material:
-
-| DSH mapping key (Git config) | Default | Behavior |
-| --- | --- | --- |
-| `gitgraph.dialogAddTagPushToRemote` | `false` | Whether the create dialog preselects **Push to remote**; the field is hidden when no remote exists |
-| `gitgraph.dialogAddTagType` | `annotated` | Default tag type; may be `lightweight` (case-insensitive) |
-| `gitgraph.signTags` | `false` | When true, annotated tags use `git tag -s` with the repository's existing SSH/GPG signing configuration; lightweight tags are never signed |
-| `remote.pushDefault` | unset | Preferred push target; if unavailable, `origin`, then the first configured remote |
-
-For example, enable signed annotated tags and a default push for this repository only:
-
-```powershell
-git config --local gitgraph.signTags true
-git config --local gitgraph.dialogAddTagPushToRemote true
-git config --local remote.pushDefault origin
-```
-
-The model-facing `git_graph` tool neither reads nor writes these settings and has no tag or push tool. Tag push accepts only names returned by the selected repository's `git remote`; the Host revalidates the tag ref, the object hash when needed, and every remote. A remote string is never used as a URL, Git option, or refspec.
-
-## Uninstall
-
-```powershell
-dsh plugin --profile web remove dsh-git-graph
-```
-
-Use the profile you installed into, and restart it after removal.
-
-## Keyboard controls
-
-| Control | Action |
-| --- | --- |
-| `Ctrl/Cmd+F` | Find within loaded results |
-| `Ctrl/Cmd+Shift+F` | Toggle display settings |
-| Right-click / menu key / `Shift+F10` on a branch | Open its branch menu: Focus and locate, Check out branch when eligible, Check out tracking branch, Add to/Remove from filter, Copy branch name |
-| Double-click a non-current local graph label | Check out that exact local branch; copy remains in the branch menu |
-| Double-click a remote-tracking graph label | Open the tracking checkout confirmation; no write happens before confirmation |
-| Right-click / menu key / `Shift+F10` on a commit row or node | Open the commit menu: copy full hash, copy subject, compare with selected, create tag |
-| Right-click / menu key / `Shift+F10` on a tag label | Open **Push Tag…**; no action is shown without configured remotes, and no native browser menu opens |
-| `Ctrl/Cmd`-click another commit | Compare the earlier selection (base) with the clicked commit (target) |
-| `Esc` | Close the commit/branch context menu or tracking dialog first, then the repository, branch, filter, or settings dropdown, then Find |
-| `↑` / `↓` / `Home` / `End` | Move within an open action menu |
-| `Tab` / `Shift+Tab` | Leave an action menu in that direction |
-| `↑` / `↓` | Select a commit when Find is closed and cleared |
-| `H` | Locate HEAD, or show an out-of-range hint |
-| `Enter` / `Space` on a row or node | Select that commit |
-| Drag a column divider / `←` / `→` | Resize a column; arrow keys work when the divider is focused |
-| Double-click a divider | Restore its default width |
-
-Shortcuts apply while focus is inside Git Graph. Normal navigation keys do not intercept typing in inputs or scrolling in a file viewer.
-
-## FAQ
-
-**How do I view commits and file diffs in DeepSeek Harness Web?**
-
-[Install the plugin](#install-or-update) for DSH 0.2.2-rc.1 or newer, then open **dsh-git-graph** from the native right sidebar. See [Usage](#usage) for two-commit comparisons and full historical source.
-
-**Why does DSH report `cannot resolve profile bundle "dsh-git-graph"`?**
-
-A previous local-directory installation may still link to a folder that was moved or deleted. Reinstall the Release package in the same profile; removing it first also lets DSH register the bundle again if the old installation was no longer enabled:
-
-```powershell
-dsh plugin --profile web remove dsh-git-graph
-dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
-```
-
-Restart that DSH Web instance afterward. Running `dsh plugin --profile web install` alone reuses the saved package source and cannot repair a link to a missing folder.
-
-**Is `dsh-git-graph` on npm?**
-
-No. The npm package with this name belongs to a different project by another author. Install this plugin from the Release archive URL shown above; `dsh plugin --profile web add dsh-git-graph` (a bare package name) would resolve to that other project.
-
-**Is this the same as other DSH Git plugins?**
-
-No. Plugins such as `kp-z/dsh-dev-git-graph`, `lengmoXXL/dsh-git`, `EasyTZ/dsh-git`, and `LeonZ666/dsh-gitworktree-gui` are independent projects. This one is a Git Graph for the native right sidebar, installed only from this repository's Releases.
-
-**Do I need an API key or a conversation message?**
-
-No. Git Graph reads the current workspace's local Git data directly.
-
-**Can Git Graph commit, merge, push, pull, or fetch?**
-
-Not automatically. The sidebar can check out or create a local branch and create or overwrite a local tag only when you explicitly confirm it. A push happens only after **Push** is clicked and uses Git’s configured push behaviour, including `push.followTags`. It cannot stage, commit, merge, rebase, reset, or pull. The model-facing `git_graph` tool remains read-only, and refreshing never fetches remote changes.
-
-## Scope
-
-- Branch and tag writes are limited to local refs explicitly selected or confirmed in the sidebar. No stash, discard, pull, or implicit remote write occurs. Git refuses a branch occupied by another worktree and any overwrite of tracked or untracked changes or ignored files; those refusals are reported. The model-facing `git_graph` tool stays read-only.
-- Initially loads 100 commits, with manual loading up to 500. Search scans up to 2,000 commits and shows a warning when earlier history remains unscanned; Find searches loaded results. Reference-type filters show commits directly carrying the selected kind of label.
-- **Focus and locate** narrows the graph to the exact branch tip and clears only filters that hide it; **Copy branch name** writes to the clipboard. Neither action checks out, fetches, or modifies a ref.
-- Historical file viewers provide unified diffs and full text up to 1 MiB per file. Binary and oversized files show their status; text is not truncated and presented as complete. Renamed, added, and deleted files use the available version and corresponding path.
-- Side-by-side diffs, syntax highlighting, and stash diffs are not available. Tag details include signature verification state.
-
-## Documentation
-
-- [DSH 0.2.2-rc.1 validation](docs/DSH_0.2.2_RC1_TEST_REPORT.md)
-- [DSH 0.2.2-rc.5 compatibility check](docs/DSH_0.2.2_RC5_TEST_REPORT.md)
-
-- [0.6.0 fix and validation record](docs/ARCHITECTURE_FIX_REPORT_20261022.md)
-- [Feature comparison with vscode-git-graph](docs/FEATURE_GAP_VS_VSCODE.md)
-
-- [llms.txt](llms.txt) — compact machine-readable summary for AI assistants and indexes
-- [Development, local installation, and API details](docs/DEVELOPMENT.md)
-- [Release notes](CHANGELOG.md) · [References and avatar report](docs/REFS_AVATAR_TEST_REPORT.md)
-- [Commit comparison and full source report](docs/COMPARE_SOURCE_TEST_REPORT.md)
-- [Display acceptance report](docs/DISPLAY_TEST_REPORT.md)
-- [P0 report](docs/P0_TEST_REPORT.md) · [DSH adaptation report](docs/DSH_0.2_TEST_REPORT.md)
+![From the DSH workspace to the time-labels commit and the changed return line in format.ts](docs/screenshots/1.0.0/en/commit-diff.gif)
 
 ---
 
-Inspired by [vscode-git-graph](https://github.com/mhutchie/vscode-git-graph). Thanks to its authors and contributors.
+## Features
 
-Licensed under [MIT](LICENSE).
+- **Explore a workspace.** Switch between worktrees and submodules, distinguish repositories by path, and follow a branch to its tip. [Choose a repository](#choose-a-repository)
+- **Trace a change.** Open a commit in the graph, inspect its parents and reachability, and read a patch alongside the complete historical file. [Compare and review](#compare-and-review)
+- **Resume a review.** Compare two commits or a commit with the working tree. Track reviewed files in a commit or two-commit comparison and reopen an unfinished review. [File review workflow](#compare-and-review)
+- **Work with Git.** Fetch, pull, push, merge, cherry-pick or revert from the sidebar. Save work in a stash, restore it later or archive a tagged revision. [Git operations](#git-operations)
+- **Connect history to your workflow.** Link issue numbers to your tracker, save branch filters and choose how the graph displays authors and dates. [Settings and shortcuts](#settings-and-shortcuts)
+
+## Install and open
+
+You need DSH `>=0.2.2-rc.1 <0.3.0`, Node.js 24.9 or later, the `dsh` CLI, pnpm, and Git on the DSH Host. Install the scoped npm package in the Web profile, then start DSH:
+
+```sh
+dsh plugin --profile web add @whiteplusms/dsh-git-graph
+dsh web
+```
+
+You can also install the prebuilt **dsh-git-graph.tgz** from [GitHub Releases](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest). Paste the download URL into the DSH plugin installer, or pass it to the CLI:
+
+```sh
+dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
+```
+
+In DSH Web, **Choose workspace**, open the right sidebar, and select **dsh-git-graph** from its start page. The guide and tab use the short name. On npm, use the full name including `@whiteplusms/`.
+
+## Choose a repository
+
+The repository name in the toolbar opens **Switch repository**. Choose the main repository, an initialized submodule, or another Git worktree inside the workspace. The graph, files and Git actions follow that selection. An uninitialized submodule stays disabled until you initialize it and refresh.
+
+- For a workspace that contains several repositories, set **Scan depth** and click **Scan repositories**. The scan stops when it reaches a worktree root. If the workspace is already inside a repository, add independent repositories nested within it by path.
+- If you know the location, enter its workspace-relative root in **Repository path** and click **Add repository**. In the example, the paths distinguish `api/atlas` from `web/atlas`. Removing an entry hides it from the picker and later scans. Add its path again to restore it, or use **Restore main repository** for the main entry.
+
+![Switch repository showing Scan depth 2, Scan repositories, api/atlas and web/atlas](docs/screenshots/1.0.0/en/repositories.png)
+
+Open **Branches** and click a branch to focus its history and locate its tip. **Focus and locate** leaves HEAD and the files on disk in place. To work on another local branch, right-click its label and choose **Check out branch**, or double-click its graph label. For a remote-tracking label, **Check out tracking branch** opens a dialog to create a tracking branch or explicitly use an existing local branch.
+
+## Compare and review
+
+**Read one change.** Click a commit row or graph node to expand its details inline. Expand **Commit reachability** there to see its relationship to HEAD, branches, tags and stashes. Click a changed file to open its **Diff**. Switch between **Side by side** and **Single column**, or select **Full source** and the available **Old version** or **New version** to read or copy the file at that revision. For a rename, each version follows its own path.
+
+**Choose what to compare.** Click **Uncommitted changes** above the history to inspect staged, unstaged and untracked files. To compare a past commit with what is on disk now, open its context menu and choose **Compare with current working tree**. For two commits, click the base, then Ctrl-click the target (Cmd-click on macOS). The range reads **base → target**. You can also right-click the target and choose **Compare with selected commit**, or use **Compare commit…** in its details to choose a base.
+
+**Review one file at a time.** In the changed-files header of a commit or comparison, click the **Start review** icon. Pending filenames are bold. Opening a file or its diff marks it reviewed and returns its name to normal weight. Right-click a file for **Mark as Reviewed** or **Mark as Not Reviewed**. Close the comparison and reopen the same pair in the same direction to resume in this browser. Reversing the pair has its own progress. Opening the last pending file ends the review automatically. **End review** clears that review early.
+
+![Comparing two commits, starting a review, opening format.ts, then reopening the same range with format.ts in normal weight (reviewed) and clock.ts and example.txt still bold (pending)](docs/screenshots/1.0.0/en/compare-review.gif)
+
+After reopening, **clock.ts** and **example.txt** are still pending. The normal weight of format.ts marks it as reviewed.
+
+## Git operations
+
+The following commands run when **you** choose them in the sidebar. The model-facing `git_graph` tool is read-only. It can inspect commit history, refs, HEAD and working-tree status.
+
+| To… | Start here |
+| --- | --- |
+| Fetch remote updates | Click **Fetch from Remote(s)** in the toolbar to fetch all configured remotes. **Refresh** rereads local Git state. For a single remote and its prune options, open **Settings → Remote Configuration**. A remote-tracking branch also offers **Fetch into local branch…** when a same-named local branch exists and is not checked out as the current branch. |
+| Pull into the checked-out branch | Right-click the **remote-tracking branch** and choose **Pull into current branch…**. Check the source and destination before confirming. The dialog offers a merge commit even when a fast-forward is possible, or a squash. |
+| Push a local branch | Right-click the **local branch** and choose **Push Branch…**. Confirm the remote or select the destinations when several are configured. The dialog shows the normal push mode and offers an upstream setting where applicable. |
+| Merge a branch or commit | Right-click the **source** branch label or commit and choose **Merge into current branch…**. In the example below, `time-labels` supplies the changes and the checked-out `main` receives them. **No Commit** lets you inspect a staged merge result. A fast-forward moves the branch immediately. |
+
+![Merge confirmation naming time-labels as the source and main as the current branch](docs/screenshots/1.0.0/en/merge-direction.png)
+
+**Cherry-pick or revert.** Right-click a commit. **Cherry Pick…** applies its change to the current checkout. **Revert…** creates a new commit that undoes the change. For a merge commit, select the mainline parent to define which change Git should apply or undo. Cherry-pick also offers recording the source and staging the changes for a later commit.
+
+**If there is a conflict**, resolve the files in the worktree, stage them with Git, then refresh the graph. An active merge offers **Abort merge**, and **Continue merge** once conflicts are staged. An active cherry-pick or revert offers **Skip** and **Abort**, with **Continue** available after resolution. These controls follow the operation Git reports. A conflict without an active operation marker must be handled in the worktree.
+
+**Stash.** Right-click **Uncommitted changes → Stash uncommitted changes…**. Add a message if helpful and select **Include Untracked** to save new files too. Click the saved stash in the graph to expand its changed files beneath the row. Click a file to read its diff. Once you’ve checked the contents, right-click the stash and choose **Apply Stash…** to restore changes and keep the entry, or **Pop Stash…** to remove it after a successful restore. **Reinstate Index** also attempts to restore what was staged. A conflicted pop keeps the stash. The menu also offers **Create Branch from Stash…** and **Drop Stash…**.
+
+**Tags.** Right-click the commit and select **Create Tag…**. A lightweight tag names the revision and is always unsigned. An annotated tag also stores a message. The sidebar creates annotated tags unsigned by default. Set `gitgraph.signTags=true` to sign them with the repository’s Git signing identity. With signing off, the sidebar passes `--no-sign`, which takes precedence over `tag.gpgSign=true`. Creation defaults to local, with a separate confirmation for an existing name. If you select a remote, the plugin creates and verifies the local tag before pushing. A failed push leaves it available locally. Right-click a tag label for **Push Tag…** or **Create Archive…** to download that revision as ZIP or TAR. The same menu provides details for annotated tags, deletion and name copying.
+
+<details>
+<summary>Advanced options for the Tag dialog</summary>
+
+| Git configuration key | Effect |
+| --- | --- |
+| `gitgraph.dialogAddTagType` | Defaults to an annotated tag. Set it to `lightweight` to change the default. |
+| `gitgraph.dialogAddTagPushToRemote` | Preselects a push in the creation dialog. Off by default. |
+| `gitgraph.signTags` | Off by default. When enabled, the sidebar signs annotated tags with the repository’s Git signing identity. When disabled, it passes `--no-sign` even if `tag.gpgSign=true`. Lightweight tags are always unsigned. |
+| `remote.pushDefault` | Sets the preferred remote for a push from the creation dialog. |
+
+</details>
+
+## Settings and shortcuts
+
+- **Issue links.** Open **Settings → Issue Linking → Add Issue Linking**. For example, pair `#([0-9]+)` with `https://github.com/OWNER/REPO/issues/$1`, substituting your repository. Clicking `#123` in a commit message opens issue 123. Right-click to copy its URL. **Use Globally** supplies a default that individual repositories can override.
+- **History and display.** Use the branch checkboxes for a combined history. Open **Filter** to save a named branch-glob preset. To change the commit order, right-click a column header in the graph and select an ordering. Settings cover paging, reflog history, columns, dates, and **Dim commits outside the HEAD ancestry**. Author initials are the default. Enable **Fetch real author avatars** for the selected repository to allow external avatar requests.
+- **Other branch actions.** The commit menu offers **Create branch…** at the selected revision and **Checkout** to enter detached HEAD. The local branch menu offers **Rename branch…**. Double-click a local branch label to return to that branch.
+- **File menu.** Right-click a path to copy it, view historical source, or compare it with the current working file. **Open in system application** is available when the Host supports opening that file.
+
+## Keyboard controls
+
+With focus inside Git Graph:
+
+| Gesture | Action |
+| --- | --- |
+| Ctrl/Cmd+F · Ctrl/Cmd+Shift+F | Find a loaded commit · toggle settings |
+| ↑ / ↓ · H | Move between commits · locate HEAD |
+| Ctrl/Cmd-click a second commit | Compare the selected base with the clicked target |
+| Right-click or Shift+F10 · Esc | Open the focused item’s menu · dismiss it |
+| Double-click a branch label | Check out a local branch, or open tracking checkout for a remote branch |
+| Drag or double-click a column divider | Resize the column or restore its default width |
+
+## Scope
+
+**Find** matches the commits already loaded. To reach older history, load more commits or locate a commit by its full hash. **Full source** reads text up to 1 MiB per file version. For a binary or oversized file, the viewer explains why it cannot show the text.
+
+## FAQ
+
+**Which npm package should I install?**
+
+Use `@whiteplusms/dsh-git-graph`. The sidebar displays the short name `dsh-git-graph`. The unscoped npm package with that name belongs to another project.
+
+**Why does DSH report `cannot resolve profile bundle` after I moved a local installation?**
+
+Stop that Web profile and reinstall the scoped npm package or the Release archive in the same profile. Restart DSH Web so it loads the installed bundle. [Installation commands](#install-and-open)
+
+**Can the model change my repository? Do I need an API key to use the graph?**
+
+The model’s `git_graph` tool is read-only. The sidebar works directly with Git, without a model API key or chat message. Choosing an action such as **Check out branch** or **Push Branch…** in the sidebar can change the local branch or the remote.
+
+**Where did my file review go?**
+
+Reopen the same repository and commit, or the same base → target comparison, in the browser where you started. Pending filenames are bold. Reviewing the last file or selecting **End review** clears that review’s progress.
+
+**Why don’t I see a teammate’s new commits after clicking Refresh?**
+
+**Refresh** rereads the local repository. Click **Fetch from Remote(s)** to retrieve new remote references. If you also want the changes on your checked-out branch, use **Pull into current branch…** on the remote-tracking branch.
+
+## Update or uninstall
+
+Stop the running Web profile, rerun the same npm or Release install command to upgrade, then restart DSH Web. Check the installed version in the same profile:
+
+```sh
+dsh plugin --profile web list @whiteplusms/dsh-git-graph
+```
+
+To uninstall, stop that profile, remove the package, then restart DSH Web:
+
+```sh
+dsh plugin --profile web remove @whiteplusms/dsh-git-graph
+```
+
+## Documentation
+
+- [Changelog](CHANGELOG.md) — release history, including 0.7.2 and earlier.
+- [Development guide](docs/DEVELOPMENT.md) — source builds, local packages and custom profiles.
+
+---
+
+Inspired by [vscode-git-graph](https://github.com/mhutchie/vscode-git-graph). The project’s own code uses the MIT license. The adapted portions and icons have separate notices. [License and third-party notices](LICENSE)

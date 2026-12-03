@@ -11,290 +11,179 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/readme-header.svg">静态标题</a>
+  <a href="README.md">English</a>
 </p>
 
 # dsh-git-graph
 
-[dsh-git-graph](https://github.com/WhitePlusMS/dsh-git-graph) 是 **WhitePlusMS** 开发的 **DeepSeek Harness（DSH）Web** Git 可视化插件，位于原生右侧栏。直接浏览工作区的提交历史、分支和文件变更，无需 API Key 或发送对话消息。侧栏也可在你明确选择时检出已有本地分支；所有图谱/文件读取和模型侧 `git_graph` 工具仍只读。
+**当前版本 1.0.0**
+
+在 DeepSeek Harness（DSH）Web 的右侧栏里，你可以沿着分支找提交，点开文件看改了哪几行，也可以接着上次的进度审阅文件。审阅完成后，可以把整个功能分支合入当前分支，也可以只拣选需要的提交。插件直接使用 DSH Host 上的 Git 仓库。打开图谱无需发送对话消息或填写模型 API Key。
 
 **基本信息**
 
-| 项目 | 取值 |
+| 项目 | 说明 |
 | --- | --- |
-| 插件名 | `dsh-git-graph`（仓库名与 DSH 组合包行 ID） |
-| 仓库 | https://github.com/WhitePlusMS/dsh-git-graph |
-| 安装来源 | GitHub Release 成品包（`dsh-git-graph.tgz`）或 Awesome DSH Plugin 社区目录 |
-| 依赖 | DSH **0.2.2-rc.1 及以上**（`>=0.2.2-rc.1 <0.3.0`）、Node.js **24.9+**、`dsh` CLI、pnpm、DSH Host 上的 Git |
-| 操作性质 | 图谱读取和模型侧 `git_graph` 只读；侧栏支持显式检出／创建本地分支、从远端跟踪引用创建或选择本地分支、新建或明确覆盖本地 Tag、按仓库配置签名附注 Tag，并在确认后把 Tag 推送到一个或多个已配置远端。顶栏可获取所有远端，设置里可管理、获取或清理指定远端 |
-| 语言与许可 | 中 / 英界面 · MIT |
+| 插件 | DSH 侧栏名称为 `dsh-git-graph` · [WhitePlusMS/dsh-git-graph](https://github.com/WhitePlusMS/dsh-git-graph) |
+| 安装来源 | npm 包 `@whiteplusms/dsh-git-graph` 或 [GitHub Release 成品包](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) |
+| 运行要求 | DSH `>=0.2.2-rc.1 <0.3.0`、Node.js 24.9+、`dsh` CLI、pnpm，以及 DSH Host 上的 Git |
+| Git 操作权限 | 你在侧栏执行的 Git 操作可以修改选中的仓库。模型的 `git_graph` 工具只读，可查询历史、引用和工作区状态。 |
+| 语言与许可 | 中英文界面 · [MIT 许可证与第三方声明](LICENSE) |
 
 <p align="center">
-  <a href="#安装与更新">安装</a> · <a href="#使用">使用</a> · <a href="#快捷键">快捷键</a> · <a href="#常见问题">常见问题</a> · <a href="#使用范围">使用范围</a> · <a href="#卸载">卸载</a> · <a href="#更多文档">更多文档</a>
+  <a href="#功能">功能</a> · <a href="#安装并打开">安装</a> · <a href="#git-操作">Git 操作</a> · <a href="#快捷键">快捷键</a> · <a href="#常见问题">常见问题</a> · <a href="#使用范围">使用范围</a> · <a href="#升级与卸载">升级与卸载</a> · <a href="#更多文档">更多文档</a>
 </p>
 
-![原生侧栏、提交图与筛选演示](https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/demo.gif)
-
-GIF 录制于 0.4.0，下方两提交 Diff 与完整原文截图来自 0.5.0，均保留历史版本标注。0.6.0 新增的分支导航、下拉控件和详情展开时的图形对齐已在真实 DSH 中检查，见[修复与验证记录](docs/ARCHITECTURE_FIX_REPORT_20261022.md)。
-
-<details>
-<summary>更多截图：两提交比较、完整原文、英文及窄屏</summary>
-
-![真实作者头像与行内提交详情](https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/display-avatar.png)
-
-![两提交逐文件 Diff](https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/compare-diff-0.5.0.png)
-
-![完整历史原文](https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/source-0.5.0.png)
-
-![360px 完整原文](https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/source-360-0.5.0.png)
-
-![英文浅色主题](https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/display-light-en.png)
-
-![360px 窄侧栏](https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/display-360.png)
-
-</details>
-
-## 0.7.2 更新
-
-- 提交行与图节点共用右键菜单：复制完整 Hash、复制提交标题、与当前选中提交比较。`Ctrl/Cmd` 单击另一提交可按任一方向比较；详情列出每个父 Hash，已加载且可见的父提交可跳转并同步选中与焦点，其余父提交保留复制和状态提示。
-- 图上远端标签、合并远端小标、详情引用和顶栏远端行共用跟踪分支检出确认。对话框显示完整远端引用、建议一个避开冲突的本地名，支持换名或明确选择已有同名分支；确认前不改动 Git，已有分支及其 upstream 不会被覆盖。
-- 分支面板可勾选任意数目的本地／远端完整 ref，历史取并集；多选、启动方式、筛选和排序按仓库保存，并支持命名 glob 预设。匹配仍由 Host 的真实 Git 通配符完成。
-- 插件改为以 scoped 包名 `@whiteplusms/dsh-git-graph` 发布到 npm，可直接用 `dsh plugin --profile web add @whiteplusms/dsh-git-graph` 安装与升级；GitHub Release 成品包继续提供。无 scope 的 npm 包名 `dsh-git-graph` 属于另一个插件。
-- Loader 名称、Typert 命名空间与客户端 bundle id 跟随包名；组合包行 ID 仍为 `dsh-git-graph`，既有安装原地升级即可。
-- 修复 DSH 过滤继承环境变量 `GIT_CONFIG_KEY_n`、但保留 `GIT_CONFIG_COUNT` 时 Git 读取失败的问题。
-- 补齐 Tag 创建、可配置签名、同名显式覆盖和完成确认后的 Tag 推送；默认仍只创建本地 Tag，普通推送永不强制，且每次创建和推送都以 Git 回读结果为准。详见[Tag 操作与 DSH 配置映射](#tag-操作与-dsh-配置映射)。
-
-## 0.7.1 更新
-
-- 成品包不再包含演示截图，减少下载体积；文档中的截图仍可在线查看。
-
-## 0.7.0 更新
-
-- **在右侧栏切换子模块。** 点分支左侧的仓库名，在主仓库和直接子模块之间切换。提交图、提交详情和文件 Diff 都会随之更新。
-- 未初始化的子模块会置灰，初始化后点刷新即可选择。像 `third_party/MinerU` 这样已被主仓库记录、并且本地存在独立 Git 工作树的仓库，即使主仓库没有 `.gitmodules`，也可以切换查看。
-- 已在 **DSH 0.2.2-rc.1** 中使用标准 Git 子模块和现有 MinerU 工作树验证。首版支持直接子模块。
-
-## 0.6.2 更新
-
-- 适配 **DSH 0.2.2-rc.1**，要求 Node.js **24.9 或更高版本**；已在真实 DSH Host 与右侧栏验证，见[验收记录](docs/DSH_0.2.2_RC1_TEST_REPORT.md)。
-
-## 0.6.1 更新
-
-- 适配 **DSH 0.2.1-rc.5**，同步升级 DSH 依赖和 Cordis **4.0.5**。本版本面向该运行时，更新后请重启 DSH。
-
-## 0.6.0 更新
-
-- 选中本地或远端分支即可聚焦其历史并定位到最新提交，不切换工作区。分支、筛选、设置统一从顶栏下拉打开。
-- 提交详情、文件 Diff、未提交变更展开或收起时，图形节点持续跟随实际行高；切换和关闭视图取消旧读取，标签 / Stash 展开时才加载。
-- 搜索达到 2000 条扫描上限时明确提示；修正含逗号的引用名、原生 Git 分支模式与文件类型变化。仓库根目录和子目录会话共用仓库设置。
-
-完整修复与升级说明见 [0.6.0 版本记录](CHANGELOG.md#060--2026-10-22)。
-
-## 功能
-
-- **提交历史**：提交拓扑、分支、Tag、HEAD，以及提交搜索和历史筛选。
-- **分支查看**：点标题栏的分支名打开分支面板，本地 / 远端分组，可搜索名字，选中即只显示该分支的提交并定位到它的最新提交；只读，不切换工作区。
-- **分支操作**：右键图上分支标签、提交详情引用或顶栏分支行，可选择「聚焦并定位」「检出分支」「跟踪分支检出」「加入／移出分支筛选」或「复制分支名」；菜单键 / `Shift+F10` 也打开同一菜单。本地检出项只出现在真实、非当前的本地分支上。双击图上非当前本地标签会走同一检出流程；双击远端标签会打开跟踪检出确认。复制仍保留在右键菜单。
-- **提交操作**：右键提交行或 SVG 节点（也可按菜单键 / `Shift+F10`），可复制完整 Hash、复制提交标题，或与当前选中提交比较。`Ctrl/Cmd` 单击另一提交时，先选中者作为基准，第二个作为目标。比较面板保持基准到目标的文件状态与重命名方向。
-- **父提交**：详情显示每个父 Hash。已加载且可见的父提交可跳转，并同步选中、滚动和焦点；被筛选、未加载、浅历史或已删除的父提交仍可复制完整 Hash，并显示明确状态。
-- **分支筛选与预设**：可勾选任意数目的本地／远端完整 ref，历史取去重并集。多选、启动方式、glob、引用类型和排序按仓库保存；命名 glob 预设复用 Host 的 Git 通配符匹配。
-- **子模块**：从顶栏仓库菜单切换主仓库和直接子模块，查看各自的提交历史。
-- **提交详情**：行内展示作者与提交者日期、父提交、引用、签名状态和复制操作。
-- **引用显示**：同一提交上的引用全部展示，同名本地 / 远端分支可合并；放不下时换行、行高自适应，另有两种引用布局可选。
-- **文件变更**：文件树 / 列表、逐文件 Diff、未提交变更；选择两次提交后，可以打开每个变更文件的 Diff。历史提交可与实际磁盘工作区共用同一比较区，覆盖已暂存、未暂存、两者同文件、未跟踪、暂存删除后重建、重命名、二进制、冲突和文件缺失。文件行菜单可复制相对／绝对路径、查看历史原文、与当前工作文件比较或打开当前文件。
-- **逐文件审阅**：在提交详情和两提交比较中点击审阅图标开始。待审文件会加粗，打开 Diff 或文件会将该项记为已阅，也可以从文件右键菜单标记或撤销。进度按仓库和比较方向保存在当前浏览器，全部看完后自动结束；审阅图标也可以提前结束当前记录。
-- **远端与 Fetch**：顶栏下载图标获取全部远端。「设置 → 远端配置」支持获取、清理、编辑、删除及添加远端。新增默认立即获取；单远端获取可选 Prune 和 Prune Tags。
-- **Tag 与 Stash**：右键提交行或图节点可「新建 Tag…」。名称、附注／轻量类型、说明和最近 Tag 提示沿用上游行为；默认仅在本地创建，按所选仓库配置默认推送时仍把创建与推送分成两步。本地已有同名 Tag 时先显示「覆盖现有 Tag / 换个名字」二次确认，只有覆盖才替换，并把确认时的旧 Tag 对象一并校验。右键 Tag 可查看附注详情、删除、推送、下载对应版本的 ZIP 或 TAR，以及复制名称。删除默认仅作用于本地；选择远端时先删远端。推送采用 Git 配置，遇到首个失败即停止。图中 Tag 标签与底部元数据打开同一精确 Tag 详情，显示附注对象、目标、标注者、时间、长正文和签名状态。Stash 按完整 Hash 并在当前 reflog 校验后打开，展示原基准、索引、可选未跟踪第三父提交的改动，并可用前后按钮切换相邻条目。
-- **深历史与关系**：初始条数、增量、滚动续载可配置，安全上限 2000 条，区分“到尾”和“到限额”；可选 reflog 历史；搜索覆盖正文、Hash、日期和引用；完整 Hash 可跨已加载范围定位；支持父／子跳转与在行内详情展开「提交关系」，查看包含该提交的 HEAD、分支、Tag 和 Stash。
-- **打开文件**：复用安装版 DSH 的 Session Remote 契约（`canOpenWorkspacePath()` / `openWorkspacePath`）；只有 Host 明确返回可用且文件行对应当前工作文件时才显示“在系统应用打开”。内置只读原文始终可用；宿主拒绝或打开失败会明确提示，本插件不自行启动系统程序，也不使用 `file://` URL。
-- **历史原文**：查看和复制旧 / 新版本的完整文本，显示对应路径、提交 Hash、行号及大小。
-- **正文与头像**：正文链接、粗体、斜体、行内代码，以及 GitHub、Gravatar、仓库所在 Git 服务（Gitea/Gogs）的真实作者头像。
-- **显示设置**：可调列宽、日期显示、紧凑行高、非 HEAD 历史淡化和配色，按仓库保存设置。
-- **界面适配**：中英文、明暗主题、面板全屏和窄屏显示。
-
-**提交详情与逐文件 Diff**
-
-![提交详情与逐文件 Diff 演示](https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/diff.gif)
-
-**提交比较与未提交变更**
-
-![两提交变更清单与工作区 Diff 演示](https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/compare.gif)
-
-## 安装与更新
-
-需要 **DSH 0.2.2-rc.1 及以上**（`engines.dsh: >=0.2.2-rc.1 <0.3.0`）、**Node.js 24.9 或更高版本**、可用的 `dsh` CLI、用于安装插件的 pnpm，以及 DSH Host 上已安装的 Git。
-
-可以通过 DSH 插件页、命令行或 [Awesome DSH Plugin 社区目录](https://awesome-dsh-plugin.com/)安装。社区目录中可搜索 **WhitePlusMS/dsh-git-graph**；目录按 npm 包统计下载量，因此推荐用下面的 npm 方式安装。
-
-**npm（推荐）**：插件发布在 npm 上，包名即安装名，升级只改版本号：
-
-```powershell
-dsh plugin --profile web add @whiteplusms/dsh-git-graph
-```
-
-**Release 成品包**：不经过 npm 时，在 DSH 中打开 **插件 → 添加插件**，粘贴下面的地址，安装后选择**立即启用**：
-
-```text
-https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
-```
-
-也可以在终端安装：
-
-```powershell
-dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
-```
-
-归档已包含构建后的 `lib/` 入口，无需克隆仓库、在本机构建，或保留固定路径的开发目录。
-
-插件页和命令行使用同一个安装地址。这个地址始终指向最新 Release，包里包含 DSH 加载插件所需的文件。
-
-> **名称说明**：npm 上的 `dsh-git-graph`（无 scope）是**另一个不相关的插件**（作者 `enoughpower`，0.1.x，带暂存与提交功能），所以本项目发布在 `@whiteplusms/dsh-git-graph` 下。`dsh-git-graph` 仅用作 DSH 组合包行 ID。
-
-
-查看已安装的版本：
-
-```powershell
-dsh plugin --profile web list @whiteplusms/dsh-git-graph
-```
-
-使用 `dsh web` 启动 DSH Web。升级不需要在命令里写版本号：npm 包名和 `latest/download` 归档地址都会跟随最新 Release。重跑同一条安装命令，再重启原来的 DSH 实例即可。
-
-```powershell
-dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
-```
-
-安装、启动和卸载使用同一个 profile。
-
-自定义 profile、本地 `.tgz` 安装和源码构建见[开发指南](docs/DEVELOPMENT.md#本地安装与自定义-profile)。
-
-## 使用
-
-1. 在 DSH Web 中选择工作区，打开右侧栏。
-2. 从侧栏开始页选择 **dsh-git-graph**。
-3. 工作区有直接子模块时，点顶栏仓库名进入子模块。要返回时，在同一个菜单选主仓库。
-4. 点击提交查看行内详情，点击文件查看 Diff；点击 **未提交变更** 查看工作区改动。
-5. 右键分支标签或顶栏分支行（也可按 Menu / Shift+F10），选择「聚焦并定位」「检出分支」「跟踪分支检出」或「复制分支名」。双击图上远端标签也打开同一确认对话框。
-6. 右键提交行或节点选择「新建 Tag…」，填写名称、类型和说明；需要时勾选或选择「推送到远端」。同名 Tag 已存在时，只有点击「覆盖现有 Tag」才替换本地对象，选择「换个名字」会回到表单并保留所有输入。右键图上 Tag 标签可打开「推送 Tag…」，多远端按复选框选择，逐项显示结果。
-7. 右键提交行或节点可复制 Hash / 标题，或「与选中提交比较」；`Ctrl/Cmd` 单击第二个提交会复用同一比较面板。关闭面板回到正常详情。
-8. 在分支面板勾选精确 ref 组成并集筛选，或在筛选面板保存、应用命名 glob 预设。分支选择与排序按仓库记忆。
-9. 点击 **比较提交…** 并选择基准提交，再点击变更文件。在历史文件查看器中切换 **Diff / 完整原文**，并选择旧 / 新版本。
-
-通过 **设置** 调整显示效果，设置按仓库分别保存。
-
-默认显示本地首字母。在当前仓库的设置中开启真实头像后，才会访问外部服务。GitHub 仓库按提交作者邮箱查询公开提交；其他仓库先问所在 Git 服务（Gitea/Gogs 的 `/avatar` 接口），再查 Gravatar；GitHub noreply 邮箱可直接取图。没有公开头像或请求失败时显示首字母头像。
-
-## Tag 操作与 DSH 配置映射
-
-Tag 创建从提交行或图节点右键菜单进入。单远端时显示「推送到远端」复选框；多远端时显示同名原生选择框，选项为「不推送」和实际远端名。选择推送后，插件先创建 Tag、从 Git 回读实际 ref 与对象，再单独调用推送操作。推送失败不会回滚或隐藏本地 Tag，界面保留「Tag 已在本地创建，推送失败」及 Git 返回的原因，之后可从 Tag 右键菜单重试。覆盖确认也只替换本地对象，普通推送永远不带 `--force`。
-
-选中仓库的有效 Git 配置决定对话框默认值；这些键由 Host 读取，浏览器只收到布尔值、类型、远端默认名和公开远端名，不包含签名私钥：
-
-| DSH 映射键（Git 配置） | 默认值 | 行为 |
-| --- | --- | --- |
-| `gitgraph.dialogAddTagPushToRemote` | `false` | 打开创建对话框时是否默认选中「推送到远端」；没有远端时不显示该字段 |
-| `gitgraph.dialogAddTagType` | `annotated` | 默认 Tag 类型；可设为 `lightweight`（大小写不敏感） |
-| `gitgraph.signTags` | `false` | 为 `true` 时，附注 Tag 使用 `git tag -s` 和仓库现有 SSH/GPG 签名配置；轻量 Tag 永不签名 |
-| `remote.pushDefault` | 未设置 | 默认推送目标；不可用或未设置时依次尝试 `origin`、已配置远端列表第一项 |
-
-例如只对当前仓库启用附注签名并默认推送：
-
-```powershell
-git config --local gitgraph.signTags true
-git config --local gitgraph.dialogAddTagPushToRemote true
-git config --local remote.pushDefault origin
-```
-
-模型侧 `git_graph` 工具不读取或写入这些设置，也没有任何 Tag／推送工具。Tag 推送只接受当前仓库 `git remote` 列出的名称，远端名、完整 Tag ref 和需要时的对象 Hash 都会在 Host 重新校验；远端字符串不会作为 URL、Git 选项或 refspec 使用。
-
-## 卸载
-
-```powershell
-dsh plugin --profile web remove dsh-git-graph
-```
-
-卸载命令使用安装时的 profile 名称，移除后重启该 profile。
-
-## 快捷键
-
-| 操作 | 效果 |
-| --- | --- |
-| `Ctrl/Cmd+F` | 在已加载结果中查找 |
-| `Ctrl/Cmd+Shift+F` | 切换显示设置 |
-| 分支上的右键 / 菜单键 / `Shift+F10` | 打开分支菜单：聚焦并定位、可检出时显示检出分支、跟踪分支检出、加入／移出分支筛选、复制分支名 |
-| 双击图上非当前本地标签 | 检出该精确本地分支；复制仍保留在分支菜单 |
-| 双击图上远端标签 | 打开跟踪分支检出确认；确认前不写入 Git |
-| 提交行或节点上的右键 / 菜单键 / `Shift+F10` | 打开提交菜单：复制完整 Hash、复制提交标题、与选中提交比较、新建 Tag |
-| Tag 标签上的右键 / 菜单键 / `Shift+F10` | 打开「推送 Tag…」；无已配置远端时不显示操作，也不弹浏览器原生菜单 |
-| `Ctrl/Cmd` 单击另一提交 | 先选中者作为基准，当前单击者作为目标进行比较 |
-| `Esc` | 先关闭提交／分支菜单或跟踪确认，再关闭仓库、分支、筛选或设置菜单，最后关闭查找条 |
-| `↑` / `↓` / `Home` / `End` | 在打开的操作菜单中移动 |
-| `Tab` / `Shift+Tab` | 按对应方向离开操作菜单 |
-| `↑` / `↓` | 关闭并清空查找后，选择提交 |
-| `H` | 定位 HEAD，超出范围则提示 |
-| 行或节点上的 `Enter` / `Space` | 选择提交 |
-| 拖拽列分隔线 / `←` / `→` | 调整列宽；方向键需先聚焦分隔线 |
-| 双击分隔线 | 恢复默认列宽 |
-
-快捷键在 Git Graph 获得焦点时生效，普通导航键不会拦截输入框中的文字输入或文件查看器中的滚动。
-
-## 常见问题
-
-**如何在 DeepSeek Harness Web 查看提交和文件 Diff？**
-
-为 DSH 0.2.2-rc.1 及以上版本[安装插件](#安装与更新)，再从原生右侧栏打开 **dsh-git-graph**。两提交比较和完整历史原文的操作见[使用说明](#使用)。
-
-**为什么提示 `cannot resolve profile bundle "dsh-git-graph"`？**
-
-此前从本地目录安装时，插件可能仍链接到已经移动或删除的文件夹。在同一 profile 中重新安装 Release 成品包；先移除再添加，也能让 DSH 在旧安装未启用时重新登记 bundle：
-
-```powershell
-dsh plugin --profile web remove dsh-git-graph
-dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
-```
-
-之后重启该 DSH Web 实例。单独运行 `dsh plugin --profile web install` 会沿用已保存的安装来源，无法修复指向不存在目录的链接。
-
-**`dsh-git-graph` 在 npm 上吗？**
-
-不在。npm 上同名包属于另一个作者的项目；本项目只从上面给出的 Release 成品包地址安装。用 `dsh plugin --profile web add dsh-git-graph`（只给包名）会装到那个项目。
-
-**它和其他 DSH Git 插件是同一个吗？**
-
-不是。`kp-z/dsh-dev-git-graph`、`lengmoXXL/dsh-git`、`EasyTZ/dsh-git`、`LeonZ666/dsh-gitworktree-gui` 等都是各自独立维护的项目。本项目是原生右侧栏的 Git Graph，只从本仓库的 Release 安装。
-
-**需要 API Key 或发送对话消息吗？**
-
-不需要。Git Graph 直接读取当前工作区的本地 Git 数据。
-
-**插件会提交、合并、推送、拉取或 Fetch 吗？**
-
-不会自动执行。侧栏只在你明确选择时检出或创建本地分支、创建／覆盖本地 Tag；推送只发生在明确点击「推送」之后，Git 会按仓库的 `push.followTags` 配置附带符合条件的附注 Tag。插件不能暂存、提交、合并、Rebase、Reset 或 Pull 分支历史；模型侧 `git_graph` 工具仍只读，刷新也不会 Fetch 远端变更。
-
-## 使用范围
-
-- 分支与 Tag 检出／创建仅限侧栏中明确选择的已有或新本地 ref，不自动 Stash、不丢弃改动、不拉取，也不隐式写远端引用。Git 会拒绝其他 worktree 已占用的分支，以及覆盖已跟踪、未跟踪或已忽略文件的操作，界面会展示拒绝原因。模型侧 `git_graph` 工具保持只读。
-- 初始加载 100 条提交，手动加载最多 500 条；搜索最多扫描 2000 条，仍有更早历史未扫描时会明确提示；查找仅针对已加载结果。引用类型筛选只显示直接带对应标签的提交。
-- 分支面板本身仍是只读导航：选中分支等于把它变成查询范围并定位到它的最新提交。只有右键菜单的「检出分支」或图上非当前本地标签双击会调用 `git switch`，且仅限已有本地分支；远端引用、Tag、符号 alias 和当前分支不触发写入。检出会按 Git 语义同步 HEAD、工作区和索引。Tag 写入只在创建或覆盖确认后发生；推送只在「推送」确认后发生，且使用 argv 参数、远端白名单和参数终结符，不执行 `merge`、`rebase`、`cherry-pick`、`reset` 或 `pull`。
-- 历史文件查看器提供统一 Diff 和完整文本，单文件读取上限为 1 MiB。二进制和超限文件会显示状态，不会将截断文本当作完整内容；重命名、新增和删除按实际存在的版本及对应路径读取。
-- 尚无左右 Diff、语法高亮或 Stash Diff；Tag 签名验证状态已在 Tag 详情显示。
-
-## 更多文档
-
-- [DSH 0.2.2-rc.1 验收记录](docs/DSH_0.2.2_RC1_TEST_REPORT.md)
-- [DSH 0.2.2-rc.5 兼容性验收](docs/DSH_0.2.2_RC5_TEST_REPORT.md)
-
-- [0.6.0 修复与验证记录](docs/ARCHITECTURE_FIX_REPORT_20261022.md)
-
-- [llms.txt](llms.txt)——供 AI 助手与索引读取的精简摘要
-- [与 vscode-git-graph 的功能差距报告](docs/FEATURE_GAP_VS_VSCODE.md)——逐项对比、可只读补齐清单与「不做」边界
-- [开发、本地安装与 API 说明](docs/DEVELOPMENT.md)
-- [版本说明](CHANGELOG.md) · [引用与头像验收报告](docs/REFS_AVATAR_TEST_REPORT.md)
-- [提交比较与完整原文验收报告](docs/COMPARE_SOURCE_TEST_REPORT.md)
-- [显示功能验收报告](docs/DISPLAY_TEST_REPORT.md)
-- [P0 报告](docs/P0_TEST_REPORT.md) · [DSH 适配报告](docs/DSH_0.2_TEST_REPORT.md)
+![从 DSH 工作区全景点开 time-labels 的提交，再查看 format.ts 中返回值的改动](docs/screenshots/1.0.0/zh/commit-diff.gif)
 
 ---
 
-参考项目：[vscode-git-graph](https://github.com/mhutchie/vscode-git-graph)，感谢其作者和贡献者。
+## 功能
 
-许可证：[MIT](LICENSE)。
+- **找仓库和分支。** 在工作树和子模块之间切换，按路径区分同名仓库，沿着分支找到最新提交。[选择仓库](#选择仓库)
+- **追溯一次改动。** 点开提交看父提交和提交关系，从文件补丁切换到当时的完整原文。[比较与审阅](#比较与审阅)
+- **接着上次审阅。** 可比较两个提交，也可对照历史提交与当前工作区。审阅单次提交或两提交之间的变更时，可逐个记录已阅文件，下次继续。[逐文件审阅方法](#比较与审阅)
+- **执行 Git 操作。** 在侧栏获取、拉取、推送、合并、拣选或还原，使用 Stash 保存和恢复现场，也可将某个 Tag 对应的版本归档。[Git 操作](#git-操作)
+- **关联日常工作。** 把提交中的工单号连到跟踪系统，保存分支筛选条件，调整作者和日期的显示方式。[设置与快捷操作](#设置与快捷操作)
+
+## 安装并打开
+
+需要 DSH `>=0.2.2-rc.1 <0.3.0`、Node.js 24.9 或更高版本、`dsh` 命令和 pnpm。运行 DSH Host 的机器需要安装 Git。用 npm 包安装到 Web profile，然后启动 DSH：
+
+```sh
+dsh plugin --profile web add @whiteplusms/dsh-git-graph
+dsh web
+```
+
+也可以安装 [GitHub Releases](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) 里的成品包 **dsh-git-graph.tgz**。把下载地址粘贴到 DSH 插件安装页，或在终端执行：
+
+```sh
+dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
+```
+
+进入 DSH Web，点 **选择工作区**，打开右侧边栏，在起始页选 **dsh-git-graph**。侧栏入口用短名，npm 安装命令要带上 `@whiteplusms/`。
+
+## 选择仓库
+
+点工具栏的仓库名，打开 **切换仓库**。可以选主仓库、已初始化的子模块，或工作区内其他 Git 工作树。切换后，提交图、文件和 Git 操作都指向选中的仓库。未初始化的子模块会显示为不可选，初始化后刷新即可。
+
+- 当工作区是多个仓库的上层目录时，设置 **扫描深度**，再点 **扫描仓库**。扫描遇到工作树根目录就停止向下查找。如果工作区本身已在仓库内，其中另行嵌套的独立仓库需要按路径添加。
+- 已知位置时，在 **仓库路径** 中输入相对于工作区的仓库根目录，点 **添加仓库**。图中的两个仓库都叫 `atlas`，看 `api/atlas` 和 `web/atlas` 就能区分。从列表移除只会隐藏该条目，再次扫描也会保留这个选择。重新添加路径即可找回，主仓库可点 **恢复主仓库**。
+
+![仓库下拉中可见扫描深度、扫描仓库，以及同名但路径不同的 api/atlas 和 web/atlas](docs/screenshots/1.0.0/zh/repositories.png)
+
+打开 **分支** 下拉，单击某个分支可以只看它的历史，并定位到最新提交。右键菜单的 **聚焦并定位** 也只改变视图，HEAD 和磁盘上的文件保持原样。要切换工作分支，右键另一个本地分支标签，选 **检出分支**，也可以双击图上的该标签。对远端跟踪标签选择 **跟踪分支检出**，会先让你确认创建跟踪分支，或明确选用已有本地分支。
+
+## 比较与审阅
+
+**看一次提交。** 单击提交行或图节点，详情会在行内展开。再展开 **提交关系**，可查看它与 HEAD、分支、Tag 和 Stash 的关系。点变更文件名打开 **Diff**，可切换 **并排** 与 **单列**。选 **完整原文**，再选可用的 **旧版本** 或 **新版本**，即可阅读和复制当时的整个文件。遇到重命名，两侧分别使用当时的路径。
+
+**选对比较对象。** 点历史上方的 **未提交变更**，查看暂存、未暂存和未跟踪文件。要对照某次提交与此刻磁盘上的内容，右键该提交，选 **与当前工作区比较**。要比较两个提交，先点基准，再按住 Ctrl 单击目标（macOS 用 Cmd），范围按 **基准 → 目标** 显示。也可右键目标，选 **与选中提交比较**，或在目标详情里点 **比较提交…** 后选择基准。
+
+**逐个审阅文件。** 在提交详情或比较面板的变更文件标题旁点 **开始审阅** 图标。待审文件名加粗，打开文件或 Diff 就会记为已阅，文件名恢复普通字重。需要纠正时，右键文件选 **标记为已阅** 或 **标记为未阅**。关闭比较后，在同一浏览器、同一仓库按原方向重开这两个提交，会接着上次的进度。反向比较有独立进度。看完最后一个待审文件会自动结束，也可点 **结束审阅** 提前清除本次进度。
+
+![比较两个提交并开始审阅，打开 format.ts 后回到列表，重开同一比较后，已阅的 format.ts 为普通字重，待审的 clock.ts 和 example.txt 仍为粗体](docs/screenshots/1.0.0/zh/compare-review.gif)
+
+重开比较后，**clock.ts** 和 **example.txt** 仍为粗体，表示待审。format.ts 已恢复普通字重，表示已阅。
+
+## Git 操作
+
+下表的命令由**你在侧栏里主动执行**。提供给模型的 `git_graph` 是只读工具，可以查询提交历史、引用、HEAD 和工作区状态。
+
+| 想做什么 | 从哪里开始 |
+| --- | --- |
+| 获取远端更新（Fetch） | 点工具栏的 **从所有远端获取**，会直接获取已配置的全部远端。**刷新** 只重读本地 Git 状态。要单独获取某个远端或清理失效引用，打开 **设置 → 远端配置**。右键远端跟踪分支时，如果有同名本地分支且它不是当前分支，还可选 **获取到本地分支…**。 |
+| 拉取到当前分支（Pull） | 右键**远端跟踪分支**，选 **拉取到当前分支…**。确认框会写出来源和接收分支，可以选择即使能快进也创建合并提交，或压缩提交。 |
+| 推送本地分支（Push） | 右键**本地分支**，选 **推送分支…**。确认远端，有多个时可选择目的地。对话框会显示普通推送模式，适用时可设置上游。 |
+| 把分支或提交合入当前分支（Merge） | 右键**来源**分支标签或提交，选 **合并到当前分支…**。下图中 `time-labels` 提供改动，当前分支 `main` 接收改动。选择 **暂不提交** 可先审阅暂存的合并结果。快进时 Git 会直接移动分支。 |
+
+![合并确认框写明将来源分支 time-labels 合并到当前分支 main](docs/screenshots/1.0.0/zh/merge-direction.png)
+
+**拣选与还原。** 右键提交，选 **拣选提交…**（Cherry-pick），将该提交的改动应用到当前检出位置。**还原提交…**（Revert）会创建一条抵消原改动的新提交。处理合并提交时，要选择主线父提交，Git 以它为基准计算要应用或撤销的改动。拣选也可以记录来源，或只暂存改动、稍后自行提交。
+
+**遇到冲突。** 在工作树里解决冲突，用 Git 暂存处理好的文件，再刷新图谱。有进行中的合并时，可选 **中止合并**；冲突全部解决并暂存后，可选 **继续合并**。拣选或还原进行中可选 **跳过** 或 **中止**，解决后可选 **继续**。这些按钮取决于 Git 记录的进行中操作。如果只有冲突文件、没有进行中操作标记，就在工作树中处理。
+
+**Stash 保存与恢复。** 右键 **未提交变更 → 保存未提交的更改到 Stash…**，可填说明。要一起保存新文件，勾选 **包含未跟踪文件**。恢复前，先单击图中对应的 Stash，在该行下方展开变更文件，再点文件名查看 Diff。核对内容后，右键这条 Stash，**应用 Stash…** 恢复改动并保留记录，**弹出 Stash…** 成功恢复后移除记录。勾选 **恢复索引** 会尝试还原原来的暂存状态。弹出遇到冲突时记录会保留。菜单里也有 **从 Stash 创建分支…** 和 **丢弃 Stash…**。
+
+**Tag 创建、推送与归档。** 右键提交，选 **新建 Tag…**。轻量 Tag 为版本命名，始终不签名。附注 Tag 还保存说明，在侧栏中创建时默认不签名。设置 `gitgraph.signTags=true` 后，侧栏才使用仓库的 Git 签名身份为附注 Tag 签名。关闭该选项时，侧栏显式传入 `--no-sign`，即使设置了 `tag.gpgSign=true` 也不会签名。默认在本地创建。遇到同名 Tag 会另行确认。若指定远端，插件会先创建并回读本地 Tag，再推送。推送失败时本地 Tag 仍然可用。右键 Tag 标签，选 **推送 Tag…** 可再次推送，选 **创建归档…** 可将该版本下载为 ZIP 或 TAR。菜单还可查看附注详情、删除 Tag 或复制名称。
+
+<details>
+<summary>高级选项：Tag 对话框的 Git 配置</summary>
+
+| Git 配置项 | 作用 |
+| --- | --- |
+| `gitgraph.dialogAddTagType` | 默认创建附注 Tag，也可设为 `lightweight`。 |
+| `gitgraph.dialogAddTagPushToRemote` | 是否在创建对话框中预选推送。默认关闭。 |
+| `gitgraph.signTags` | 默认关闭。开启后，使用仓库的 Git 签名身份为附注 Tag 签名。关闭时显式传入 `--no-sign`，优先于 `tag.gpgSign=true`。轻量 Tag 始终不签名。 |
+| `remote.pushDefault` | 创建时预选的推送远端。 |
+
+</details>
+
+## 设置与快捷操作
+
+- **工单链接。** 打开 **设置 → 工单链接 → 添加工单链接**。例如，正则填 `#([0-9]+)`，URL 填 `https://github.com/OWNER/REPO/issues/$1`，再换成自己的仓库地址。之后点提交说明中的 `#123` 就会打开第 123 号工单，右键可复制 URL。勾选 **全局使用** 可设为默认，各仓库仍可单独覆盖。
+- **历史与显示。** 在分支下拉中勾选多个分支，可查看它们合在一起的历史。在 **筛选** 面板可以保存命名的分支通配符预设。要更改提交排序，右键图谱列头，选择排序方式。设置中可调分页、reflog 历史、列和日期，也保留了 **淡化非 HEAD 历史**。作者头像默认用首字母。为当前仓库开启 **获取真实作者头像** 后才会访问外部头像服务。
+- **其他分支操作。** 提交菜单的 **创建分支…** 会从该提交建立分支，**检出此提交** 会进入游离 HEAD。本地分支菜单可选 **重命名分支…**。要回到分支上，双击相应的本地分支标签。
+- **文件菜单。** 右键路径可以复制路径、查看历史原文，或与当前工作文件比较。Host 支持打开该文件时，还可选 **在系统应用打开**。
+
+## 快捷键
+
+在 Git Graph 中操作时可使用以下手势。
+
+| 操作 | 效果 |
+| --- | --- |
+| Ctrl/Cmd+F · Ctrl/Cmd+Shift+F | 查找已加载的提交 · 打开或收起设置 |
+| ↑ / ↓ · H | 上下选择提交 · 定位 HEAD |
+| Ctrl/Cmd 单击第二个提交 | 以先选中的提交为基准，与刚点击的目标比较 |
+| 右键或 Shift+F10 · Esc | 打开当前项目的菜单 · 关闭菜单 |
+| 双击分支标签 | 检出本地分支，或打开远端分支的跟踪检出确认框 |
+| 拖动或双击列分隔线 | 调整列宽或恢复默认宽度 |
+
+## 使用范围
+
+**查找** 默认在已加载的提交中匹配。要查看更早的记录，可以继续加载，或用完整提交 Hash 定位。**完整原文** 支持每个版本最大 1 MiB 的文本文件。遇到二进制或超限文件，查看器会说明原因。
+
+## 常见问题
+
+**npm 安装时该用哪个名字？**
+
+用 `@whiteplusms/dsh-git-graph`。侧栏显示短名 `dsh-git-graph`。npm 上不带作用域的同名包属于另一个项目。
+
+**移动本地安装目录后，为什么 DSH 提示 `cannot resolve profile bundle`？**
+
+先停止对应的 Web profile，在同一个 profile 中重新安装带作用域的 npm 包或 Release 成品包，再启动 DSH Web，让它加载已安装的插件。[安装命令](#安装并打开)
+
+**模型能改仓库吗？看图需要 API Key 吗？**
+
+模型的 `git_graph` 工具只读。侧栏直接使用 Git，查看图谱无需模型 API Key 或聊天消息。你在侧栏选择 **检出分支** 或 **推送分支…** 等操作时，可以修改本地分支或远端。
+
+**上次的审阅进度去哪了？**
+
+用原来的浏览器打开同一仓库、同一提交。如果审阅的是两个提交，要按原来的「基准 → 目标」方向重开比较。粗体文件仍待审。读完最后一个文件，或点击 **结束审阅**，都会清除本次进度。
+
+**点了刷新，为什么还看不到同事刚推送的提交？**
+
+**刷新** 只重读本地仓库。先点 **从所有远端获取** 来更新远端引用。如果还要把改动合入当前分支，再右键远端跟踪分支，选 **拉取到当前分支…**。
+
+## 升级与卸载
+
+先停止正在运行的 Web profile，重跑原来的 npm 或 Release 安装命令，再启动 DSH Web 即可升级。在安装时的 profile 中查询版本：
+
+```sh
+dsh plugin --profile web list @whiteplusms/dsh-git-graph
+```
+
+要卸载插件，先停止该 profile，移除包后再启动 DSH Web：
+
+```sh
+dsh plugin --profile web remove @whiteplusms/dsh-git-graph
+```
+
+## 更多文档
+
+- [更新记录](CHANGELOG.md) 收录了 0.7.2 等历史版本的变更。
+- [开发说明](docs/DEVELOPMENT.md) 介绍源码构建、本地成品包和自定义 profile 的用法。
+
+---
+
+本项目的交互设计参考了 [vscode-git-graph](https://github.com/mhutchie/vscode-git-graph)。项目自有代码采用 MIT 许可证，改编的上游代码及图标另有声明。见[许可证与第三方声明](LICENSE)。
