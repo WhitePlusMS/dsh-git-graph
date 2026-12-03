@@ -14,7 +14,10 @@ import { useFileReview, type FileReviewState } from './file-review.ts'
 import { commitDate, graphDisplayWidth, graphRowHeight, referenceLabels, visibleColumns } from './presentation.ts'
 import { avatarEmail, useAvatars } from './avatars.ts'
 import { BUILD_ID } from './build-info.ts'
-import { RichMessage } from './RichMessage.tsx'
+import { IssueContext } from './IssueLink.tsx'
+import { IssueSettings } from './IssueSettings.tsx'
+import { compileIssueRule, useIssueRules } from './issue-linking.ts'
+import { MessageText, RichMessage } from './RichMessage.tsx'
 import { highlightedLine, syntaxLanguage } from './highlight.tsx'
 import { css } from './styles.ts'
 import { FetchIcon, RemoteDialog, RemoteFeedback, RemoteSettings, useRemoteSettings, type MergeForm, type ReplayForm } from './RemoteSettings.tsx'
@@ -2046,7 +2049,7 @@ function CommitRow({ commit, selected, tabbable, display, findActive, findCurren
         </span>
         <span className={css.commitBody}>
           {display.referenceAlignment !== 'graph' && <RefBadges refs={display.referenceAlignment === 'normal' ? visibleRefs : visibleRefs.filter(ref => ref.kind !== 'tag')} commitHash={commit.hash} currentBranch={currentBranch} remotes={remotes} combine={display.combineReferences} checkoutOnDoubleClick />}
-          <span className={findActive ? `${css.subject} ${css.findHighlight}` : css.subject} title={commit.subject}>{commit.subject || t('common.noSubject')}</span>
+          <span className={findActive ? `${css.subject} ${css.findHighlight}` : css.subject} title={commit.subject}>{commit.subject ? <MessageText text={commit.subject} subject markdown={display.richText} /> : t('common.noSubject')}</span>
           {display.showTags && display.referenceAlignment !== 'normal' && <span className={css.tagsRight}><RefBadges refs={visibleRefs.filter(ref => ref.kind === 'tag')} commitHash={commit.hash} currentBranch={currentBranch} remotes={remotes} combine={false} /></span>}
         </span>
       </span>
@@ -2374,7 +2377,7 @@ function CommitDetails({ commit, repository, readCommit, compareActive, onCompar
   return (
     <aside className={css.detailsPanel} aria-label={t('details.aria')}>
       <div className={css.detailsHeading}>
-        <strong>{commit.subject || t('common.noSubject')}</strong>
+        <strong>{commit.subject ? <MessageText text={commit.subject} subject markdown={display.richText} /> : t('common.noSubject')}</strong>
         <span className={css.detailsActions}>
           <CopyButton value={commit.hash} label={t('common.copyHash')} />
           <button type="button" className={css.secondaryButton} onClick={onCompare}>
@@ -3139,7 +3142,8 @@ export function MetadataStrip({ readMetadata, readRevision, onOpenTag, onOpenSta
 }
 
 /** Shared precise tag detail for graph labels and the bottom metadata list. */
-function TagDetailsPanel({ tag, onClose, onLocate }: {
+function TagDetailsPanel({ tag, markdown, onClose, onLocate }: {
+  readonly markdown: boolean
   readonly tag: GitGraphTag
   readonly onClose: () => void
   readonly onLocate: (hash: string) => void
@@ -3180,7 +3184,7 @@ function TagDetailsPanel({ tag, onClose, onLocate }: {
       {tag.annotated && detail !== null && detail.message.length > 0 && (
         <div className={css.stashSection}>
           <div className={css.fileChangesTitle}>{t('tag.message')}</div>
-          <RichMessage text={detail.message} formatted={false} />
+          <RichMessage text={detail.message} formatted={false} markdown={markdown} />
         </div>
       )}
     </section>
@@ -4390,6 +4394,9 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const skipQuery = useRef<string>()
   const mounted = useRef(true)
   const panelRef = useRef<HTMLDivElement>(null)
+  const issueRules = useIssueRules(snapshot?.path)
+  const effectiveRule = issueRules.local ?? issueRules.global
+  const issueContext = useMemo(() => ({ rule: compileIssueRule(effectiveRule), t }), [effectiveRule, t])
   const [settingsRepo, setSettingsRepo] = useState<string>()
   const [preferencesRepo, setPreferencesRepo] = useState<string>()
   // Rows are measured, not assumed to be one line tall: a commit with many
@@ -6351,7 +6358,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     if (section === null) return
     const onKeyDown = (event: KeyboardEvent) => {
       // Native listeners on the pane run before React's delegated dialog handlers.
-      if (event.target instanceof Element && event.target.closest('dialog[open]')) return
+      if (event.target instanceof Element && event.target.closest('dialog[open], [data-issue-menu]')) return
       // The context menus and tracking dialog own navigation until they close;
       // this guard is the final barrier even when a synthetic key event escapes
       // its own handler.
@@ -6718,6 +6725,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   }
 
   return (
+    <IssueContext.Provider value={issueContext}>
     <BranchMenuContext.Provider value={openBranchMenu}>
     <BranchCheckoutContext.Provider value={checkoutActions}>
     <TrackingCheckoutContext.Provider value={trackingActions}>
@@ -6832,6 +6840,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
               {remoteOperation && <RemoteSettings controls={remoteControls} t={t} hidden={display.hiddenRemotes} onToggle={name =>
                 setDisplay(current => ({ ...current, hiddenRemotes: current.hiddenRemotes.includes(name)
                   ? current.hiddenRemotes.filter(item => item !== name) : [...current.hiddenRemotes, name] }))} />}
+              {snapshot && snapshot.state !== 'not-git' && <IssueSettings key={snapshot.path} rules={issueRules} commits={snapshot.commits} t={t} />}
               <SettingsPanel settings={display} onChange={changeDisplaySettings}
                 hiddenHashes={hiddenHashes}
                 onUnhide={hash => setHiddenHashes(current => hash === undefined ? [] : current.filter(item => item !== hash))}
@@ -7098,7 +7107,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
             {snapshot.hasMore ? t('history.limit', { limit: MAX_COMMITS }) : t('history.end', { count: visibleCommits.length })}
           </div>
         )}
-        {tagDetail !== undefined && <TagDetailsPanel tag={tagDetail.tag} onClose={closeDetail}
+        {tagDetail !== undefined && <TagDetailsPanel tag={tagDetail.tag} markdown={display.richText} onClose={closeDetail}
           onLocate={hash => locateExactHash(hash)} />}
         {snapshot !== undefined && snapshot.state !== 'not-git' && <MetadataStrip readMetadata={metadata} readRevision={readRevision}
           showTags={display.showTags} showStashes={display.showStashes} onOpenTag={openTagDetail} onOpenStash={openStashDetail} />}
@@ -7276,5 +7285,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     </TrackingCheckoutContext.Provider>
     </BranchCheckoutContext.Provider>
     </BranchMenuContext.Provider>
+    </IssueContext.Provider>
   )
 }

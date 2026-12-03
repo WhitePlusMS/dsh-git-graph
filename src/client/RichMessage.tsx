@@ -1,4 +1,6 @@
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, useContext, type ReactNode } from 'react'
+import { IssueContext, IssueLink } from './IssueLink.tsx'
+import { issueMatches } from './issue-linking.ts'
 import { css } from './styles.ts'
 
 export interface MessageToken {
@@ -46,17 +48,57 @@ export function messageTokens(text: string): MessageToken[] {
   return tokens
 }
 
-function inlineMessage(text: string, depth = 0): ReactNode {
-  if (depth >= 4) return text
+function inlineMessage(text: string, renderText: (value: string) => ReactNode = value => value, depth = 0): ReactNode {
+  if (depth >= 4) return renderText(text)
   return messageTokens(text).map((token, index) => {
     if (token.kind === 'link') return <a key={index} href={token.value} target="_blank" rel="noopener noreferrer">{token.value}</a>
     if (token.kind === 'code') return <code key={index}>{token.value}</code>
-    if (token.kind === 'strong') return <strong key={index}>{inlineMessage(token.value, depth + 1)}</strong>
-    if (token.kind === 'em') return <em key={index}>{inlineMessage(token.value, depth + 1)}</em>
-    return <Fragment key={index}>{token.value}</Fragment>
+    if (token.kind === 'strong') return <strong key={index}>{inlineMessage(token.value, renderText, depth + 1)}</strong>
+    if (token.kind === 'em') return <em key={index}>{inlineMessage(token.value, renderText, depth + 1)}</em>
+    return <Fragment key={index}>{renderText(token.value)}</Fragment>
   })
 }
 
-export function RichMessage({ text, formatted }: { readonly text: string; readonly formatted: boolean }) {
-  return <div className={css.detailBody} data-rich-message={formatted}>{formatted ? inlineMessage(text) : expandEmoji(text)}</div>
+/** Match each original line before emoji/Markdown processing. The temporary
+ * markers keep a matched label intact inside surrounding bold or italic text. */
+export function MessageText({ text, formatted = false, subject = false, markdown = formatted }: {
+  text: string; formatted?: boolean; subject?: boolean; markdown?: boolean
+}) {
+  const rule = useContext(IssueContext)?.rule
+  const plain = (value: string) => subject ? value : expandEmoji(value)
+  if (!rule) return formatted ? inlineMessage(text) : plain(text)
+  return text.split('\n').map((line, index) => {
+    const candidates = issueMatches(line, rule)
+    // The original formatter reserves inline code and (outside the graph
+    // subject column) explicit URL ranges before matching issue numbers.
+    const reserved = [
+      ...(markdown ? line.matchAll(/`+([^`\n]+)`+/gu) : []),
+      ...(!subject ? line.matchAll(/https?:\/\/\S+[^,.?!'":;\s]/gu) : []),
+    ]
+    const links = candidates.filter(link => !reserved.some(m => m.index < link.end && m.index + m[0].length > link.start))
+    let content: ReactNode
+    if (!links.length) content = formatted ? inlineMessage(line) : plain(line)
+    else {
+      // Choose a separator absent from the source, including pasted control characters.
+      let separator = '\u0000'
+      while (line.includes(separator)) separator += '\u0000'
+      let masked = '', cursor = 0
+      links.forEach((link, i) => {
+        masked += line.slice(cursor, link.start) + separator + i + separator
+        cursor = link.end
+      })
+      masked += line.slice(cursor)
+      const restore = (value: string) => value.split(separator).map((part, i) => {
+        if (i % 2 === 0) return part
+        const link = links[Number(part)]!
+        return <IssueLink key={link.start} href={link.href} label={link.label} />
+      })
+      content = formatted ? inlineMessage(masked, restore) : restore(plain(masked))
+    }
+    return <Fragment key={index}>{index > 0 && '\n'}{content}</Fragment>
+  })
+}
+
+export function RichMessage({ text, formatted, markdown = formatted }: { readonly text: string; readonly formatted: boolean; readonly markdown?: boolean }) {
+  return <div className={css.detailBody} data-rich-message={formatted}><MessageText text={text} formatted={formatted} markdown={markdown} /></div>
 }

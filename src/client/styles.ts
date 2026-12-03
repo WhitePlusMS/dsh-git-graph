@@ -770,9 +770,16 @@ dialog.dsh-git-graph-dialog::backdrop { background: color-mix(in srgb, #000 42%,
 .dsh-git-graph-dialog-check input { margin: 2px 0 0; }
 .dsh-git-graph-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 9px 14px; border-top: 1px solid var(--git-graph-border); }
 .dsh-git-graph-dialog-error { color: var(--dsw-alias-state-error-primary); overflow-wrap: anywhere; }
+[data-issue-settings] { text-align: center; }
+[data-issue-settings] td { text-align: left; }
+[data-issue-dialog] code { overflow-wrap: anywhere; }
+[data-issue-settings] td:first-child { width: 30%; }
+[data-issue-settings] button + button { margin-inline-start: 6px; }
+[data-issue-link] { color: var(--dsw-alias-link); text-decoration: underline; }
 /* Match the remote dialog within the embedded graph's available width. */
-dialog:is([data-remote-dialog],[data-remote-feedback]) { position: fixed; inset: auto; transform: translate(-50%, -50%); margin: 0; width: max-content; overflow: auto; padding: 10px; border: 1px solid rgb(128 128 128 / 50%); border-radius: 5px; box-shadow: 0 0 30px 5px var(--git-graph-border); font-size: 13px; line-height: 17px; text-align: center; }
-dialog:is([data-remote-dialog],[data-remote-feedback])::backdrop { background: transparent; }
+dialog:is([data-remote-dialog],[data-remote-feedback],[data-issue-dialog]) { position: fixed; inset: auto; transform: translate(-50%, -50%); margin: 0; width: max-content; overflow: auto; padding: 10px; border: 1px solid rgb(128 128 128 / 50%); border-radius: 5px; box-shadow: 0 0 30px 5px var(--git-graph-border); font-size: 13px; line-height: 17px; text-align: center; }
+dialog:is([data-remote-dialog],[data-remote-feedback],[data-issue-dialog])::backdrop { background: transparent; }
+dialog.dsh-git-graph-dialog[data-issue-dialog] { width: 380px; }
 dialog[data-remote-dialog] .dsh-git-graph-dialog-title { max-width: 360px; padding: 0; font-weight: normal; overflow-wrap: anywhere; }
 dialog[data-remote-dialog] .dsh-git-graph-dialog-body { width: 360px; max-width: 100%; padding: 0; display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 0 5px; text-align: left; }
 dialog[data-remote-dialog] .dsh-git-graph-dialog-body:empty { display: none; }
@@ -789,10 +796,10 @@ dialog[data-remote-dialog=pushBranch] details label { display: flex; }
 dialog[data-remote-dialog=fetchBranch] .dsh-git-graph-dialog-check { justify-content: center; }
 dialog[data-remote-dialog] .remote-info { display: inline-flex; cursor: help; opacity: .75; }
 dialog[data-remote-dialog] .remote-info svg { width: 15px; height: 15px; }
-dialog:is([data-remote-dialog],[data-remote-feedback]) .dsh-git-graph-dialog-actions { justify-content: center; gap: 12px; padding: 10px 0 0; border: 0; }
-dialog:is([data-remote-dialog],[data-remote-feedback]) button { font: inherit; color: inherit; padding: 0 15px; line-height: 22px; border: 1px solid var(--git-graph-border); border-radius: 11px; background: transparent; cursor: pointer; }
+dialog:is([data-remote-dialog],[data-remote-feedback],[data-issue-dialog]) .dsh-git-graph-dialog-actions { justify-content: center; gap: 12px; padding: 10px 0 0; border: 0; }
+dialog:is([data-remote-dialog],[data-remote-feedback],[data-issue-dialog]) button { font: inherit; color: inherit; padding: 0 15px; line-height: 22px; border: 1px solid var(--git-graph-border); border-radius: 11px; background: transparent; cursor: pointer; }
 dialog[data-remote-dialog] button[type=submit] { background: rgb(128 128 128 / 15%); border-color: rgb(128 128 128 / 80%); box-shadow: 0 0 1px 1px rgb(128 128 128 / 20%); }
-dialog:is([data-remote-dialog],[data-remote-feedback]) button:hover { background: rgb(128 128 128 / 25%); }
+dialog:is([data-remote-dialog],[data-remote-feedback],[data-issue-dialog]) button:hover { background: rgb(128 128 128 / 25%); }
 dialog[data-remote-feedback] { max-inline-size: 382px; }
 dialog[data-remote-feedback] [role=status] { margin: 0 16px; line-height: 24px; }
 dialog[data-remote-feedback] svg { vertical-align: middle; opacity: .75; margin-right: 8px; }

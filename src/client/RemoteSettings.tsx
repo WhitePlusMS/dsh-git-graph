@@ -23,7 +23,7 @@ function glyph(icon: typeof icons[keyof typeof icons]) {
 export function FetchIcon() { return glyph(icons.download) }
 
 // DSH embeds the graph in a resizable pane. Center native top-layer dialogs on that pane.
-function useRemoteDialog() {
+export function useGraphDialog() {
   const modal = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
     const dialog = modal.current
@@ -114,7 +114,7 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
 }
 
 export function RemoteFeedback({ controls, t }: { controls: ReturnType<typeof useRemoteSettings>; t: GitGraphTranslate }) {
-  const modal = useRemoteDialog()
+  const modal = useGraphDialog()
   const status = controls.operation && controls.operation !== 'list' ? t(`remote.running.${controls.operation}`) : ''
   return <dialog ref={modal} className={css.dialog} data-remote-feedback aria-label={t('remote.configuration')}
     onCancel={event => { event.preventDefault(); controls.dismiss() }} onKeyDown={event => {
@@ -157,7 +157,7 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
   const [recordOrigin, setRecordOrigin] = useState(settings.replay.recordOrigin)
   const [pickNoCommit, setPickNoCommit] = useState(settings.replay.noCommit)
   const [parentIndex, setParentIndex] = useState('parents' in form && form.parents.length > 1 ? 1 : 0)
-  const modal = useRemoteDialog()
+  const modal = useGraphDialog()
   const save = () => {
     const config = { name, url: url || null, pushUrl: pushUrl || null }
     switch (form.action) {
