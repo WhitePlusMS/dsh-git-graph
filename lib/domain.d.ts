@@ -338,6 +338,7 @@ export interface GitGraphRemoteSettings {
     readonly stash: {
         readonly branchFromStash: boolean;
         readonly popStash: boolean;
+        readonly dropStash: boolean;
         readonly applyStash: boolean;
         readonly copyName: boolean;
         readonly copyHash: boolean;
@@ -386,6 +387,8 @@ export interface GitGraphRemoteSettings {
     readonly pruneTags: boolean;
 }
 export type GitGraphRemoteAction = ({
+    readonly action: 'dropStash';
+} & GitGraphStashTarget) | ({
     readonly action: 'branchFromStash';
     readonly branch: string;
 } & GitGraphStashTarget) | ({

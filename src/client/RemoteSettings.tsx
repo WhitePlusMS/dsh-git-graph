@@ -58,7 +58,7 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
   const [settings, setSettings] = useState<GitGraphRemoteSettings>()
   const [mergeResult, setMergeResult] = useState<GitGraphRemoteSettings['mergeResult']>()
   const [pullResult, setPullResult] = useState<GitGraphRemoteSettings['pullResult']>()
-  const [error, setError] = useState<{ message: string; branchAction?: 'applyStash' | 'popStash' | 'branchFromStash' | 'pushStash' | 'cherryPick' | 'revert' | 'recoverReplay' | 'merge' | 'continueMerge' | 'abortMerge' | 'pullBranch' | 'fetchBranch' | 'pushBranch' | undefined }>()
+  const [error, setError] = useState<{ message: string; branchAction?: 'applyStash' | 'dropStash' | 'popStash' | 'branchFromStash' | 'pushStash' | 'cherryPick' | 'revert' | 'recoverReplay' | 'merge' | 'continueMerge' | 'abortMerge' | 'pullBranch' | 'fetchBranch' | 'pushBranch' | undefined }>()
   const [dismissed, setDismissed] = useState(false)
   const [operation, setOperation] = useState<GitGraphRemoteAction['action'] | 'fetchAll'>()
   const writer = useRef<AbortController>()
@@ -82,7 +82,7 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
     setMergeResult(undefined)
     setOperation(typeof action === 'string' ? action : action.action)
     setError(undefined)
-    const branchAction = typeof action !== 'string' && (action.action === 'branchFromStash' || action.action === 'popStash' || action.action === 'applyStash' || action.action === 'pushStash' || action.action === 'cherryPick' || action.action === 'revert' || action.action === 'recoverReplay' || action.action === 'merge' || action.action === 'continueMerge' || action.action === 'abortMerge' || action.action === 'fetchBranch' || action.action === 'pushBranch' || action.action === 'pullBranch') ? action.action : undefined
+    const branchAction = typeof action !== 'string' && (action.action === 'branchFromStash' || action.action === 'popStash' || action.action === 'dropStash' || action.action === 'applyStash' || action.action === 'pushStash' || action.action === 'cherryPick' || action.action === 'revert' || action.action === 'recoverReplay' || action.action === 'merge' || action.action === 'continueMerge' || action.action === 'abortMerge' || action.action === 'fetchBranch' || action.action === 'pushBranch' || action.action === 'pullBranch') ? action.action : undefined
     let completed: GitGraphRemoteSettings | undefined
     let failure: string | undefined
     try {
@@ -132,7 +132,7 @@ export function RemoteFeedback({ controls, t }: { controls: ReturnType<typeof us
 export type MergeForm = { action: 'merge'; target: GitGraphMergeTarget } | { action: 'continueMerge' | 'abortMerge'; active: GitGraphActiveMerge }
 export type ReplayForm = { action: 'cherryPick' | 'revert'; target: GitGraphReplayTarget; parents: readonly string[] }
   | { action: 'recoverReplay'; active: GitGraphActiveReplay; step: 'continue' | 'skip' | 'abort' }
-export type StashForm = { action: 'pushStash' } | { action: 'branchFromStash' | 'popStash' | 'applyStash'; stash: GitGraphStashTarget }
+export type StashForm = { action: 'pushStash' } | { action: 'branchFromStash' | 'popStash' | 'dropStash' | 'applyStash'; stash: GitGraphStashTarget }
 type Form = StashForm | MergeForm | ReplayForm | { action: 'pullBranch'; target: GitGraphPullTarget } | { action: 'pushBranch'; branch: string; hash: string } | { action: 'fetchBranch'; target: GitGraphFetchBranchTarget } | { action: 'add' } | { action: 'edit' | 'fetch' | 'prune' | 'remove'; remote: GitGraphRemoteConfig }
 type Text = GitGraphTranslate
 export function RemoteDialog({ form, settings, t, close, submit }: { form: Form; settings: GitGraphRemoteSettings; t: Text;
@@ -165,6 +165,7 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
   const save = () => {
     const config = { name, url: url || null, pushUrl: pushUrl || null }
     switch (form.action) {
+      case 'dropStash': submit({ action: form.action, ...form.stash }); break
       case 'branchFromStash':
         if (!localBranchRefFromName(name)) return
         submit({ action: form.action, ...form.stash, branch: name }); break

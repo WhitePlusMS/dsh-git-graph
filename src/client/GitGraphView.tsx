@@ -6692,7 +6692,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     && !(selectedBranch.kind === 'local' && selectedBranch.name === snapshot?.branch) ? selectedBranch : undefined
   const activeMerge = remoteControls.settings?.activeMerge
   const replay = remoteControls.settings?.activeReplay
-  const stashActions = ['applyStash', 'branchFromStash', 'popStash', 'copyName', 'copyHash'] as const
+  const stashActions = ['applyStash', 'branchFromStash', 'popStash', 'dropStash', 'copyName', 'copyHash'] as const
+  const visibleStashActions = stashActions.filter(action => remoteControls.settings?.stash[action])
   const openStashMenu = (event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) => {
     if (!('clientX' in event) && event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
     if (!(event.target instanceof Element)) return
@@ -6709,7 +6710,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     if (!flags) return
     event.preventDefault()
     event.stopPropagation()
-    if (writePending || (save ? !flags.save : !stashActions.some(action => flags[action]))) return
+    if (writePending || (save ? !flags.save : visibleStashActions.length === 0)) return
     const box = source.getBoundingClientRect()
     const point = 'clientX' in event && (event.clientX || event.clientY)
       ? { x: event.clientX, y: event.clientY } : { x: box.left, y: box.bottom }
@@ -7275,8 +7276,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           onCancel={() => closeCreateDialog(true)} onSubmit={runCreateBranch} />
       )}
       {stashMenu && <ReferenceMenu kind="stash" menu={stashMenu} label={stashMenu.stash?.selector ?? t('worktree.title')} onClose={() => setStashMenu(undefined)}
-        items={stashMenu.stash ? stashActions.filter(action => remoteControls.settings?.stash[action]).map(action => ({
-          action, label: t(`remote.${action}`), separator: action === 'copyName' && !!remoteControls.settings?.stash.applyStash,
+        items={stashMenu.stash ? visibleStashActions.map((action, index) => ({
+          action, label: t(`remote.${action}`), separator: index > 0 && (action === 'copyName' || action === 'copyHash') && visibleStashActions[index - 1] !== 'copyName',
           run: () => {
             const stash = stashMenu.stash!
             stashMenu.source.focus()
