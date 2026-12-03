@@ -336,6 +336,7 @@ export interface GitGraphActiveReplay extends GitGraphReplayTarget {
 export type GitGraphStashTarget = Pick<GitGraphStash, 'selector' | 'hash'>;
 export interface GitGraphRemoteSettings {
     readonly stash: {
+        readonly spaceSubstitution: '-' | '_' | null;
         readonly branchFromStash: boolean;
         readonly popStash: boolean;
         readonly dropStash: boolean;

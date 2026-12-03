@@ -162,12 +162,14 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
   const [pickNoCommit, setPickNoCommit] = useState(settings.replay.noCommit)
   const [parentIndex, setParentIndex] = useState('parents' in form && form.parents.length > 1 ? 1 : 0)
   const modal = useRemoteDialog()
+  // Match the reference dialog's extra punctuation restrictions as well as Git's branch rules.
+  const validBranchName = localBranchRefFromName(name) !== null && !/["<>]|\.$/u.test(name)
   const save = () => {
     const config = { name, url: url || null, pushUrl: pushUrl || null }
     switch (form.action) {
       case 'dropStash': submit({ action: form.action, ...form.stash }); break
       case 'branchFromStash':
-        if (!localBranchRefFromName(name)) return
+        if (!validBranchName) return
         submit({ action: form.action, ...form.stash, branch: name }); break
       case 'popStash':
       case 'applyStash': submit({ action: form.action, ...form.stash, reinstateIndex }); break
@@ -219,7 +221,8 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
         part === '{name}' || part === '{branch}' ? <b key={index}><i>{part === '{name}' ? names.name : names.branch}</i></b> : part)}</div>
       <div className={css.dialogBody}>
         {form.action === 'branchFromStash' && <input type="text" aria-label={t('stash.branchName')} autoFocus
-          value={name} onChange={e => setName(e.target.value)} />}
+          value={name} onChange={e => setName(settings.stash.spaceSubstitution === null ? e.target.value
+            : e.target.value.replace(/\s/gu, settings.stash.spaceSubstitution))} />}
         {(form.action === 'applyStash' || form.action === 'popStash') && <label className={css.dialogCheck}>
           <input type="checkbox" checked={reinstateIndex} onChange={e => setReinstateIndex(e.target.checked)} />{t('stash.reinstateIndex')}
           <span className="remote-info" title={t('stash.indexInfo')}>{glyph(icons.info)}</span></label>}
@@ -272,7 +275,8 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
           <label className={css.dialogCheck}><input type="checkbox" checked={tags} onChange={e => setTags(e.target.checked)} />Prune Tags<span className="remote-info" aria-hidden="true" title={t('remote.tagsInfo')}>{glyph(icons.info)}</span></label>
         </>}
       </div>
-      <div className={css.dialogActions}><button type="submit" disabled={form.action === 'branchFromStash' && !localBranchRefFromName(name)}>{form.action === 'recoverReplay' ? t(`remote.step.${form.step}`) : t(`remote.submit.${form.action}`)}</button>
+      <div className={css.dialogActions}><button type="submit" disabled={form.action === 'branchFromStash' && !validBranchName}
+        title={form.action === 'branchFromStash' && name && !validBranchName ? t('stash.invalidName') : undefined}>{form.action === 'recoverReplay' ? t(`remote.step.${form.step}`) : t(`remote.submit.${form.action}`)}</button>
         <button type="button" onClick={close}>{t('tag.pushCancel')}</button></div>
     </form>
   </dialog>

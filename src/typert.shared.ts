@@ -499,8 +499,11 @@ const remoteSettingsSchema: TypertSchema<GitGraphRemoteSettings> = { parse(value
     return { branch: nullableStringAt(item.branch, 'branch'), remote: stringAt(item.remote, 'remote') }
   })
   const stashFlags = objectAt(o.stash, 'stash')
-  rejectUnknown(stashFlags, ['applyStash', 'copyName', 'dropStash', 'popStash', 'branchFromStash', 'copyHash', 'applyIndex', 'popIndex', 'save', 'includeUntracked'], 'stash')
-  const stash = {
+  rejectUnknown(stashFlags, ['spaceSubstitution', 'applyStash', 'copyName', 'dropStash', 'popStash', 'branchFromStash', 'copyHash', 'applyIndex', 'popIndex', 'save', 'includeUntracked'], 'stash')
+  const spaceSubstitution = nullableStringAt(stashFlags.spaceSubstitution, 'spaceSubstitution')
+  if (spaceSubstitution !== null && spaceSubstitution !== '-' && spaceSubstitution !== '_') return fail('spaceSubstitution', 'hyphen, underscore or null')
+  const stash: GitGraphRemoteSettings['stash'] = {
+    spaceSubstitution,
     branchFromStash: booleanAt(stashFlags.branchFromStash, 'branchFromStash'),
     popStash: booleanAt(stashFlags.popStash, 'popStash'),
     dropStash: booleanAt(stashFlags.dropStash, 'dropStash'),

@@ -1764,7 +1764,7 @@ function RefBadges({ refs, commitHash, currentBranch, remotes, combine, checkout
                   </>
                 )}
               </svg>
-              <span className={css.refName}>{ref.name}</span>
+              <span className={css.refName}>{ref.kind === 'stash' ? ref.name.replace(/^refs\//u, '') : ref.name}</span>
               {ref.kind === 'head' && ref.name === currentBranch && <span className={css.currentBranch}>{t('refs.current')}</span>}
             </CopyButton>
             {joined.map(remote => {
@@ -3137,7 +3137,7 @@ export function MetadataStrip({ readMetadata, readRevision, onOpenTag, onOpenSta
           <div className={css.metadataGroup}>
             <span className={css.metadataLabel}>{t('metadata.stashes')}</span>
             {metadata.stashes.map(stash => (
-              <span key={stash.hash} className={css.metaStash} title={`${stash.message} · ${stash.author}`}>
+              <span key={stash.selector} className={css.metaStash} title={`${stash.message} · ${stash.author}`}>
                 <CopyButton value={stash.selector} label={onOpenStash === undefined ? t('refs.copy', { name: stash.selector })
                   : t('stash.open', { selector: stash.selector.replace(/^refs\//u, '') })} className={css.metaCopy}
                   stashRef={stash.hash} copy={onOpenStash === undefined}

@@ -2248,7 +2248,7 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
     checkoutGit(ctx, root, ['remote'], signal),
     checkoutGit(ctx, root, ['config', '--local', '--null', '--get-regexp', '^remote\\..*\\.(url|pushurl)$'], signal, [0, 1]),
     checkoutGit(ctx, root, ['config', '--null', '--type=bool', '--get-regexp', '^git-graph\\.(repository\\.fetchandprune(tags)?|dialog\\.([aA]pply|[pP]op)[Ss]tash\\.reinstateindex|dialog\\.[sS]tash[Uu]ncommitted[Cc]hanges\\.includeuntracked|dialog\\.[cC]herry[Pp]ick\\.(recordorigin|nocommit)|dialog\\.merge\\.(nofastforward|squashcommits|nocommit)|dialog\\.[pP]ull[Bb]ranch\\.(nofastforward|squashcommits)|dialog\\.[fF]etch[rR]emote\\.prune(tags)?|dialog\\.[fF]etch[Ii]nto[Ll]ocal[Bb]ranch\\.forcefetch|[cC]ontext[Mm]enu[Aa]ctions[Vv]isibility\\.(stash\\.(apply|drop|pop|createbranch|copyname|copyhash)|[uU]ncommitted[Cc]hanges\\.stash|[rR]emote[Bb]ranch\\.(fetch|pull|merge)|branch\\.(push|merge)|commit\\.(merge|cherrypick|revert)))$'], signal, [0, 1]),
-    checkoutGit(ctx, root, ['config', '--null', '--includes', '--get-regexp', '^(branch\\..*\\.(pushremote|remote)|remote\\.pushdefault)$'], signal, [0, 1]),
+    checkoutGit(ctx, root, ['config', '--null', '--includes', '--get-regexp', '^(branch\\..*\\.(pushremote|remote)|remote\\.pushdefault|git-graph\\.dialog\\.general\\.referenceinputspacesubstitution)$'], signal, [0, 1]),
   ])
   const entries = (output: string) => new Map(output.split('\0').filter(Boolean).map(record => {
     const split = record.indexOf('\n')
@@ -2258,6 +2258,7 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
   const flags = new Map([...entries(preferences.stdout)].map(([key, value]) => [key.toLowerCase(), value === 'true']))
   const remoteNames = names.stdout.split(/\r?\n/u).filter(Boolean)
   const configured = entries(pushConfig.stdout)
+  const substitution = configured.get('git-graph.dialog.general.referenceinputspacesubstitution')
   const pushDefaults: { branch: string | null; remote: string }[] = []
   const defaultRemote = [configured.get('remote.pushdefault'), 'origin', remoteNames[0]].find(name => name && remoteNames.includes(name))
   if (defaultRemote) pushDefaults.push({ branch: null, remote: defaultRemote })
@@ -2272,6 +2273,7 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
     stash: {
       branchFromStash: flags.get('git-graph.contextmenuactionsvisibility.stash.createbranch') ?? true,
       popStash: flags.get('git-graph.contextmenuactionsvisibility.stash.pop') ?? true,
+      spaceSubstitution: substitution === 'Hyphen' ? '-' : substitution === 'Underscore' ? '_' : null,
       dropStash: flags.get('git-graph.contextmenuactionsvisibility.stash.drop') ?? true,
       applyStash: flags.get('git-graph.contextmenuactionsvisibility.stash.apply') ?? true,
       copyName: flags.get('git-graph.contextmenuactionsvisibility.stash.copyname') ?? true,
