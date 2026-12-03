@@ -334,6 +334,10 @@ export interface GitGraphActiveReplay extends GitGraphReplayTarget {
     readonly conflicts: boolean;
 }
 export interface GitGraphRemoteSettings {
+    readonly stash: {
+        readonly save: boolean;
+        readonly includeUntracked: boolean;
+    };
     readonly replay: {
         readonly cherryPick: boolean;
         readonly revert: boolean;
@@ -373,7 +377,11 @@ export interface GitGraphRemoteSettings {
     readonly prune: boolean;
     readonly pruneTags: boolean;
 }
-export type GitGraphRemoteAction = ({
+export type GitGraphRemoteAction = {
+    readonly action: 'pushStash';
+    readonly message: string;
+    readonly includeUntracked: boolean;
+} | ({
     readonly action: 'cherryPick';
     readonly recordOrigin: boolean;
     readonly noCommit: boolean;

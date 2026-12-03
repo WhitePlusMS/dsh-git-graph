@@ -412,6 +412,9 @@ const remoteActionSchema: TypertSchema<GitGraphRemoteAction> = { parse(value) {
     case 'prune': case 'remove':
       rejectUnknown(o, ['action', 'name'], '$')
       return { action, name: stringAt(o.name, 'name') }
+    case 'pushStash':
+      rejectUnknown(o, ['action', 'message', 'includeUntracked'], '$')
+      return { action, message: stringAt(o.message, 'message'), includeUntracked: booleanAt(o.includeUntracked, 'includeUntracked') }
     case 'cherryPick':
     case 'revert': {
       rejectUnknown(o, ['action', 'currentBranch', 'expectedHead', 'commitHash', 'parentIndex', ...(action === 'cherryPick' ? ['recordOrigin', 'noCommit'] : [])], '$')
@@ -471,12 +474,15 @@ function mergeDestination(o: WireObject) {
 }
 const remoteSettingsSchema: TypertSchema<GitGraphRemoteSettings> = { parse(value) {
   const o = objectAt(value, '$')
-  rejectUnknown(o, ['remotes', 'fetchAndPrune', 'fetchAndPruneTags', 'prune', 'pruneTags', 'forceFetch', 'showFetchIntoLocalBranch', 'pushDefaults', 'showPushBranch', 'showPullBranch', 'pullNoFastForward', 'pullSquash', 'pullResult', 'merge', 'activeMerge', 'mergeResult', 'replay', 'activeReplay'], '$')
+  rejectUnknown(o, ['remotes', 'fetchAndPrune', 'fetchAndPruneTags', 'prune', 'pruneTags', 'forceFetch', 'showFetchIntoLocalBranch', 'pushDefaults', 'showPushBranch', 'showPullBranch', 'pullNoFastForward', 'pullSquash', 'pullResult', 'merge', 'activeMerge', 'mergeResult', 'replay', 'activeReplay', 'stash'], '$')
   const pushDefaults = arrayAt(o.pushDefaults, 'pushDefaults').map(value => {
     const item = objectAt(value, 'pushDefault')
     rejectUnknown(item, ['branch', 'remote'], 'pushDefault')
     return { branch: nullableStringAt(item.branch, 'branch'), remote: stringAt(item.remote, 'remote') }
   })
+  const stashFlags = objectAt(o.stash, 'stash')
+  rejectUnknown(stashFlags, ['save', 'includeUntracked'], 'stash')
+  const stash = { save: booleanAt(stashFlags.save, 'save'), includeUntracked: booleanAt(stashFlags.includeUntracked, 'includeUntracked') }
   const flags = objectAt(o.replay, 'replay')
   rejectUnknown(flags, ['cherryPick', 'revert', 'recordOrigin', 'noCommit'], 'replay')
   const replay = { cherryPick: booleanAt(flags.cherryPick, 'cherryPick'), revert: booleanAt(flags.revert, 'revert'),
@@ -493,7 +499,7 @@ const remoteSettingsSchema: TypertSchema<GitGraphRemoteSettings> = { parse(value
   if (result !== undefined && result !== 'merged' && result !== 'unchanged' && result !== 'staged') return fail('mergeResult', 'a merge outcome')
   const pull = o.pullResult === undefined ? undefined : objectAt(o.pullResult, 'pullResult')
   if (pull) rejectUnknown(pull, ['before', 'after'], 'pullResult')
-  return { replay, ...(seq ? { activeReplay: { ...mergeDestination(seq), commitHash: hashStringAt(seq.commitHash, 'commitHash'), kind: replayKind(seq.kind), conflicts: booleanAt(seq.conflicts, 'conflicts') } } : {}), merge, ...(result ? { mergeResult: result } : {}), ...(active ? { activeMerge: { ...mergeDestination(active), mergeHead: hashStringAt(active.mergeHead, 'mergeHead'), conflicts: booleanAt(active.conflicts, 'conflicts') } } : {}),
+  return { stash, replay, ...(seq ? { activeReplay: { ...mergeDestination(seq), commitHash: hashStringAt(seq.commitHash, 'commitHash'), kind: replayKind(seq.kind), conflicts: booleanAt(seq.conflicts, 'conflicts') } } : {}), merge, ...(result ? { mergeResult: result } : {}), ...(active ? { activeMerge: { ...mergeDestination(active), mergeHead: hashStringAt(active.mergeHead, 'mergeHead'), conflicts: booleanAt(active.conflicts, 'conflicts') } } : {}),
     ...(pull ? { pullResult: { before: hashStringAt(pull.before, 'before'), after: hashStringAt(pull.after, 'after') } } : {}),
     pullNoFastForward: booleanAt(o.pullNoFastForward, 'pullNoFastForward'), pullSquash: booleanAt(o.pullSquash, 'pullSquash'),
     showPullBranch: booleanAt(o.showPullBranch, 'showPullBranch'), pushDefaults, showPushBranch: booleanAt(o.showPushBranch, 'showPushBranch'), forceFetch: booleanAt(o.forceFetch, 'forceFetch'), showFetchIntoLocalBranch: booleanAt(o.showFetchIntoLocalBranch, 'showFetchIntoLocalBranch'), remotes: arrayAt(o.remotes, 'remotes').map(remoteConfig),

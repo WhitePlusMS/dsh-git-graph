@@ -247,6 +247,8 @@ function outputOf(handle: SubprocessHandle, stream: 'stdout' | 'stderr'): string
 }
 
 interface GitRunOptions {
+  /** Stash push generates its own pathspecs when cleaning untracked files. */
+  readonly nativePathspecs?: boolean
   /** Explicit signing-capable operations use the user's Git signing configuration. */
   readonly allowSigning?: boolean
   /** Fetch and remote prune also support Git’s native HTTP and git transports. */
@@ -284,7 +286,7 @@ async function runGitWithOptions<T>(
     const spec: SubprocessSpawnSpec = {
       // The protocol allowlist also blocks transport on Git versions that do not
       // honor GIT_NO_LAZY_FETCH. Keep read commands local, including in partial clones.
-      argv: ['git', '--no-pager', '--no-optional-locks', '--literal-pathspecs',
+      argv: ['git', '--no-pager', '--no-optional-locks', ...(options.nativePathspecs ? [] : ['--literal-pathspecs']),
         '-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false', '-c', 'diff.suppressBlankEmpty=false',
         // Ordinary writes must never start an interactive/configured tag signature.
         ...(options.allowSigning === true
@@ -295,6 +297,7 @@ async function runGitWithOptions<T>(
       // DSH strips inherited GIT_CONFIG_KEY_n entries, so ignore their surviving count.
       env: {
         ...GIT_LOCAL_ENV,
+        ...(options.nativePathspecs ? { GIT_LITERAL_PATHSPECS: undefined } : {}),
         GIT_CONFIG_COUNT: '0',
         GIT_NO_LAZY_FETCH: '1',
         // Reads stay strictly local. Only explicit UI network operations are
@@ -2244,7 +2247,7 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
     readActiveIntegration(ctx, root, signal),
     checkoutGit(ctx, root, ['remote'], signal),
     checkoutGit(ctx, root, ['config', '--local', '--null', '--get-regexp', '^remote\\..*\\.(url|pushurl)$'], signal, [0, 1]),
-    checkoutGit(ctx, root, ['config', '--null', '--type=bool', '--get-regexp', '^git-graph\\.(repository\\.fetchandprune(tags)?|dialog\\.[cC]herry[Pp]ick\\.(recordorigin|nocommit)|dialog\\.merge\\.(nofastforward|squashcommits|nocommit)|dialog\\.[pP]ull[Bb]ranch\\.(nofastforward|squashcommits)|dialog\\.[fF]etch[rR]emote\\.prune(tags)?|dialog\\.[fF]etch[Ii]nto[Ll]ocal[Bb]ranch\\.forcefetch|[cC]ontext[Mm]enu[Aa]ctions[Vv]isibility\\.([rR]emote[Bb]ranch\\.(fetch|pull|merge)|branch\\.(push|merge)|commit\\.(merge|cherrypick|revert)))$'], signal, [0, 1]),
+    checkoutGit(ctx, root, ['config', '--null', '--type=bool', '--get-regexp', '^git-graph\\.(repository\\.fetchandprune(tags)?|dialog\\.[sS]tash[Uu]ncommitted[Cc]hanges\\.includeuntracked|dialog\\.[cC]herry[Pp]ick\\.(recordorigin|nocommit)|dialog\\.merge\\.(nofastforward|squashcommits|nocommit)|dialog\\.[pP]ull[Bb]ranch\\.(nofastforward|squashcommits)|dialog\\.[fF]etch[rR]emote\\.prune(tags)?|dialog\\.[fF]etch[Ii]nto[Ll]ocal[Bb]ranch\\.forcefetch|[cC]ontext[Mm]enu[Aa]ctions[Vv]isibility\\.([uU]ncommitted[Cc]hanges\\.stash|[rR]emote[Bb]ranch\\.(fetch|pull|merge)|branch\\.(push|merge)|commit\\.(merge|cherrypick|revert)))$'], signal, [0, 1]),
     checkoutGit(ctx, root, ['config', '--null', '--includes', '--get-regexp', '^(branch\\..*\\.(pushremote|remote)|remote\\.pushdefault)$'], signal, [0, 1]),
   ])
   const entries = (output: string) => new Map(output.split('\0').filter(Boolean).map(record => {
@@ -2266,6 +2269,10 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
   }
   return {
     ...active,
+    stash: {
+      save: flags.get('git-graph.contextmenuactionsvisibility.uncommittedchanges.stash') ?? true,
+      includeUntracked: flags.get('git-graph.dialog.stashuncommittedchanges.includeuntracked') ?? true,
+    },
     replay: { cherryPick: flags.get('git-graph.contextmenuactionsvisibility.commit.cherrypick') ?? true,
       revert: flags.get('git-graph.contextmenuactionsvisibility.commit.revert') ?? true,
       recordOrigin: flags.get('git-graph.dialog.cherrypick.recordorigin') ?? false,
@@ -2430,6 +2437,15 @@ export async function runRemoteOperation(ctx: Context, root: string, input: GitG
   signal: AbortSignal): Promise<GitGraphRemoteSettings> {
   const current = await readRemoteSettings(ctx, root, signal)
   if (input.action === 'list') return current
+  if (input.action === 'pushStash') {
+    const args = ['stash', 'push']
+    if (input.includeUntracked) args.push('--include-untracked')
+    if (input.message !== '') args.push('--message', input.message)
+    signal.throwIfAborted()
+    const writing = AbortSignal.timeout(120_000)
+    await checkoutGit(ctx, root, args, writing, [0], { nativePathspecs: input.includeUntracked })
+    return readRemoteSettings(ctx, root, writing)
+  }
   if (input.action === 'cherryPick' || input.action === 'revert') {
     const hash = input.commitHash
     if (!COMMIT_HASH_PATTERN.test(hash) || (await checkoutGit(ctx, root, ['cat-file', '-t', hash], signal)).stdout.trim() !== 'commit')

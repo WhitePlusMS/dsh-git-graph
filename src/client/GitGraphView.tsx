@@ -17,7 +17,7 @@ import { BUILD_ID } from './build-info.ts'
 import { RichMessage } from './RichMessage.tsx'
 import { highlightedLine, syntaxLanguage } from './highlight.tsx'
 import { css } from './styles.ts'
-import { FetchIcon, RemoteDialog, RemoteFeedback, RemoteSettings, useRemoteSettings, type MergeForm, type ReplayForm } from './RemoteSettings.tsx'
+import { FetchIcon, RemoteDialog, RemoteFeedback, RemoteSettings, useRemoteSettings, type MergeForm, type ReplayForm, type StashForm } from './RemoteSettings.tsx'
 import { NS, type GitGraphTranslate } from './locales.ts'
 
 interface GitGraphReaders {
@@ -813,6 +813,27 @@ function TagContextMenu({ menu, hasRemotes, onAction, onClose }: {
   readonly onClose: (restoreFocus: boolean) => void
 }) {
   const t = useText()
+  const items: TagCommand[] = []
+  if (menu.tag.annotated) items.push('details')
+  items.push('delete')
+  if (hasRemotes) items.push('push')
+  items.push('archive', 'copy')
+  return <ReferenceMenu menu={menu} label={t('tag.menuAria', { name: menu.tag.name })}
+    attributes={{ 'data-tag-menu': '', 'data-tag-name': menu.tag.name, 'data-tag-object': menu.tag.objectHash }} onClose={onClose}
+    items={items.map(action => ({ action, label: t(`tag.${action}Menu`), separator: action === 'archive',
+      run: () => { onClose(action === 'copy' || action === 'details'); onAction(action) } }))} kind="tag" />
+}
+
+interface ReferenceMenuAnchor {
+  readonly source: HTMLElement | SVGElement
+  readonly fallback: HTMLElement | null
+  readonly point: FloatingPoint
+}
+function ReferenceMenu({ menu, label, items, kind, attributes, onClose }: {
+  menu: ReferenceMenuAnchor; label: string; kind: 'tag' | 'stash'; attributes?: Record<string, string>
+  items: readonly { action: string; label: string; separator?: boolean; run: () => void }[]
+  onClose: (restoreFocus: boolean) => void
+}) {
   const root = useRef<HTMLDivElement>(null)
   const firstItem = useRef<HTMLButtonElement>(null)
   const [position, setPosition] = useState(() => floatingPoint(
@@ -852,11 +873,6 @@ function TagContextMenu({ menu, hasRemotes, onAction, onClose }: {
     }
   }, [onClose])
 
-  const items: TagCommand[] = []
-  if (menu.tag.annotated) items.push('details')
-  items.push('delete')
-  if (hasRemotes) items.push('push')
-  items.push('archive', 'copy')
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     event.stopPropagation()
     if (event.key === 'Tab') { closeToSource(); return }
@@ -871,16 +887,13 @@ function TagContextMenu({ menu, hasRemotes, onAction, onClose }: {
   }
 
   return (
-    <div ref={root} className={css.contextMenu} role="menu" aria-label={t('tag.menuAria', { name: menu.tag.name })}
-      data-git-graph-context-menu data-tag-menu data-tag-name={menu.tag.name} data-tag-object={menu.tag.objectHash}
-      style={{ left: position.left, top: position.top }} onKeyDown={onKeyDown}>
-      {items.map((action, index) => <Fragment key={action}>
-        {action === 'archive' && <hr role="separator" />}
+    <div ref={root} className={css.contextMenu} role="menu" aria-label={label}
+      data-git-graph-context-menu {...attributes} style={{ left: position.left, top: position.top }} onKeyDown={onKeyDown}>
+      {items.map((item, index) => <Fragment key={item.action}>
+        {item.separator && <hr role="separator" />}
         <button ref={index === 0 ? firstItem : undefined} type="button" role="menuitem" tabIndex={-1}
-          className={css.contextMenuItem} data-tag-action={action} onClick={() => {
-            onClose(action === 'copy' || action === 'details')
-            onAction(action)
-          }}>{t(`tag.${action}Menu`)}</button>
+          className={css.contextMenuItem} data-tag-action={kind === 'tag' ? item.action : undefined}
+          data-stash-action={kind === 'stash' ? item.action : undefined} onClick={item.run}>{item.label}</button>
       </Fragment>)}
     </div>
   )
@@ -4314,7 +4327,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const [selectedRefs, setSelectedRefs] = useState<readonly string[]>([])
   const [startup, setStartup] = useState<BranchStartup>('all')
   const [presets, setPresets] = useState<readonly GitGraphBranchPreset[]>([])
-  const [mergeDialog, setMergeDialog] = useState<MergeForm | ReplayForm>()
+  const [stashMenu, setStashMenu] = useState<ReferenceMenuAnchor>()
+  const [mergeDialog, setMergeDialog] = useState<MergeForm | ReplayForm | StashForm>()
   const [pullTarget, setPullTarget] = useState<{ target: GitGraphPullTarget; source: HTMLButtonElement }>()
   const [pushTarget, setPushTarget] = useState<BranchMenuState>()
   const [fetchTarget, setFetchTarget] = useState<{ target: GitGraphFetchBranchTarget; source: HTMLButtonElement }>()
@@ -6678,6 +6692,18 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     && !(selectedBranch.kind === 'local' && selectedBranch.name === snapshot?.branch) ? selectedBranch : undefined
   const activeMerge = remoteControls.settings?.activeMerge
   const replay = remoteControls.settings?.activeReplay
+  const openStashMenu = (event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) => {
+    if (!remoteControls.settings?.stash.save || writePending) return
+    if (!('clientX' in event) && event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+    const source = event.currentTarget
+    const box = source.getBoundingClientRect()
+    const point = 'clientX' in event && (event.clientX || event.clientY)
+      ? { x: event.clientX, y: event.clientY } : { x: box.left, y: box.bottom }
+    event.preventDefault()
+    event.stopPropagation()
+    dismissCommitHover()
+    setStashMenu({ source, point, fallback: sectionRef.current })
+  }
   const openReplay = (action: 'cherryPick' | 'revert') => {
     if (!snapshot?.head || !commitMenu) return
     const commit = commitMenu.commit
@@ -7058,7 +7084,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
               <div className={css.commitList} ref={listRef}>
                 {snapshot.workingTree.changed && (
                   <>
-                    <button type="button" className={css.workingTreeRow} data-worktree-row title={t('worktree.open')} onClick={toggleWorkingTree} aria-expanded={showWorkingTree}>
+                    <button type="button" className={css.workingTreeRow} data-worktree-row onContextMenu={openStashMenu} onKeyDown={openStashMenu} title={t('worktree.open')} onClick={toggleWorkingTree} aria-expanded={showWorkingTree}>
                       <span className={css.commitDescription}><span className={css.headDot} />{t('worktree.title')}</span>
                       {display.showDate && <span className={css.commitDate}>—</span>}
                       {display.showAuthor && <span className={css.commitAuthor}>—</span>}
@@ -7230,6 +7256,12 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           pending={createPending} error={createError}
           onCancel={() => closeCreateDialog(true)} onSubmit={runCreateBranch} />
       )}
+      {stashMenu && <ReferenceMenu kind="stash" menu={stashMenu} label={t('worktree.title')} onClose={() => setStashMenu(undefined)}
+        items={[{ action: 'pushStash', label: t('remote.pushStash'), run: () => {
+          stashMenu.source.focus()
+          setStashMenu(undefined)
+          setMergeDialog({ action: 'pushStash' })
+        } }]} />}
       {tagMenu !== undefined && (
         <TagContextMenu menu={tagMenu}
           hasRemotes={(snapshot?.remotes.length ?? 0) > 0}
