@@ -774,7 +774,7 @@ export async function loadGitGraph(
       changed: statusInfo.changed,
       summary: statusInfo.summary,
     },
-    commits,
+    commits: validated.headAncestry && head !== null ? await markHeadAncestry(ctx, cwd, commits, head, exec.signal) : commits,
     hasMore,
     searchTruncated,
     ...(focusRef === undefined ? {} : {
@@ -991,6 +991,27 @@ export async function loadStashes(ctx: Context, cwd: string, signal: AbortSignal
 }
 
 /** Load one bounded summary batch for an exact commit and its direct relations. */
+/** Excluding HEAD leaves exactly the divergent history. Bound each walk, and
+ * ask Git directly for unresolved rows if it hit the limit before finishing. */
+async function markHeadAncestry(ctx: Context, root: string, rows: GitGraphCommit[], head: string, signal: AbortSignal): Promise<GitGraphCommit[]> {
+  const marked: GitGraphCommit[] = []
+  for (let start = 0; start < rows.length; start += 128) {
+    const batch = rows.slice(start, start + 128)
+    const limit = 256
+    const walk = await runGit(ctx, root, ['rev-list', '--max-count=' + limit, ...batch.map(row => row.hash), '^' + head, '--'], signal)
+    const outside = new Set(walk.stdout.trim().split(/\s+/u).filter(Boolean))
+    for (const row of batch) {
+      let headAncestor = !outside.has(row.hash)
+      if (headAncestor && outside.size === limit && row.hash !== head) {
+        const result = await runGit(ctx, root, ['merge-base', '--is-ancestor', row.hash, head], signal, [0, 1])
+        headAncestor = result.exitCode === 0
+      }
+      marked.push({ ...row, headAncestor })
+    }
+  }
+  return marked
+}
+
 async function loadCommitSummaries(ctx: Context, root: string, hashes: readonly string[], signal: AbortSignal): Promise<GitGraphCommit[]> {
   const unique = [...new Set(hashes)]
   if (unique.length === 0) return []
@@ -1043,10 +1064,12 @@ export async function inspectCommit(
   const children = [...parentMap].filter(([, lineParents]) => lineParents.includes(hash)).map(([child]) => child)
 
   let head = false
+  let headHash: string | undefined
   try {
     const headResult = await runGit(ctx, root, ['rev-parse', '--verify', 'HEAD'], signal, [0, 1, 128])
     if (headResult.exitCode === 0 && headResult.stdout.trim().length > 0) {
-      const contained = await runGit(ctx, root, ['merge-base', '--is-ancestor', hash, headResult.stdout.trim()], signal, [0, 1, 128])
+      headHash = headResult.stdout.trim()
+      const contained = await runGit(ctx, root, ['merge-base', '--is-ancestor', hash, headHash], signal, [0, 1, 128])
       head = contained.exitCode === 0
       if (contained.exitCode !== 0 && contained.exitCode !== 1) complete = false
     }
@@ -1100,7 +1123,8 @@ export async function inspectCommit(
     else if (isShallow) shallow = true
     else complete = false
   }
-  const rows = await loadCommitSummaries(ctx, root, [hash, ...existingParents, ...children], signal)
+  const summaries = await loadCommitSummaries(ctx, root, [hash, ...existingParents, ...children], signal)
+  const rows = headHash === undefined ? summaries : await markHeadAncestry(ctx, root, summaries, headHash, signal)
   const commit = rows.find(row => row.hash === hash)
   if (commit === undefined) throw new GitGraphError('无法读取该提交的摘要')
   return {

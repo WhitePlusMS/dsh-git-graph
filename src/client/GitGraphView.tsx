@@ -8,7 +8,7 @@ import type { GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGrap
 import type { GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphBranch, GitGraphCommitTarget, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphDeleteTagRequest, GitGraphArchiveTagRequest, GitGraphPushTagRequest, GitGraphDeleteTagResult, GitGraphArchiveTagResult, GitGraphPushTagResult, GitGraphQuery, GitGraphMetadata, GitGraphRef, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from '../domain.ts'
 import { branchRef, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_REPOSITORY_SCAN_DEPTH, normalizeRepositoryPath, remoteTrackingNameFromRef, repositoryIgnoreKey, WORKTREE_HASH } from '../domain.ts'
 import { layoutGraph, type GraphLayout } from './graph-layout.ts'
-import { loadBranchPreferences, saveBranchPreferences, loadDisplaySettings, saveDisplaySettings, fileChangeReviewKey, DEFAULT_DISPLAY_SETTINGS, COLUMN_LIMITS, clampColumnWidth, type BranchStartup, type CommitColumn, type GitGraphBranchPreset, type GitGraphDisplaySettings, type GraphDateFormat, type GraphPalette, type GraphRefFilter } from './settings.ts'
+import { validBranchPreset, loadBranchPreferences, saveBranchPreferences, loadDisplaySettings, saveDisplaySettings, fileChangeReviewKey, DEFAULT_DISPLAY_SETTINGS, COLUMN_LIMITS, clampColumnWidth, type BranchStartup, type CommitColumn, type GitGraphBranchPreset, type GitGraphDisplaySettings, type GraphDateFormat, type GraphPalette, type GraphRefFilter } from './settings.ts'
 import { DEFAULT_REPOSITORY_PREFERENCES, isRepositoryHidden, loadRepositoryPreferences, nextRepository, saveRepositoryPreferences, type RepositoryPreferences } from './repository-preferences.ts'
 import { useFileReview, type FileReviewState } from './file-review.ts'
 import { commitDate, graphDisplayWidth, graphRowHeight, referenceLabels, visibleColumns } from './presentation.ts'
@@ -60,7 +60,6 @@ type RefFilter = GraphRefFilter
 /** The secondary surfaces that cover the graph instead of stacking above it. */
 type SheetKind = 'repository' | 'branch' | 'filter' | 'settings' | 'columns'
 
-const PAGE_SIZE = 100
 const NO_COMMITS: readonly GitGraphCommit[] = []
 
 /** Share the slot-owned translator with the nested detail and diff panels. */
@@ -4257,7 +4256,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   openAppReader.current = openWorkspacePath
   const externalController = useRef<AbortController>()
   const [refFilter, setRefFilter] = useState<RefFilter>('all')
-  const [maxCommits, setMaxCommits] = useState(PAGE_SIZE)
+  const [maxCommits, setMaxCommits] = useState(DEFAULT_DISPLAY_SETTINGS.historyInitial)
   const [includeAll, setIncludeAll] = useState(true)
   const [firstParent, setFirstParent] = useState(false)
   const [branchGlob, setBranchGlob] = useState('')
@@ -4500,8 +4499,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         pending.attempts = 2
         return
       }
-      if (maxCommits !== PAGE_SIZE) {
-        setMaxCommits(PAGE_SIZE)
+      if (maxCommits !== display.historyInitial) {
+        setMaxCommits(display.historyInitial)
         pending.attempts = 2
         return
       }
@@ -4512,7 +4511,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setNavigationHint(t('graph.headUnavailable'))
     applySnapshot(value)
     finishRefresh(false)
-  }, [applySnapshot, branchGlob, finishRefresh, maxCommits, selectedRefs, t])
+  }, [applySnapshot, branchGlob, display.historyInitial, finishRefresh, maxCommits, selectedRefs, t])
 
   const createRequest = useCallback((max: number, refs: readonly string[], globText: string, locate = false): GitGraphQuery => {
     const globs = globText.split(',').map(item => item.trim()).filter(item => item.length > 0)
@@ -4524,10 +4523,11 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       ...(refs.length === 0 ? {} : { branches: [...refs] }),
       ...(locate ? { locate: true as const } : {}),
       ...(display.hiddenRemotes.length ? { hiddenRemotes: [...display.hiddenRemotes] } : {}),
+      ...(display.dimNonHeadAncestors ? { headAncestry: true } : {}),
       ...(display.historyReflog ? { reflog: true } : {}),
       sort,
     }
-  }, [display.hiddenRemotes, display.historyReflog, firstParent, includeAll, sort])
+  }, [display.dimNonHeadAncestors, display.hiddenRemotes, display.historyReflog, firstParent, includeAll, sort])
 
   const load = useCallback(async (request: GitGraphQuery, options: LoadOptions = {}) => {
     if (options.locate === undefined) protectLocateSelection.current = false
@@ -4558,10 +4558,10 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         // selects the branch. Only a pattern that cannot show this tip is
         // removed, so spacing and comma formatting survive.
         const globText = focus.glob.length > 0 ? branchGlob : ''
-        const effective = createRequest(PAGE_SIZE, [focus.ref], globText)
+        const effective = createRequest(display.historyInitial, [focus.ref], globText)
         const sameSelection = selectedRefs.length === 1 && selectedRefs[0] === focus.ref
         const stateChanges = !sameSelection || focusedBranch !== focus.ref
-          || branchGlob !== globText || maxCommits !== PAGE_SIZE
+          || branchGlob !== globText || maxCommits !== display.historyInitial
         // The Host already returned the filtered history for this effective
         // query. Applying the cleared filters must not start a second read.
         if (stateChanges) skipQuery.current = queryKey(effective)
@@ -4570,7 +4570,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         setSnapshot(next)
         setFocusedBranch(focus.ref)
         setBranchGlob(globText)
-        setMaxCommits(PAGE_SIZE)
+        setMaxCommits(display.historyInitial)
         setRefFilter(current => {
           const tip = next.commits.find(commit => commit.hash === focus.tip)
           return tip !== undefined && refMatches(tip, current) ? current : 'all'
@@ -4600,7 +4600,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         setLoading(false)
       }
     }
-  }, [read, applyRead, createRequest, focusedBranch, branchGlob, maxCommits, selectedRefs, t])
+  }, [read, applyRead, createRequest, display.historyInitial, focusedBranch, branchGlob, maxCommits, selectedRefs, t])
 
   const refresh = useCallback(() => setReadRevision(current => current + 1), [])
   const waitForRefresh = useCallback(() => new Promise<boolean>(resolve => {
@@ -5068,9 +5068,9 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setBranchMenu(undefined)
     setCommitMenu(undefined)
     setSheet(undefined)
-    const request = createRequest(PAGE_SIZE, [branchRef(branch)], branchGlob, true)
+    const request = createRequest(display.historyInitial, [branchRef(branch)], branchGlob, true)
     void load(request, { locate: generation })
-  }, [branchGlob, cancelGraphRead, createRequest, load])
+  }, [branchGlob, cancelGraphRead, createRequest, display.historyInitial, load])
 
   // Focusing a branch is a read-only navigation: it narrows the query to that
   // exact branch and selects its tip. Nothing is checked out or written.
@@ -5086,7 +5086,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setFocusedBranch(ref)
     setBranchGlob('')
     setRefFilter('all')
-    setMaxCommits(PAGE_SIZE)
+    setMaxCommits(display.historyInitial)
     setViewingFile(undefined)
     setComparison(undefined)
     setShowWorkingTree(false)
@@ -5095,7 +5095,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     pendingScroll.current = branch.hash
     setSelectedHash(branch.hash)
     setSheet(undefined)
-    if (alreadyFocused && maxCommits === PAGE_SIZE) refresh()
+    if (alreadyFocused && maxCommits === display.historyInitial) refresh()
   }
   const clearBranchFocus = () => {
     cancelGraphRead()
@@ -5103,7 +5103,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setSelectedRefs([])
     setStartup('all')
     setBranchGlob('')
-    setMaxCommits(PAGE_SIZE)
+    setMaxCommits(display.historyInitial)
   }
   const toggleBranchFilter = (branch: GitGraphBranch) => {
     const ref = branchRef(branch)
@@ -5116,7 +5116,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setStartup('selected')
     setFocusedBranch(undefined)
     setBranchGlob('')
-    setMaxCommits(PAGE_SIZE)
+    setMaxCommits(display.historyInitial)
     setViewingFile(undefined)
     setComparison(undefined)
   }
@@ -5127,14 +5127,14 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setFocusedBranch(undefined)
     setStartup('selected')
     setBranchGlob(preset.glob)
-    setMaxCommits(PAGE_SIZE)
+    setMaxCommits(display.historyInitial)
     setViewingFile(undefined)
     setComparison(undefined)
     setSheet(undefined)
   }
   const savePreset = (name: string): string | undefined => {
     const trimmed = name.trim()
-    if (trimmed.length === 0 || trimmed.length > 60 || branchGlob.trim().length === 0) {
+    if (!validBranchPreset(trimmed, branchGlob.trim())) {
       return t('filter.presetInvalid')
     }
     setPresets(current => [...current.filter(preset => preset.name !== trimmed), { name: trimmed, glob: branchGlob.trim() }])
@@ -6186,7 +6186,9 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   // Load per-repository display settings once the graph path is known.
   useEffect(() => {
     if (snapshot === undefined || snapshot.path.length === 0) return
-    setDisplay(loadDisplaySettings(snapshot.path))
+    const saved = loadDisplaySettings(snapshot.path)
+    setDisplay(saved)
+    setMaxCommits(saved.historyInitial)
     setSettingsRepo(snapshot.path)
   }, [snapshot?.path])
 
@@ -6219,7 +6221,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setFirstParent(saved.firstParent)
     setPresets(saved.presets)
     setPreferencesRepo(snapshot.path)
-    setMaxCommits(PAGE_SIZE)
   }, [snapshot?.path])
 
   useEffect(() => {
@@ -6318,6 +6319,14 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     invalidateLocate()
     setFindNavigation(current => current + 1)
     setFindIndex(current => (current + delta + count) % count)
+  }
+  const updateFindText = (value: string) => {
+    protectLocateSelection.current = false
+    invalidateLocate()
+    locationSequence.current += 1
+    setFindText(value)
+    setFindIndex(0)
+    setFindNavigation(current => current + 1)
   }
   const closeFind = useCallback(() => {
     setFindOpen(false)
@@ -6426,27 +6435,18 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     return map
   }, [allCommits])
   const selectedChildren = selectedHash === undefined ? [] : childrenByParent.get(selectedHash) ?? []
-  const headAncestorsKnown = snapshot?.head != null && allCommits.some(commit => commit.hash === snapshot.head)
-  const headAncestors = useMemo(() => {
-    const byHash = new Map(allCommits.map(commit => [commit.hash, commit]))
-    const seen = new Set<string>()
-    if (!headAncestorsKnown || snapshot?.head == null) return seen
-    const queue = [snapshot.head]
-    while (queue.length > 0) {
-      const hash = queue.pop()
-      if (hash === undefined || seen.has(hash)) continue
-      const commit = byHash.get(hash)
-      if (commit === undefined) continue
-      seen.add(hash)
-      for (const parent of commit.parents) if (!seen.has(parent)) queue.push(parent)
-    }
-    return seen
-  }, [allCommits, headAncestorsKnown, snapshot?.head])
 
   useEffect(() => () => {
     locateController.current?.abort(); detailController.current?.abort()
   }, [])
-  useEffect(() => { inspectionCache.current.clear() }, [snapshot?.path, readRevision])
+  useEffect(() => { inspectionCache.current.clear() }, [snapshot?.path, snapshot?.head, readRevision])
+  useEffect(() => {
+    // A located row carries ancestry relative to the HEAD at inspection time.
+    locationSequence.current += 1
+    locateController.current?.abort()
+    locatedHash.current = undefined
+    setLocatedRows([])
+  }, [snapshot?.path, snapshot?.head])
   useEffect(() => {
     detailController.current?.abort()
     detailSequence.current += 1
@@ -6691,13 +6691,13 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
                 setSelectedRefs(ref.filter(item => branches?.some(branch => branchRef(branch) === item) === true))
                 setFocusedBranch(undefined); setBranchGlob('')
               }
-              setMaxCommits(PAGE_SIZE)
+              setMaxCommits(display.historyInitial)
             }}
-            onIncludeAll={value => { cancelGraphRead(); setIncludeAll(value); setMaxCommits(PAGE_SIZE) }}
-            onFirstParent={value => { cancelGraphRead(); setFirstParent(value); setMaxCommits(PAGE_SIZE) }}
-            onBranchGlob={value => { cancelGraphRead(); setBranchGlob(value); setStartup(value.trim().length === 0 ? 'all' : 'selected'); setSelectedRefs([]); setFocusedBranch(undefined); setMaxCommits(PAGE_SIZE) }}
+            onIncludeAll={value => { cancelGraphRead(); setIncludeAll(value); setMaxCommits(display.historyInitial) }}
+            onFirstParent={value => { cancelGraphRead(); setFirstParent(value); setMaxCommits(display.historyInitial) }}
+            onBranchGlob={value => { cancelGraphRead(); setBranchGlob(value); setStartup(value.trim().length === 0 ? 'all' : 'selected'); setSelectedRefs([]); setFocusedBranch(undefined); setMaxCommits(display.historyInitial) }}
             onSavePreset={savePreset}
-            onReset={() => { cancelGraphRead(); setRefFilter('all'); setStartup('all'); setSelectedRefs([]); setFocusedBranch(undefined); setIncludeAll(true); setFirstParent(false); setBranchGlob(''); setMaxCommits(PAGE_SIZE) }}
+            onReset={() => { cancelGraphRead(); setRefFilter('all'); setStartup('all'); setSelectedRefs([]); setFocusedBranch(undefined); setIncludeAll(true); setFirstParent(false); setBranchGlob(''); setMaxCommits(display.historyInitial) }}
             onClose={() => setSheet(undefined)} />
         )}
         {sheet === 'settings' && (
@@ -6742,15 +6742,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
 
       {findOpen && (
         <div className={css.findStrip}>
-          <input ref={findInput} className={css.findStripInput} type="search" value={findText} onChange={event => {
-            protectLocateSelection.current = false
-            invalidateLocate()
-            locationSequence.current += 1
-            locateController.current?.abort()
-            setFindText(event.target.value)
-            setFindIndex(0)
-            setFindNavigation(current => current + 1)
-          }} onKeyDown={event => {
+          <input ref={findInput} className={css.findStripInput} type="search" value={findText} onChange={event => updateFindText(event.target.value)} onKeyDown={event => {
             if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
             event.preventDefault()
             if (!findRegex && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/iu.test(findText.trim())) locateExactHash(findText)
@@ -6761,7 +6753,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           <button type="button" className={css.iconButton} aria-pressed={findRegex} title={t('find.regex')} aria-label={t('find.regex')}
             onClick={() => { protectLocateSelection.current = false; invalidateLocate(); setFindRegex(current => !current); setFindIndex(0); setFindNavigation(current => current + 1) }}>.*</button>
           <FindBar count={findMatches.length} index={findMatches.length === 0 ? 0 : findIndex} onPrev={() => findStep(-1)} onNext={() => findStep(1)}
-            onClear={closeFind} />
+            onClear={() => { updateFindText(''); findInput.current?.focus() }} />
         </div>
       )}
       {findOpen && findError !== undefined && <div className={css.error} role="alert">{findError}</div>}
@@ -6948,7 +6940,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
                   <Fragment key={commit.hash}>
                   <CommitRow commit={commit} tabbable={commit.hash === tabbableHash} selected={commit.hash === selectedHash} display={display}
                     findActive={highlighted.has(commit.hash)} findCurrent={findMatches[findIndex]?.hash === commit.hash} onSelect={() => selectCommit(commit.hash)}
-                    dimmed={display.dimNonHeadAncestors && headAncestorsKnown && !headAncestors.has(commit.hash)}
+                    dimmed={display.dimNonHeadAncestors && commit.headAncestor === false}
                     onCompare={() => compareWithSelected(commit.hash)}
                     onCommitMenu={(source, point) => openCommitMenu(commit, source, point)}
                     currentBranch={snapshot.branch} remotes={snapshot.remotes}

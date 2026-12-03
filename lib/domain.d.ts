@@ -22,6 +22,8 @@ export interface GitGraphCommit {
     /** Full commit body, loaded in the same bounded log read for body search. */
     readonly body?: string;
     readonly refs: GitGraphRef[];
+    /** Membership in the pinned HEAD history, when requested by the sidebar. */
+    readonly headAncestor?: boolean;
     readonly isHead: boolean;
 }
 /**
@@ -115,6 +117,7 @@ export interface GitGraphInput {
     /** Free-text search applied to hash, subject, author, email, ref name and date. */
     readonly search?: string;
     /** Include reflog-only commits in the history walk; Git deduplicates them. */
+    readonly headAncestry?: boolean;
     readonly reflog?: boolean;
     readonly sort?: GitGraphSort;
 }

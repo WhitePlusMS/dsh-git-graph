@@ -71,7 +71,7 @@ function parseRef(value: unknown, path: string): GitGraphRef {
 
 function parseCommit(value: unknown, path: string): GitGraphCommit {
   const object = objectAt(value, path)
-  rejectUnknown(object, ['hash', 'parents', 'author', 'email', 'date', 'committerDate', 'subject', 'body', 'refs', 'isHead'], path)
+  rejectUnknown(object, ['hash', 'parents', 'author', 'email', 'date', 'committerDate', 'subject', 'body', 'refs', 'isHead', 'headAncestor'], path)
   return {
     hash: stringAt(object.hash, `${path}.hash`),
     parents: arrayAt(object.parents, `${path}.parents`).map((parent, index) => stringAt(parent, `${path}.parents[${index}]`)),
@@ -82,14 +82,15 @@ function parseCommit(value: unknown, path: string): GitGraphCommit {
     subject: stringAt(object.subject, `${path}.subject`),
     ...(Object.hasOwn(object, 'body') ? { body: stringAt(object.body, `${path}.body`) } : {}),
     refs: arrayAt(object.refs, `${path}.refs`).map((ref, index) => parseRef(ref, `${path}.refs[${index}]`)),
+    ...(object.headAncestor === undefined ? {} : { headAncestor: booleanAt(object.headAncestor, path + '.headAncestor') }),
     isHead: booleanAt(object.isHead, `${path}.isHead`),
   }
 }
 
 function parseInput(value: unknown): GitGraphQuery {
   const object = objectAt(value, '$')
-  rejectUnknown(object, ['maxCommits', 'all', 'firstParent', 'glob', 'branches', 'hiddenRemotes', 'locate', 'search', 'reflog', 'sort'], '$')
-  const result: { maxCommits?: number; all?: boolean; firstParent?: boolean; glob?: string[]; branches?: string[]; hiddenRemotes?: string[]; locate?: true; search?: string; reflog?: boolean; sort?: GitGraphSort } = {}
+  rejectUnknown(object, ['maxCommits', 'all', 'firstParent', 'glob', 'branches', 'hiddenRemotes', 'locate', 'search', 'reflog', 'sort', 'headAncestry'], '$')
+  const result: { maxCommits?: number; all?: boolean; firstParent?: boolean; glob?: string[]; branches?: string[]; hiddenRemotes?: string[]; locate?: true; search?: string; reflog?: boolean; headAncestry?: boolean; sort?: GitGraphSort } = {}
   if (Object.hasOwn(object, 'maxCommits')) result.maxCommits = integerAt(object.maxCommits, '$.maxCommits', 1, MAX_COMMITS)
   if (Object.hasOwn(object, 'all')) result.all = booleanAt(object.all, '$.all')
   if (Object.hasOwn(object, 'firstParent')) result.firstParent = booleanAt(object.firstParent, '$.firstParent')
@@ -108,6 +109,7 @@ function parseInput(value: unknown): GitGraphQuery {
     result.locate = true
   }
   if (Object.hasOwn(object, 'search')) result.search = stringAt(object.search, '$.search')
+  if (Object.hasOwn(object, 'headAncestry')) result.headAncestry = booleanAt(object.headAncestry, '$.headAncestry')
   if (Object.hasOwn(object, 'reflog')) result.reflog = booleanAt(object.reflog, '$.reflog')
   if (Object.hasOwn(object, 'sort')) {
     const sort = stringAt(object.sort, '$.sort')

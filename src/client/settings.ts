@@ -201,7 +201,6 @@ export const DEFAULT_BRANCH_PREFERENCES: GitGraphBranchPreferences = {
 }
 
 const PREFERENCES_PREFIX = 'dsh-git-graph:p:'
-const MAX_PRESETS = 32
 const MAX_PRESET_NAME = 60
 const MAX_GLOB_TEXT = 500
 
@@ -224,6 +223,11 @@ function refList(value: unknown): string[] {
   return result
 }
 
+export function validBranchPreset(name: string, glob: string): boolean {
+  return name.length > 0 && name.length <= MAX_PRESET_NAME && !/[\r\n\u0000]/u.test(name)
+    && glob.length > 0 && glob.length <= MAX_GLOB_TEXT && !glob.includes('\u0000')
+}
+
 function presetList(value: unknown): GitGraphBranchPreset[] {
   if (!Array.isArray(value)) return []
   const result: GitGraphBranchPreset[] = []
@@ -234,12 +238,10 @@ function presetList(value: unknown): GitGraphBranchPreset[] {
     if (typeof raw.name !== 'string' || typeof raw.glob !== 'string') continue
     const name = raw.name.trim()
     const glob = raw.glob.trim()
-    if (name.length === 0 || name.length > MAX_PRESET_NAME || /[\r\n\u0000]/u.test(name)) continue
-    if (glob.length === 0 || glob.length > MAX_GLOB_TEXT || glob.includes('\u0000')) continue
+    if (!validBranchPreset(name, glob)) continue
     if (names.has(name)) continue
     names.add(name)
     result.push({ name, glob })
-    if (result.length >= MAX_PRESETS) break
   }
   return result
 }
