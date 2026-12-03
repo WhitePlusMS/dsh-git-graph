@@ -65,8 +65,28 @@ export async function checkRepositoryPaging({ page, graph, frontend, frontendPat
       await graph.getByRole('button',{name:'重置筛选',exact:true}).click()
       await page.keyboard.press('Escape')
       await ready(initial)
-      await graph.getByRole('button',{name:'刷新',exact:true}).click()
+      const [request] = await Promise.all([
+        page.waitForRequest('**/api/gitGraph/read'),
+        graph.getByRole('button', { name: '刷新', exact: true }).click(),
+      ])
+      // Inspect the plugin's scoped argument inside the DSH transport envelope.
+      const scopes = []
+      JSON.parse(request.postData(), (_key, value) => {
+        if (value?.input && Object.hasOwn(value, 'repository')) scopes.push(value)
+        return value
+      })
+      assert.equal(scopes.length, 1)
+      const [scoped] = scopes
+      assert.equal(scoped?.repository, 'ws:' + path)
+      assert.equal(scoped.input.maxCommits, initial)
+      const response = await request.response()
+      assert.ok(response?.ok(), 'toolbar refresh must receive a successful graph response')
+      assert.equal(await response.finished(), null)
       await ready(initial)
+      const visibleHead = await graph.locator('[data-head=true][data-commit-hash]').getAttribute('data-commit-hash')
+      assert.equal(visibleHead, tip)
+      observations.at(-1).refresh = { repository: scoped.repository, maxCommits: scoped.input.maxCommits, head: visibleHead, rows: await rows.count() }
+      writeFileSync(join(output,'repository-paging.json'),JSON.stringify(observations,null,2))
     }
     const endpoint = '**/api/gitGraph/read'
     const fullPage = request => /"maxCommits"\s*:\s*200\b/u.test(request.postData() ?? '')

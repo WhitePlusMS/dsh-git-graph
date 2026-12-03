@@ -139,7 +139,7 @@ try {
   results.push(...browser.results)
   const after=snapshot()
   const unchanged=before===after
-  results.push({id:'git-unchanged',passed:unchanged,snapshotSha256:digest(before),afterSha256:digest(after)})
+  results.push({id:'git-unchanged',passed:unchanged,comparedPaths:['control-main','control-main/modules/child'],snapshotSha256:digest(before),afterSha256:digest(after)})
   const host=await readFile(log,'utf8')
   results.push({id:'host-registered',passed:/git-graph.*(?:Host service|registered)/iu.test(host)})
   }
