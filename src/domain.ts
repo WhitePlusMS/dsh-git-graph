@@ -418,8 +418,8 @@ export interface GitGraphActiveReplay extends GitGraphReplayTarget {
 export type GitGraphStashTarget = Pick<GitGraphStash, 'selector' | 'hash'>
 export interface GitGraphRemoteSettings {
   readonly stash: {
-    readonly branchFromStash: boolean; readonly applyStash: boolean; readonly copyName: boolean; readonly copyHash: boolean
-    readonly applyIndex: boolean; readonly save: boolean; readonly includeUntracked: boolean }
+    readonly branchFromStash: boolean; readonly popStash: boolean; readonly applyStash: boolean; readonly copyName: boolean; readonly copyHash: boolean
+    readonly popIndex: boolean; readonly applyIndex: boolean; readonly save: boolean; readonly includeUntracked: boolean }
   readonly replay: { readonly cherryPick: boolean; readonly revert: boolean; readonly recordOrigin: boolean; readonly noCommit: boolean }
   readonly activeReplay?: GitGraphActiveReplay
   readonly merge: { readonly noFastForward: boolean; readonly squash: boolean; readonly noCommit: boolean
@@ -444,7 +444,7 @@ export interface GitGraphRemoteSettings {
 }
 export type GitGraphRemoteAction =
   | ({ readonly action: 'branchFromStash'; readonly branch: string } & GitGraphStashTarget)
-  | ({ readonly action: 'applyStash'; readonly reinstateIndex: boolean } & GitGraphStashTarget)
+  | ({ readonly action: 'applyStash' | 'popStash'; readonly reinstateIndex: boolean } & GitGraphStashTarget)
   | { readonly action: 'pushStash'; readonly message: string; readonly includeUntracked: boolean }
   | ({ readonly action: 'cherryPick'; readonly recordOrigin: boolean; readonly noCommit: boolean; readonly parentIndex: number } & GitGraphReplayTarget)
   | ({ readonly action: 'revert'; readonly parentIndex: number } & GitGraphReplayTarget)

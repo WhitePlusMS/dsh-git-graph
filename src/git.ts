@@ -2247,7 +2247,7 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
     readActiveIntegration(ctx, root, signal),
     checkoutGit(ctx, root, ['remote'], signal),
     checkoutGit(ctx, root, ['config', '--local', '--null', '--get-regexp', '^remote\\..*\\.(url|pushurl)$'], signal, [0, 1]),
-    checkoutGit(ctx, root, ['config', '--null', '--type=bool', '--get-regexp', '^git-graph\\.(repository\\.fetchandprune(tags)?|dialog\\.[aA]pply[Ss]tash\\.reinstateindex|dialog\\.[sS]tash[Uu]ncommitted[Cc]hanges\\.includeuntracked|dialog\\.[cC]herry[Pp]ick\\.(recordorigin|nocommit)|dialog\\.merge\\.(nofastforward|squashcommits|nocommit)|dialog\\.[pP]ull[Bb]ranch\\.(nofastforward|squashcommits)|dialog\\.[fF]etch[rR]emote\\.prune(tags)?|dialog\\.[fF]etch[Ii]nto[Ll]ocal[Bb]ranch\\.forcefetch|[cC]ontext[Mm]enu[Aa]ctions[Vv]isibility\\.(stash\\.(apply|createbranch|copyname|copyhash)|[uU]ncommitted[Cc]hanges\\.stash|[rR]emote[Bb]ranch\\.(fetch|pull|merge)|branch\\.(push|merge)|commit\\.(merge|cherrypick|revert)))$'], signal, [0, 1]),
+    checkoutGit(ctx, root, ['config', '--null', '--type=bool', '--get-regexp', '^git-graph\\.(repository\\.fetchandprune(tags)?|dialog\\.([aA]pply|[pP]op)[Ss]tash\\.reinstateindex|dialog\\.[sS]tash[Uu]ncommitted[Cc]hanges\\.includeuntracked|dialog\\.[cC]herry[Pp]ick\\.(recordorigin|nocommit)|dialog\\.merge\\.(nofastforward|squashcommits|nocommit)|dialog\\.[pP]ull[Bb]ranch\\.(nofastforward|squashcommits)|dialog\\.[fF]etch[rR]emote\\.prune(tags)?|dialog\\.[fF]etch[Ii]nto[Ll]ocal[Bb]ranch\\.forcefetch|[cC]ontext[Mm]enu[Aa]ctions[Vv]isibility\\.(stash\\.(apply|pop|createbranch|copyname|copyhash)|[uU]ncommitted[Cc]hanges\\.stash|[rR]emote[Bb]ranch\\.(fetch|pull|merge)|branch\\.(push|merge)|commit\\.(merge|cherrypick|revert)))$'], signal, [0, 1]),
     checkoutGit(ctx, root, ['config', '--null', '--includes', '--get-regexp', '^(branch\\..*\\.(pushremote|remote)|remote\\.pushdefault)$'], signal, [0, 1]),
   ])
   const entries = (output: string) => new Map(output.split('\0').filter(Boolean).map(record => {
@@ -2271,9 +2271,11 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
     ...active,
     stash: {
       branchFromStash: flags.get('git-graph.contextmenuactionsvisibility.stash.createbranch') ?? true,
+      popStash: flags.get('git-graph.contextmenuactionsvisibility.stash.pop') ?? true,
       applyStash: flags.get('git-graph.contextmenuactionsvisibility.stash.apply') ?? true,
       copyName: flags.get('git-graph.contextmenuactionsvisibility.stash.copyname') ?? true,
       copyHash: flags.get('git-graph.contextmenuactionsvisibility.stash.copyhash') ?? true,
+      popIndex: flags.get('git-graph.dialog.popstash.reinstateindex') ?? false,
       applyIndex: flags.get('git-graph.dialog.applystash.reinstateindex') ?? false,
       save: flags.get('git-graph.contextmenuactionsvisibility.uncommittedchanges.stash') ?? true,
       includeUntracked: flags.get('git-graph.dialog.stashuncommittedchanges.includeuntracked') ?? true,
@@ -2449,8 +2451,11 @@ export async function runRemoteOperation(ctx: Context, root: string, input: GitG
     signal.throwIfAborted()
     const writing = AbortSignal.timeout(120_000)
     const args = input.action === 'branchFromStash' ? ['branch', input.branch, input.selector]
-      : ['apply', ...(input.reinstateIndex ? ['--index'] : []), input.hash]
-    await checkoutGit(ctx, root, ['stash', ...args], writing)
+      : [input.action === 'applyStash' ? 'apply' : 'pop', ...(input.reinstateIndex ? ['--index'] : []),
+        input.action === 'applyStash' ? input.hash : input.selector]
+    // Git reports merge conflicts on stdout and keeps the stash on an unsuccessful pop.
+    const result = await checkoutGit(ctx, root, ['stash', ...args], writing, [0, 1])
+    if (result.exitCode !== 0) throw new GitGraphError([result.stderr.trim(), result.stdout.trim()].filter(Boolean).join('\n') || 'Stash 操作失败')
     return readRemoteSettings(ctx, root, writing)
   }
   if (input.action === 'pushStash') {

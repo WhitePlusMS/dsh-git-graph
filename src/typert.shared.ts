@@ -423,6 +423,7 @@ const remoteActionSchema: TypertSchema<GitGraphRemoteAction> = { parse(value) {
       if (!localBranchRefFromName(branch)) return fail('branch', 'a valid branch name')
       return { action, ...stashTarget(o), branch }
     }
+    case 'popStash':
     case 'applyStash':
       rejectUnknown(o, ['action', 'selector', 'hash', 'reinstateIndex'], '$')
       return { action, ...stashTarget(o), reinstateIndex: booleanAt(o.reinstateIndex, 'reinstateIndex') }
@@ -495,10 +496,12 @@ const remoteSettingsSchema: TypertSchema<GitGraphRemoteSettings> = { parse(value
     return { branch: nullableStringAt(item.branch, 'branch'), remote: stringAt(item.remote, 'remote') }
   })
   const stashFlags = objectAt(o.stash, 'stash')
-  rejectUnknown(stashFlags, ['applyStash', 'copyName', 'branchFromStash', 'copyHash', 'applyIndex', 'save', 'includeUntracked'], 'stash')
+  rejectUnknown(stashFlags, ['applyStash', 'copyName', 'popStash', 'branchFromStash', 'copyHash', 'applyIndex', 'popIndex', 'save', 'includeUntracked'], 'stash')
   const stash = {
     branchFromStash: booleanAt(stashFlags.branchFromStash, 'branchFromStash'),
+    popStash: booleanAt(stashFlags.popStash, 'popStash'),
     applyStash: booleanAt(stashFlags.applyStash, 'applyStash'), copyName: booleanAt(stashFlags.copyName, 'copyName'),
+    popIndex: booleanAt(stashFlags.popIndex, 'popIndex'),
     copyHash: booleanAt(stashFlags.copyHash, 'copyHash'), applyIndex: booleanAt(stashFlags.applyIndex, 'applyIndex'),
     save: booleanAt(stashFlags.save, 'save'), includeUntracked: booleanAt(stashFlags.includeUntracked, 'includeUntracked') }
   const flags = objectAt(o.replay, 'replay')

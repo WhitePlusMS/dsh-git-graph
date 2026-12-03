@@ -6692,7 +6692,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     && !(selectedBranch.kind === 'local' && selectedBranch.name === snapshot?.branch) ? selectedBranch : undefined
   const activeMerge = remoteControls.settings?.activeMerge
   const replay = remoteControls.settings?.activeReplay
-  const stashActions = ['applyStash', 'branchFromStash', 'copyName', 'copyHash'] as const
+  const stashActions = ['applyStash', 'branchFromStash', 'popStash', 'copyName', 'copyHash'] as const
   const openStashMenu = (event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) => {
     if (!('clientX' in event) && event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
     if (!(event.target instanceof Element)) return

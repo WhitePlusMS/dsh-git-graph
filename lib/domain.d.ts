@@ -337,9 +337,11 @@ export type GitGraphStashTarget = Pick<GitGraphStash, 'selector' | 'hash'>;
 export interface GitGraphRemoteSettings {
     readonly stash: {
         readonly branchFromStash: boolean;
+        readonly popStash: boolean;
         readonly applyStash: boolean;
         readonly copyName: boolean;
         readonly copyHash: boolean;
+        readonly popIndex: boolean;
         readonly applyIndex: boolean;
         readonly save: boolean;
         readonly includeUntracked: boolean;
@@ -387,7 +389,7 @@ export type GitGraphRemoteAction = ({
     readonly action: 'branchFromStash';
     readonly branch: string;
 } & GitGraphStashTarget) | ({
-    readonly action: 'applyStash';
+    readonly action: 'applyStash' | 'popStash';
     readonly reinstateIndex: boolean;
 } & GitGraphStashTarget) | {
     readonly action: 'pushStash';
