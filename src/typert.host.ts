@@ -19,6 +19,7 @@ const hostCommitSchema = z.object({
   body: z.string().optional(),
   refs: z.array(hostRefSchema),
   isHead: z.boolean(),
+  headAncestor: z.boolean().optional(),
 }).strict()
 
 /** One local or remote-tracking branch tip listed in every snapshot. */
@@ -34,6 +35,7 @@ const hostQuerySchema = z.object({
   maxCommits: z.number().int().min(1).max(MAX_COMMITS).optional(),
   all: z.boolean().optional(),
   firstParent: z.boolean().optional(),
+  headAncestry: z.boolean().optional(),
   glob: z.array(z.string()).max(MAX_BRANCH_FILTER).optional(),
   // Exact branch focus: the sidebar sends the selected branch name, so the
   // Host request boundary must accept it instead of rejecting an unknown key.

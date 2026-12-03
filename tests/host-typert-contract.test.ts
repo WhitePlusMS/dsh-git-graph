@@ -112,6 +112,15 @@ describe('gitGraph/read boundary contract', () => {
     }
   })
 
+  it('passes opt-in Git ancestry through both strict gateway codecs', async () => {
+    const { request, result } = readBoundary()
+    expect(() => request.parse({ repository: null, input: { headAncestry: true } })).not.toThrow()
+    const snapshot = await loadGitGraph(ctx, { path: repo, headAncestry: true }, { signal })
+    expect(snapshot.commits.find(row => row.hash === featureCommit)?.headAncestor).toBe(false)
+    expect(snapshot.commits.find(row => row.hash === mainCommit)?.headAncestor).toBe(true)
+    expect(() => result.encode(snapshot, () => null)).not.toThrow()
+  })
+
   it('accepts only the strict locate intent', () => {
     const { request } = readBoundary()
     expect(() => request.parse({ repository: null, input: { branches: ['refs/heads/feature'], locate: true } })).not.toThrow()

@@ -4,6 +4,10 @@ import assert from 'node:assert/strict'
 export async function checkSidebarState({ test, expect, git, deepRepository, deepTitle }) {
   await test('find-clear-and-focus', async ({ graph, page }) => {
     const toggle = graph.getByRole('button', { name: '查找', exact: true })
+    await toggle.focus()
+    await page.keyboard.press('Control+Shift+F')
+    await graph.locator('[data-settings-panel]').waitFor()
+    await page.keyboard.press('Escape')
     await toggle.click()
     const input = graph.getByRole('searchbox')
     await input.fill('feature')

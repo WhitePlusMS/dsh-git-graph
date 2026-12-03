@@ -4404,8 +4404,14 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     finish?.(applied)
   }, [])
 
-  const applySnapshot = useCallback((value: GitGraphSnapshot, preferredHash?: string) => {
-    const firstRead = loadedPath.current !== value.path
+  const applySnapshot = useCallback((result: GitGraphSnapshot, preferredHash?: string) => {
+    const firstRead = loadedPath.current !== result.path
+    // The first response identifies the repository. Apply its saved page size
+    // before painting, while the request using its saved filters is pending.
+    const limit = firstRead ? loadDisplaySettings(result.path).historyInitial : result.commits.length
+    const value = result.commits.length > limit
+      ? { ...result, commits: result.commits.slice(0, limit), hasMore: true }
+      : result
     loadedPath.current = value.path
     setSnapshot(value)
     const preferred = preferredHash
@@ -6348,8 +6354,12 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         || tagPushDialog !== undefined || renameDialog !== undefined) return
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
         event.preventDefault()
-        setFindOpen(true)
-        findInput.current?.focus()
+        if (event.shiftKey) {
+          section.querySelector<HTMLButtonElement>('[data-settings-trigger]')?.click()
+        } else {
+          setFindOpen(true)
+          findInput.current?.focus()
+        }
         return
       }
       const target = event.target
