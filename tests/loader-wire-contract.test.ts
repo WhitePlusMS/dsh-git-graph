@@ -126,6 +126,8 @@ beforeAll(() => {
   // A real local module to give `repositories` something to report.
   for (const dir of [repo, moduleSource]) {
     git(dir, ['init', '-q', '-b', 'main'])
+    git(dir, ['config', 'user.name', 'Git Graph Fixture'])
+    git(dir, ['config', 'user.email', 'fixture@example.invalid'])
     writeFileSync(join(dir, 'keep.txt'), 'module\n')
     git(dir, ['add', '.'])
     commit(dir, 'module base')
