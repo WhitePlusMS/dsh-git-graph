@@ -2,6 +2,12 @@
 
 2026-11-28 复核。DSH 插件基线是 [v0.7.2](https://github.com/WhitePlusMS/dsh-git-graph/releases/tag/v0.7.2)，本地 `master` 的后续提交 `77ab93b` 只更新安装文档。参考项目是 [mhutchie 的 VS Code Git Graph v1.30.0](https://github.com/mhutchie/vscode-git-graph/releases/tag/v1.30.0)，扩展 ID 为 `mhutchie.git-graph`。旧版分析见 [v0.6.2 对照和 v0.5.3 历史快照](https://github.com/WhitePlusMS/dsh-git-graph/blob/77ab93b3228befeb7c910aba6b90b41aec4d247c/docs/FEATURE_GAP_VS_VSCODE.md)。
 
+## 已集成的 Stash 写操作及提交说明工单链接
+
+- 在「未提交变更」行的右键菜单保存 Stash，可填写说明、包含未跟踪文件。Stash 行、标签和图节点提供应用、创建分支、弹出、丢弃与复制操作。Apply 和 Pop 分别读取恢复索引的默认值。确认时核对完整对象和栈位置；Pop 冲突时 Git 保留原条目与冲突索引。
+- 设置中的工单链接可针对当前仓库设置，也可用于当前浏览器同一 DSH Web 来源的全部仓库。提交标题、正文和附注 Tag 的说明按规则显示链接，单击打开，右键可打开或复制 URL。浏览器仅打开绝对 HTTP(S) 目标。
+- 原版对照以同一上游提交为准。[操作菜单](https://github.com/mhutchie/vscode-git-graph/blob/881a9e613045bacbbadf8940f6b6c5b8bd699335/web/main.ts) · [Git 数据源](https://github.com/mhutchie/vscode-git-graph/blob/881a9e613045bacbbadf8940f6b6c5b8bd699335/src/dataSource.ts)
+
 ## 阶段 10.3 · 拣选与还原提交
 
 提交行右键菜单中，「拣选提交」「还原提交」位于检出之后、合并之前。普通还原仅需确认；拣选提供「记录来源」「暂不提交」。合并提交按原始父节点次序列出短 Hash 和已加载的提交说明，默认主线 1。选中的父节点序号以 Git 的 1 基索引传递。菜单可见性、拣选选项默认值以及提交签名沿用参考配置名称，由 DSH 从 Git 配置读取。

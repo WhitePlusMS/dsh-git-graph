@@ -247,6 +247,8 @@ function outputOf(handle: SubprocessHandle, stream: 'stdout' | 'stderr'): string
 }
 
 interface GitRunOptions {
+  /** Stash push generates its own pathspecs when cleaning untracked files. */
+  readonly nativePathspecs?: boolean
   /** Explicit signing-capable operations use the user's Git signing configuration. */
   readonly allowSigning?: boolean
   /** Fetch and remote prune also support Git’s native HTTP and git transports. */
@@ -284,7 +286,7 @@ async function runGitWithOptions<T>(
     const spec: SubprocessSpawnSpec = {
       // The protocol allowlist also blocks transport on Git versions that do not
       // honor GIT_NO_LAZY_FETCH. Keep read commands local, including in partial clones.
-      argv: ['git', '--no-pager', '--no-optional-locks', '--literal-pathspecs',
+      argv: ['git', '--no-pager', '--no-optional-locks', ...(options.nativePathspecs ? [] : ['--literal-pathspecs']),
         '-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false', '-c', 'diff.suppressBlankEmpty=false',
         // Ordinary writes must never start an interactive/configured tag signature.
         ...(options.allowSigning === true
@@ -295,6 +297,7 @@ async function runGitWithOptions<T>(
       // DSH strips inherited GIT_CONFIG_KEY_n entries, so ignore their surviving count.
       env: {
         ...GIT_LOCAL_ENV,
+        ...(options.nativePathspecs ? { GIT_LITERAL_PATHSPECS: undefined } : {}),
         GIT_CONFIG_COUNT: '0',
         GIT_NO_LAZY_FETCH: '1',
         // Reads stay strictly local. Only explicit UI network operations are
@@ -739,7 +742,7 @@ export async function loadGitGraph(
   const parsed = baseHistory.map(commit => {
     const selector = stashLabels.get(commit.hash)
     if (selector === undefined || commit.refs.some(ref => ref.kind === 'stash' && ref.name === selector)) return commit
-    return { ...commit, refs: [...commit.refs, { kind: 'stash' as const, name: selector }] }
+    return { ...commit, refs: [...commit.refs.filter(ref => ref.kind !== 'stash'), { kind: 'stash' as const, name: selector }] }
   })
   // The exact branch tip is the authority for its own search and glob. Resolve
   // both against this one snapshot instead of keeping a judgement made for an
@@ -2244,8 +2247,8 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
     readActiveIntegration(ctx, root, signal),
     checkoutGit(ctx, root, ['remote'], signal),
     checkoutGit(ctx, root, ['config', '--local', '--null', '--get-regexp', '^remote\\..*\\.(url|pushurl)$'], signal, [0, 1]),
-    checkoutGit(ctx, root, ['config', '--null', '--type=bool', '--get-regexp', '^git-graph\\.(repository\\.fetchandprune(tags)?|dialog\\.[cC]herry[Pp]ick\\.(recordorigin|nocommit)|dialog\\.merge\\.(nofastforward|squashcommits|nocommit)|dialog\\.[pP]ull[Bb]ranch\\.(nofastforward|squashcommits)|dialog\\.[fF]etch[rR]emote\\.prune(tags)?|dialog\\.[fF]etch[Ii]nto[Ll]ocal[Bb]ranch\\.forcefetch|[cC]ontext[Mm]enu[Aa]ctions[Vv]isibility\\.([rR]emote[Bb]ranch\\.(fetch|pull|merge)|branch\\.(push|merge)|commit\\.(merge|cherrypick|revert)))$'], signal, [0, 1]),
-    checkoutGit(ctx, root, ['config', '--null', '--includes', '--get-regexp', '^(branch\\..*\\.(pushremote|remote)|remote\\.pushdefault)$'], signal, [0, 1]),
+    checkoutGit(ctx, root, ['config', '--null', '--type=bool', '--get-regexp', '^git-graph\\.(repository\\.fetchandprune(tags)?|dialog\\.([aA]pply|[pP]op)[Ss]tash\\.reinstateindex|dialog\\.[sS]tash[Uu]ncommitted[Cc]hanges\\.includeuntracked|dialog\\.[cC]herry[Pp]ick\\.(recordorigin|nocommit)|dialog\\.merge\\.(nofastforward|squashcommits|nocommit)|dialog\\.[pP]ull[Bb]ranch\\.(nofastforward|squashcommits)|dialog\\.[fF]etch[rR]emote\\.prune(tags)?|dialog\\.[fF]etch[Ii]nto[Ll]ocal[Bb]ranch\\.forcefetch|[cC]ontext[Mm]enu[Aa]ctions[Vv]isibility\\.(stash\\.(apply|drop|pop|createbranch|copyname|copyhash)|[uU]ncommitted[Cc]hanges\\.stash|[rR]emote[Bb]ranch\\.(fetch|pull|merge)|branch\\.(push|merge)|commit\\.(merge|cherrypick|revert)))$'], signal, [0, 1]),
+    checkoutGit(ctx, root, ['config', '--null', '--includes', '--get-regexp', '^(branch\\..*\\.(pushremote|remote)|remote\\.pushdefault|git-graph\\.dialog\\.general\\.referenceinputspacesubstitution)$'], signal, [0, 1]),
   ])
   const entries = (output: string) => new Map(output.split('\0').filter(Boolean).map(record => {
     const split = record.indexOf('\n')
@@ -2255,6 +2258,7 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
   const flags = new Map([...entries(preferences.stdout)].map(([key, value]) => [key.toLowerCase(), value === 'true']))
   const remoteNames = names.stdout.split(/\r?\n/u).filter(Boolean)
   const configured = entries(pushConfig.stdout)
+  const substitution = configured.get('git-graph.dialog.general.referenceinputspacesubstitution')
   const pushDefaults: { branch: string | null; remote: string }[] = []
   const defaultRemote = [configured.get('remote.pushdefault'), 'origin', remoteNames[0]].find(name => name && remoteNames.includes(name))
   if (defaultRemote) pushDefaults.push({ branch: null, remote: defaultRemote })
@@ -2266,6 +2270,19 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
   }
   return {
     ...active,
+    stash: {
+      branchFromStash: flags.get('git-graph.contextmenuactionsvisibility.stash.createbranch') ?? true,
+      popStash: flags.get('git-graph.contextmenuactionsvisibility.stash.pop') ?? true,
+      spaceSubstitution: substitution === 'Hyphen' ? '-' : substitution === 'Underscore' ? '_' : null,
+      dropStash: flags.get('git-graph.contextmenuactionsvisibility.stash.drop') ?? true,
+      applyStash: flags.get('git-graph.contextmenuactionsvisibility.stash.apply') ?? true,
+      copyName: flags.get('git-graph.contextmenuactionsvisibility.stash.copyname') ?? true,
+      copyHash: flags.get('git-graph.contextmenuactionsvisibility.stash.copyhash') ?? true,
+      popIndex: flags.get('git-graph.dialog.popstash.reinstateindex') ?? false,
+      applyIndex: flags.get('git-graph.dialog.applystash.reinstateindex') ?? false,
+      save: flags.get('git-graph.contextmenuactionsvisibility.uncommittedchanges.stash') ?? true,
+      includeUntracked: flags.get('git-graph.dialog.stashuncommittedchanges.includeuntracked') ?? true,
+    },
     replay: { cherryPick: flags.get('git-graph.contextmenuactionsvisibility.commit.cherrypick') ?? true,
       revert: flags.get('git-graph.contextmenuactionsvisibility.commit.revert') ?? true,
       recordOrigin: flags.get('git-graph.dialog.cherrypick.recordorigin') ?? false,
@@ -2430,6 +2447,33 @@ export async function runRemoteOperation(ctx: Context, root: string, input: GitG
   signal: AbortSignal): Promise<GitGraphRemoteSettings> {
   const current = await readRemoteSettings(ctx, root, signal)
   if (input.action === 'list') return current
+  if ('selector' in input) {
+    // Reflog positions can be renumbered while the confirmation is open.
+    const selected = await checkoutGit(ctx, root, ['rev-parse', '--verify', '--quiet', input.selector], signal, [0, 1])
+    if (selected.stdout.trim() !== input.hash) throw new GitGraphError('Stash 栈已变化，请刷新后重新选择条目')
+    signal.throwIfAborted()
+    const writing = AbortSignal.timeout(120_000)
+    let args: string[]
+    switch (input.action) {
+      case 'dropStash': args = ['drop', input.selector]; break
+      case 'branchFromStash': args = ['branch', input.branch, input.selector]; break
+      case 'applyStash': args = ['apply', ...(input.reinstateIndex ? ['--index'] : []), input.hash]; break
+      case 'popStash': args = ['pop', ...(input.reinstateIndex ? ['--index'] : []), input.selector]; break
+    }
+    // Git reports merge conflicts on stdout and keeps the stash on an unsuccessful pop.
+    const result = await checkoutGit(ctx, root, ['stash', ...args], writing, [0, 1])
+    if (result.exitCode !== 0) throw new GitGraphError([result.stderr.trim(), result.stdout.trim()].filter(Boolean).join('\n') || 'Stash 操作失败')
+    return readRemoteSettings(ctx, root, writing)
+  }
+  if (input.action === 'pushStash') {
+    const args = ['stash', 'push']
+    if (input.includeUntracked) args.push('--include-untracked')
+    if (input.message !== '') args.push('--message', input.message)
+    signal.throwIfAborted()
+    const writing = AbortSignal.timeout(120_000)
+    await checkoutGit(ctx, root, args, writing, [0], { nativePathspecs: input.includeUntracked })
+    return readRemoteSettings(ctx, root, writing)
+  }
   if (input.action === 'cherryPick' || input.action === 'revert') {
     const hash = input.commitHash
     if (!COMMIT_HASH_PATTERN.test(hash) || (await checkoutGit(ctx, root, ['cat-file', '-t', hash], signal)).stdout.trim() !== 'commit')
