@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { checkRepositoryPaging } from './repository-paging.mjs'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -73,7 +74,26 @@ export async function checkPullBranch({ page, graph, frontend, frontendPath, bac
     writeFileSync(side, 'worktree version')
     const staged = git(frontend, 'ls-files', '--stage', 'independent.txt')
     await open()
+    const writes = []
+    const record = request => {
+      if (request.url().endsWith('/api/gitGraph/remoteOperation') && /"(?:pullBranch|fetch|fetchAll)"/u.test(request.postData() ?? '')) writes.push(request.postData())
+    }
+    page.on('request', record)
+    const delayed = Promise.withResolvers()
+    await page.route('**/api/gitGraph/read', route => delayed.resolve(route), { times: 1 })
     await dialog.getByRole('button', { name: '确认拉取' }).press('Enter')
+    const intercepted = await Promise.race([delayed.promise, page.waitForTimeout(30000).then(() => { throw Error('Missing graph refresh after Pull') })])
+    assert.equal(head(), next)
+    assert.equal(await graph.locator('[data-pull-result]').count(), 0)
+    await intercepted.abort('failed')
+    const status = graph.locator('[data-pull-result]')
+    await status.getByText(/拉取已完成，图谱刷新失败/u).waitFor()
+    await status.getByRole('button', { name: '重试刷新' }).click()
+    await graph.locator('[data-commit-hash="' + next + '"][data-head=true]').waitFor()
+    await status.getByRole('button', { name: '重试刷新' }).waitFor({state:'hidden'})
+    assert.equal(writes.length, 1)
+    assert.match(writes[0], /"pullBranch"/u)
+    page.off('request', record)
     await success(/拉取完成：/u)
     assert.equal(head(), next)
     assert.equal(readFileSync(file, 'utf8'), 'advance from remote')
@@ -147,4 +167,5 @@ export async function checkPullBranch({ page, graph, frontend, frontendPath, bac
     git(frontend, 'config', '--unset', 'pull.ff')
     if (git(frontend, 'config', '--local', '--list').includes('pull.rebase=')) git(frontend, 'config', '--unset', 'pull.rebase')
   }
+  await checkRepositoryPaging({ page, graph, frontend, frontendPath, backend, git, select, output })
 }

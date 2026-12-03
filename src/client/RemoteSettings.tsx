@@ -54,7 +54,7 @@ export function useGraphDialog() {
 }
 export type RemoteReader = (input: GitGraphRemoteAction, signal: AbortSignal) => Promise<RemoteResult<GitGraphRemoteSettings>>
 
-export function useRemoteSettings(reader: RemoteReader | undefined, ready: boolean, revision: number, refresh: () => Promise<boolean>, settingsOpen: boolean) {
+export function useRemoteSettings(reader: RemoteReader | undefined, ready: boolean, revision: number, refresh: () => Promise<boolean>, settingsOpen: boolean, setPullRefreshFailed: (failed: boolean) => void) {
   const [settings, setSettings] = useState<GitGraphRemoteSettings>()
   const [mergeResult, setMergeResult] = useState<GitGraphRemoteSettings['mergeResult']>()
   const [pullResult, setPullResult] = useState<GitGraphRemoteSettings['pullResult']>()
@@ -100,7 +100,10 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
       if (!controller.signal.aborted) {
         // Pull moves visible branch labels. Publish its outcome only once those labels are current.
         const refreshed = refresh()
-        if (branchAction && branchAction !== 'fetchBranch' && branchAction !== 'pushBranch') await refreshed
+        if (branchAction && branchAction !== 'fetchBranch' && branchAction !== 'pushBranch') {
+          const applied = await refreshed
+          if (completed && branchAction === 'pullBranch' && !controller.signal.aborted) setPullRefreshFailed(!applied)
+        }
         if (!controller.signal.aborted) {
           if (completed) { setSettings(completed); setPullResult(completed.pullResult); setMergeResult(completed.mergeResult) }
           if (failure !== undefined) { setDismissed(false); setError({ message: failure, branchAction }) }
@@ -110,7 +113,7 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
       writer.current = undefined
     }
     return completed !== undefined && !controller.signal.aborted
-  }, [reader, refresh])
+  }, [reader, refresh, setPullRefreshFailed])
   return { settings, mergeResult, clearMergeResult: () => setMergeResult(undefined), pullResult, clearPullResult: () => setPullResult(undefined), pending: operation !== undefined, operation, error, run, dismissed, dismiss: () => { setDismissed(true); setError(undefined) } }
 }
 

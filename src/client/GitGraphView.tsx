@@ -4404,7 +4404,9 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     finish?.(applied)
   }, [])
 
+  const [pullRefreshFailed, setPullRefreshFailed] = useState(false)
   const applySnapshot = useCallback((result: GitGraphSnapshot, preferredHash?: string) => {
+    setPullRefreshFailed(false)
     const firstRead = loadedPath.current !== result.path
     // The first response identifies the repository. Apply its saved page size
     // before painting, while the request using its saved filters is pending.
@@ -4619,7 +4621,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     refresh()
   }), [refresh])
   const remoteControls = useRemoteSettings(remoteOperation, snapshot !== undefined && snapshot.state !== 'not-git',
-    readRevision, waitForRefresh, sheet === 'settings')
+    readRevision, waitForRefresh, sheet === 'settings', setPullRefreshFailed)
   const refreshAll = () => { refreshRepositories(); refresh() }
 
   useLayoutEffect(() => {
@@ -6776,7 +6778,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       <div className={css.body}>
         {listingError !== undefined && <div className={css.error} role="status">{t('repository.error', { message: listingError })}
           <button type="button" className={css.secondaryButton} onClick={refreshRepositories}>{t('common.retry')}</button></div>}
-        {error !== undefined && <div className={css.error} role="alert">{t('error.graph', { message: error })}<button type="button" className={css.secondaryButton} onClick={() => void refresh()} disabled={loading}>{t('common.retry')}</button></div>}
+        {error !== undefined && !(remoteControls.pullResult && pullRefreshFailed) && <div className={css.error} role="alert">{t('error.graph', { message: error })}<button type="button" className={css.secondaryButton} onClick={() => void refresh()} disabled={loading}>{t('common.retry')}</button></div>}
         {externalOpenError !== undefined && <div className={css.error} role="alert" data-external-open-error>{externalOpenError}
           <button type="button" className={css.secondaryButton} onClick={() => setExternalOpenError(undefined)}>{t('common.close')}</button></div>}
         {mergeDialog && remoteControls.settings && <RemoteDialog form={mergeDialog}
@@ -6881,8 +6883,9 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           <button type="button" className={css.linkButton} onClick={remoteControls.clearMergeResult}>{t('common.close')}</button>
         </div>}
         {remoteControls.pullResult && <div className={css.hint} data-pull-result role="status">
-          {remoteControls.pullResult.before === remoteControls.pullResult.after ? t('remote.pullCurrent')
+          {pullRefreshFailed ? t('remote.pullRefreshFailed') : remoteControls.pullResult.before === remoteControls.pullResult.after ? t('remote.pullCurrent')
             : t('remote.pullAdvanced', { before: shortHash(remoteControls.pullResult.before), after: shortHash(remoteControls.pullResult.after) })}
+          {pullRefreshFailed && <button type="button" className={css.linkButton} disabled={loading} onClick={refresh}>{t('remote.retryRefresh')}</button>}
           <button type="button" className={css.linkButton} onClick={remoteControls.clearPullResult}>{t('common.close')}</button>
         </div>}
         {navigationHint !== undefined && <div className={css.hint} role="status">{navigationHint}<button type="button" className={css.linkButton} onClick={() => setNavigationHint(undefined)}>{t('common.close')}</button></div>}
