@@ -3,13 +3,55 @@ import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
+import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
+import * as gitOperations from '../src/git.ts'
+import { GitGraphRemoteService } from '../src/remote-service.ts'
 import { runRemoteOperation, addTag, checkoutCommit, deleteTag, GitAddTagError, GitPushTagError, GitRenameBranchError, loadTagConfig, pushTag, renameBranch } from '../src/git.ts'
 
 const workspace = mkdtempSync(join(tmpdir(), 'dsh-graph-tag-rename-'))
 const signal = new AbortController().signal
+
+describe('Tag write coordination', () => {
+  const create = { tagName: 'release', commitHash: 'c'.repeat(40), annotated: false }
+  const replace = { ...create, force: true, expectedObjectHash: 'a'.repeat(40) }
+  it.each([
+    ['identical creation', create, create, true],
+    ['equivalent replacement', replace, { ...replace, expectedObjectHash: 'A'.repeat(40) }, true],
+    ['create then replace', create, replace, false],
+    ['replace then create', replace, create, false],
+    ['different confirmations', replace, { ...replace, expectedObjectHash: 'b'.repeat(40) }, false],
+  ] as const)('%s', async (_label, first, second, canJoin) => {
+    const host = new GitGraphRemoteService(new Context() as never)
+    const agent = { session: { header: { cwd: workspace } } } as never
+    const result = { ref: 'refs/tags/release', name: 'release', objectHash: create.commitHash,
+      targetHash: create.commitHash, annotated: false }
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const root = vi.spyOn(gitOperations, 'resolveCheckoutRoot').mockResolvedValue(workspace)
+    const resolveRepo = vi.spyOn(gitOperations, 'resolveRepository').mockResolvedValue(workspace)
+    const write = vi.spyOn(gitOperations, 'addTag').mockImplementation(async () => { await gate; return result })
+    try {
+      const pending = Promise.allSettled([first, second].map(input =>
+        host.addTag(agent, { repository: null, input }, signal)))
+      // Both simulated resolutions finish before the held writer can return.
+      await new Promise<void>(done => setImmediate(done))
+      release()
+      const [owner, follower] = await pending
+      expect(write).toHaveBeenCalledTimes(1)
+      expect(owner).toEqual({ status: 'fulfilled', value: result })
+      if (canJoin) expect(follower).toEqual(owner)
+      else expect(follower?.status === 'rejected' && remoteErrorOf(follower.reason)?.code).toBe('gitGraph/checkout-busy')
+    } finally {
+      release()
+      write.mockRestore()
+      resolveRepo.mockRestore()
+      root.mockRestore()
+    }
+  })
+})
 
 function gitRaw(cwd: string, args: string[]): string {
   const result = spawnSync('git', args, { cwd, encoding: 'utf8' })
