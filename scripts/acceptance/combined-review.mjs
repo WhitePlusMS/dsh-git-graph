@@ -35,6 +35,8 @@ export async function checkCombined({ page, graph, frontend, frontendPath, backe
     await node.locator('circle').last().hover()
     await page.waitForTimeout(550)
     assert.equal(await graph.locator('[data-commit-reachability], [role=tooltip]').count(), 0)
+    // Ancestry is read from Git asynchronously, including for sparse pages.
+    await graph.locator('[data-loading="false"][aria-label="刷新"]').waitFor()
     assert.equal(await sourceRow.getAttribute('data-dimmed'), 'true')
     assert.equal(await row(graph, base).getAttribute('data-dimmed'), null)
     await sourceRow.locator('.dsh-git-graph-subject').click({ position: { x: 2, y: 4 } })
