@@ -27,6 +27,7 @@ const hostBranchSchema = z.object({
   hash: z.string(),
   kind: z.enum(['local', 'remote']),
   isCurrent: z.boolean(),
+  aliases: z.array(z.string()).optional(),
 }).strict()
 
 const hostQuerySchema = z.object({

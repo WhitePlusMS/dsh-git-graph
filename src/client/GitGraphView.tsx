@@ -84,6 +84,7 @@ interface FloatingPoint {
 }
 
 interface BranchMenuState {
+  readonly aliasName?: string
   readonly branch: GitGraphBranch
   readonly source: HTMLButtonElement
   /** The top-bar trigger or graph section, if the source itself disappears. */
@@ -584,7 +585,7 @@ function BranchContextMenu({ menu, canCheckout, canTrack, canRename, onFetchBran
   }
 
   return (
-    <div ref={root} className={css.contextMenu} role="menu" aria-label={t('branch.menuAria', { name: menu.branch.name })}
+    <div ref={root} className={css.contextMenu} role="menu" aria-label={t('branch.menuAria', { name: menu.aliasName ?? menu.branch.name })}
       data-git-graph-context-menu data-branch-menu data-branch-kind={menu.branch.kind} data-branch-name={menu.branch.name}
       style={{ left: position.left, top: position.top }} onKeyDown={onKeyDown}>
       <button ref={firstItem} type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
@@ -5183,9 +5184,10 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   }, [repositories, repository, snapshot?.path, t])
 
   const openBranchMenu = useCallback<OpenBranchMenu>((candidate, source, point, fallback) => {
-    // Symbolic refs such as origin/HEAD can appear as graph labels but are not
-    // branch rows. Only an exact ref and hash from snapshot.branches is operable.
-    const branch = resolveBranch(candidate)
+    // Keep the clicked label for copying, but bind operations to Git's verified target.
+    const direct = resolveBranch(candidate)
+    const branch = direct ?? (candidate.kind === 'remote' ? snapshot?.branches.find(item =>
+      item.kind === 'remote' && item.hash === candidate.hash && item.aliases?.includes(candidate.name)) : undefined)
     if (branch === undefined) return false
     dismissCommitHover()
     invalidateLocate()
@@ -5194,9 +5196,9 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setFileMenu(undefined)
     setTagMenu(undefined)
     setTrackingDialog(undefined)
-    setBranchMenu({ branch, source, point, fallback: fallback?.() ?? branchTrigger.current ?? sectionRef.current })
+    setBranchMenu({ branch, ...(!direct ? { aliasName: candidate.name } : {}), source, point, fallback: fallback?.() ?? branchTrigger.current ?? sectionRef.current })
     return true
-  }, [dismissCommitHover, invalidateLocate, resolveBranch])
+  }, [dismissCommitHover, invalidateLocate, resolveBranch, snapshot])
   const closeBranchMenu = useCallback((restoreFocus: boolean) => {
     if (branchMenu === undefined) return
     if (restoreFocus) menuFocus.current = { source: branchMenu.source, fallback: branchMenu.fallback }
@@ -5211,14 +5213,15 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     if (target === undefined) return
     const sequence = ++copySequence.current
     let state: CopyState
+    const name = target.aliasName ?? target.branch.name
     try {
-      await navigator.clipboard.writeText(target.branch.name)
+      await navigator.clipboard.writeText(name)
       state = 'copied'
     } catch {
       state = 'failed'
     }
     if (sequence !== copySequence.current || !mounted.current) return
-    setCopyNotice({ state, name: target.branch.name, point: target.point })
+    setCopyNotice({ state, name, point: target.point })
   }
 
   const openCommitMenu = useCallback((commit: GitGraphCommit, source: HTMLElement | SVGElement, point: FloatingPoint,
@@ -6076,7 +6079,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       return
     }
     const current = snapshot?.branches.find(branch => branchRef(branch) === branchRef(branchMenu.branch))
-    if (current === undefined || current.hash !== branchMenu.branch.hash || current.isCurrent !== branchMenu.branch.isCurrent) {
+    if (current === undefined || current.hash !== branchMenu.branch.hash || current.isCurrent !== branchMenu.branch.isCurrent
+      || (branchMenu.aliasName !== undefined && !current.aliases?.includes(branchMenu.aliasName))) {
       closeBranchMenu(true)
     }
   }, [branchMenu, closeBranchMenu, snapshot])

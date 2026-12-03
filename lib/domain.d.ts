@@ -38,6 +38,8 @@ export type GitGraphRepoState = 'not-git' | 'empty' | 'ready';
  * for exactly that branch without ever running a write command.
  */
 export interface GitGraphBranch {
+    /** Remote symbolic labels which Git resolved to this exact branch. */
+    readonly aliases?: string[];
     /** Short name: `main` locally, `origin/main` for a remote-tracking branch. */
     readonly name: string;
     /** Commit the branch points at, pinned for this snapshot. */

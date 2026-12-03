@@ -119,13 +119,14 @@ function parseInput(value: unknown): GitGraphQuery {
 
 function parseBranch(value: unknown, path: string): GitGraphBranch {
   const object = objectAt(value, path)
-  rejectUnknown(object, ['name', 'hash', 'kind', 'isCurrent'], path)
+  rejectUnknown(object, ['name', 'hash', 'kind', 'isCurrent', 'aliases'], path)
   const kind = stringAt(object.kind, `${path}.kind`)
   if (kind !== 'local' && kind !== 'remote') fail(`${path}.kind`, 'local or remote')
   return {
     name: stringAt(object.name, `${path}.name`),
     hash: stringAt(object.hash, `${path}.hash`),
     kind,
+    ...(object.aliases === undefined ? {} : { aliases: stringListAt(object.aliases, path + '.aliases') }),
     isCurrent: booleanAt(object.isCurrent, `${path}.isCurrent`),
   }
 }

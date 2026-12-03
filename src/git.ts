@@ -494,12 +494,22 @@ const BRANCH_FORMAT = '%(refname)%00%(objectname)%00%(refname:short)%00%(symref)
 /** Pure parser for the branch listing, exported so it can be tested alone. */
 export function parseBranches(stdout: string, currentBranch: string | null): GitGraphBranch[] {
   const branches: GitGraphBranch[] = []
+  const aliases = new Map<string, string[]>()
   for (const line of stdout.split(/\r?\n/u)) {
     if (line.length === 0) continue
     const [refname, hash, short, symref] = line.split('\u0000')
     if (refname === undefined || hash === undefined || short === undefined) continue
     if (short.length === 0 || hash.length === 0) continue
-    if (symref !== undefined && symref.length > 0) continue
+    if (symref) {
+      const alias = remoteTrackingNameFromRef(refname)
+      if (alias && remoteTrackingNameFromRef(symref)) {
+        const key = symref + '\0' + hash
+        const names = aliases.get(key) ?? []
+        names.push(alias)
+        aliases.set(key, names)
+      }
+      continue
+    }
     const kind = refname.startsWith('refs/heads/') ? 'local'
       : refname.startsWith('refs/remotes/') ? 'remote'
         : undefined
@@ -507,7 +517,10 @@ export function parseBranches(stdout: string, currentBranch: string | null): Git
     const name = refname.slice(kind === 'local' ? 'refs/heads/'.length : 'refs/remotes/'.length)
     branches.push({ name, hash, kind, isCurrent: kind === 'local' && name === currentBranch })
   }
-  return branches
+  return branches.map(branch => {
+    const names = aliases.get(branchRef(branch) + '\0' + branch.hash)
+    return names ? { ...branch, aliases: names } : branch
+  })
 }
 
 /**

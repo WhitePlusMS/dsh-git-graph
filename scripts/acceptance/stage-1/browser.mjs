@@ -295,7 +295,7 @@ export async function runBrowser({url,fixture,output,baseline=false,selectedCase
         await expect(()=>graph.evaluate(g=>g.contains(document.activeElement)),'outside click leaves focus in the graph')
       })
       await test('non-branches-and-submodule',async ({page,graph,focus,copy,modelMenu,openMenu,repo,origin})=>{
-        for(const name of ['control-tag','origin/HEAD']){
+        for(const name of ['control-tag']){
           const tag=ref(graph,name).first()
           await tag.waitFor()
           await page.evaluate(()=>window.addEventListener('contextmenu',event=>{queueMicrotask(()=>{window.testContextDefault=event.defaultPrevented})},{capture:true,once:true}))
@@ -303,6 +303,12 @@ export async function runBrowser({url,fixture,output,baseline=false,selectedCase
           await expect(()=>page.evaluate(()=>window.testContextDefault===false),'non-branch retains browser menu for '+name)
           assert.equal(await focus.isVisible(),false)
         }
+        const alias = ref(graph,'origin/HEAD').first()
+        await page.evaluate(() => window.addEventListener('contextmenu', e => { window.aliasContextEvent = e }, { capture: true, once: true }))
+        await openMenu(alias)
+        assert.equal(await page.evaluate(() => window.aliasContextEvent.defaultPrevented), true)
+        await copy.click()
+        await expect(async () => await clip(page) === 'origin/HEAD', 'copies the clicked symbolic label')
         for (const name of ['other/HEAD','other/topic/HEAD']) {
           const directRef = ref(row(graph,remoteTip),name)
           await openMenu(directRef)

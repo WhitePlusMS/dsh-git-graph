@@ -61,6 +61,12 @@ export declare const GRAPH_OUTPUT_SCHEMA: {
                         readonly type: "boolean";
                         readonly required: true;
                     };
+                    readonly aliases: {
+                        readonly type: "array";
+                        readonly items: {
+                            readonly type: "string";
+                        };
+                    };
                 };
             };
         };

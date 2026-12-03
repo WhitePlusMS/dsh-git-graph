@@ -20,7 +20,7 @@ const DATE = '2024-01-01T00:00:00.000Z'
 
 const BRANCHES: readonly GitGraphBranch[] = [
   { name: 'main', hash: HASH_A, kind: 'local', isCurrent: true },
-  { name: 'origin/main', hash: HASH_A, kind: 'remote', isCurrent: false },
+  { name: 'origin/main', hash: HASH_A, kind: 'remote', isCurrent: false, aliases: ['origin/HEAD'] },
   { name: 'feature', hash: HASH_B, kind: 'local', isCurrent: false },
   { name: 'origin/feature', hash: HASH_B, kind: 'remote', isCurrent: false },
 ]
@@ -259,16 +259,16 @@ describe('branch context menu', () => {
     expect(view.requests.at(-1)?.branches).toEqual(['refs/remotes/origin/main'])
   })
 
-  it('leaves a symbolic remote ref to the native menu without moving focus', async () => {
+  it('opens the plugin menu for a symbolic remote ref and focuses its actual target', async () => {
     const view = harness(() => SNAPSHOT)
     renderView(view.props())
     await settle()
     const source = refButton(HASH_A, 'origin/HEAD')
-    const before = document.activeElement
-
-    expect(openContextMenu(source)).toBe(true)
-    expect(menu()).toBeNull()
-    expect(document.activeElement).toBe(before)
+    expect(openContextMenu(source)).toBe(false)
+    expect(menu()?.getAttribute('data-branch-name')).toBe('origin/main')
+    act(() => { menuItem('focus').click() })
+    await settle()
+    expect(view.requests.at(-1)?.branches).toEqual(['refs/remotes/origin/main'])
   })
 
   it('opens graph-aligned branch labels without losing the exact target', async () => {
