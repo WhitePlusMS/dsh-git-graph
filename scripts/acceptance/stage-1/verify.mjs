@@ -20,7 +20,8 @@ function dshEntrypoint() {
 }
 const [workspace,requestedOutput,providedArchive,mode='full']=process.argv.slice(2)
 const fast=new Set(['typecheck','unit-tests','unit-failures','build','git-tip-race','stale-menu-race'])
-const browserCases=new Set(['baseline-gestures','keyboard-copy-and-focus','precise-focus-and-details','narrow-resize-and-dismiss','non-branches-and-submodule','slow-copy-and-live-tip'])
+const dualCases = ['pull-local-branch', 'repository-paging']
+const browserCases=new Set(['baseline-gestures','keyboard-copy-and-focus','precise-focus-and-details','narrow-resize-and-dismiss','non-branches-and-submodule','slow-copy-and-live-tip', ...dualCases])
 const scopeOnly=fast.has(mode)
 const packageOnly=mode==='pack'||mode==='package-entries'
 if(!scopeOnly&&!packageOnly&&!browserCases.has(mode)&&!['baseline','full'].includes(mode))throw Error('Unknown validation case')
@@ -90,11 +91,17 @@ try {
   const dshCli=dshEntrypoint()
   runtime.dsh=JSON.parse(await readFile(join(dirname(dshCli),'..','package.json'),'utf8')).version
   const snapshot=()=>run('git-after',process.execPath,[join(import.meta.dirname,'fixture.mjs'),'snapshot',fixtureRoot])
-  const before=run('git-before',process.execPath,[join(import.meta.dirname,'fixture.mjs'),'init',fixtureRoot])
+  const needsDual = mode === 'full' || dualCases.includes(mode)
+  const before=run('git-before',process.execPath,[join(import.meta.dirname,'fixture.mjs'),'init',fixtureRoot, ...(needsDual ? ['dual'] : [])])
   await mkdir(join(env.DSH_HOME,'storages'),{recursive:true})
   const workspaceId=randomUUID()
   const time=new Date().toISOString()
   const storage={unit:{name:'workspace',version:2},global:{initialized:true,workspaceIds:[workspaceId],archivedSessionIds:[],pinnedSessionIds:[],defaultWorkspaceId:workspaceId},tables:{workspaces:{[workspaceId]:{path:fixture,title:'Git Graph fixture',sessionIds:[],createdAt:time,updatedAt:time}}}}
+  if (needsDual) {
+    const dualId = randomUUID()
+    storage.global.workspaceIds.push(dualId)
+    storage.tables.workspaces[dualId] = { ...storage.tables.workspaces[workspaceId], path: join(fixtureRoot, 'dual-workspace'), title: 'Git Graph dual repository' }
+  }
   await writeFile(join(env.DSH_HOME,'storages','workspace.json'),JSON.stringify(storage),'utf8')
   run('install',process.execPath,[dshCli,'plugin','--profile','web','add',archive,'--ignore-scripts'],{env})
   const profile=join(env.DSH_HOME,'profiles','web')

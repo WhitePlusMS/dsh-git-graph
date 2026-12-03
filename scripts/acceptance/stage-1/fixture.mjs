@@ -19,6 +19,16 @@ const init = cwd => {
   git(cwd, 'config', 'core.autocrlf', 'false')
 }
 if (process.argv[2] === 'init') {
+  if (process.argv[4] === 'dual') {
+    // Use a distinct workspace root even when the evidence directory itself is inside a checkout.
+    const workspace = join(scratch, 'dual-workspace')
+    for (const path of ['.', 'frontend/shared', 'backend/shared']) {
+      const root = join(workspace, path)
+      init(root)
+      file(root, 'shared.txt', path + ' base\n')
+      commit(root, path + ' base')
+    }
+  }
   init(source)
   file(source, 'shared.txt', 'sub base\n')
   commit(source, 'Child base')

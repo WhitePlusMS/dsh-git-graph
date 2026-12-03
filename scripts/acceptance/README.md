@@ -12,6 +12,15 @@
 node scripts/acceptance/stage-1/verify.mjs CANDIDATE NEW_EVIDENCE_DIRECTORY - full
 ```
 
-[验收清单](stage-1/profile.json)定义完整的 22 项结果及可定向运行的场景。六组浏览器交互覆盖原有手势、键盘与复制、定位与详情、缩窄与关闭、非分支和子模块、慢复制与移动的分支。Git 竞态使用真实临时仓库，界面竞态使用可控制回包顺序的组件夹具。两组探针覆盖引用前移与回移、Git 通配符和严格输出契约、大量引用与关联工作树、旧请求覆盖新菜单、普通刷新归属、搜索防抖和读取函数更换。
+分页和 Pull 可以独立运行。以下两条命令分别从当前检出打包，使用各自的新证据目录、临时 Git 仓库和随机 Web 端口。
+
+```text
+node scripts/acceptance/stage-1/verify.mjs . NEW_PAGING_DIRECTORY - repository-paging
+node scripts/acceptance/stage-1/verify.mjs . NEW_PULL_DIRECTORY - pull-local-branch
+```
+
+分页用例按浏览器渲染帧记录目标仓库首次显示的条数，覆盖两个同名仓库的 2 → 200 → 2、短历史、补读失败后重试和补读期间切仓。Pull 用例通过真实 Git 回读验证 HEAD 和工作区，并统计点击「重试刷新」前后的写请求。
+
+[验收清单](stage-1/profile.json)还列出原有的手势、键盘与复制、定位与详情、缩窄与关闭、非分支和子模块、慢复制与移动的分支等场景。Git 竞态使用真实临时仓库，界面竞态使用可控制回包顺序的组件夹具。
 
 `summary.json` 记录实际提交、源状态、打包和安装指纹、宿主和 Chrome 版本、逐项结果及清理状态。浏览器失败附操作错误及可取得的截图。移动引用、创建提交及切换分支等写操作在一次性夹具中执行，正式验收还对照夹具主仓库和子模块的前后指纹。

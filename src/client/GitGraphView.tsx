@@ -4552,6 +4552,16 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       if (options.locate !== undefined && options.locate !== locateSequence.current) return
       if (!result.ok) throw new Error(result.error.message)
       const next = result.value
+      if (options.locate === undefined && loadedPath.current !== next.path && next.hasMore) {
+        const initial = loadDisplaySettings(next.path).historyInitial
+        if (next.commits.length < initial && (request.maxCommits ?? maxCommits) < initial) {
+          // The discovery page is incomplete. Keep the loading state until the
+          // normal read effect delivers the saved page (or its retryable error).
+          querySequence.current += 1
+          setMaxCommits(initial)
+          return
+        }
+      }
       if (options.locate !== undefined) {
         const focus = next.focus
         // The branch may have disappeared while the menu was open. Keep the

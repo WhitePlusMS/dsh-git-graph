@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { checkRepositoryPaging } from './repository-paging.mjs'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -167,5 +166,4 @@ export async function checkPullBranch({ page, graph, frontend, frontendPath, bac
     git(frontend, 'config', '--unset', 'pull.ff')
     if (git(frontend, 'config', '--local', '--list').includes('pull.rebase=')) git(frontend, 'config', '--unset', 'pull.rebase')
   }
-  await checkRepositoryPaging({ page, graph, frontend, frontendPath, backend, git, select, output })
 }

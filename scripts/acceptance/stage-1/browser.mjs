@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { chromium } from 'playwright-core'
+import { checkPullBranch } from '../pull-local-branch.mjs'
+import { checkRepositoryPaging } from '../repository-paging.mjs'
 
 const git = (root, ...args) => execFileSync('git', ['--no-optional-locks','-C',root,...args], { encoding:'utf8', stdio:['ignore','pipe','pipe'] }).trim()
 const expect = async (check, message) => {
@@ -22,25 +24,32 @@ const row = (graph,hash) => graph.locator('[data-commit-hash="'+hash+'"]')
 const selected = graph => graph.locator('[data-commit-hash][aria-pressed="true"]')
 const clip = page => page.evaluate(()=>navigator.clipboard.readText())
 
-async function openGraph(browser,url) {
+async function openGraph(browser,url,workspaceTitle = 'Git Graph fixture') {
   const context = await browser.newContext({viewport:{width:1460,height:900},permissions:['clipboard-read','clipboard-write'],locale:'zh-CN'})
   const page = await context.newPage()
-  page.setDefaultTimeout(4300)
+  page.setDefaultTimeout(Number(process.env.DSH_GRAPH_UI_WAIT_MS ?? 10000))
   try {
-    await page.goto(url)
+    await page.goto(url,{waitUntil:'domcontentloaded'})
     const chooser = page.getByRole('button',{name:'选择工作区',exact:true})
-    await chooser.waitFor()
+    await chooser.waitFor({timeout:30000})
     const preview = page.getByRole('dialog',{name:'预览版说明'})
     if(await preview.isVisible()) await preview.getByRole('button',{name:'继续'}).click()
     const welcome = page.getByRole('dialog',{name:'开始使用'})
     await welcome.waitFor({timeout:1200}).catch(()=>{})
     if(await welcome.isVisible()) await welcome.getByRole('button',{name:'关闭'}).click()
+    await page.addLocatorHandler(preview, dialog => dialog.getByRole('button',{name:'继续'}).click())
+    await page.addLocatorHandler(welcome, dialog => dialog.getByRole('button',{name:'关闭'}).click())
     await chooser.click()
-    await page.getByRole('menuitem',{name:'Git Graph fixture',exact:true}).click()
+    await page.getByRole('menuitem',{name:workspaceTitle,exact:true}).click()
     const open = page.getByRole('button',{name:'打开右侧边栏'})
-    if(await open.isVisible()) await open.click()
     const graph = page.locator('[data-git-graph]')
-    if(!await graph.isVisible()) await page.getByRole('button',{name:/dsh-git-graph 查看提交/}).click()
+    const guide = page.getByRole('button',{name:/dsh-git-graph 查看提交/})
+    for (let step = 0; step < 3; step++) {
+      await open.or(graph).or(guide).filter({visible:true}).first().waitFor()
+      if (await graph.isVisible()) break
+      if (await open.isVisible()) await open.click()
+      else await guide.click()
+    }
     await graph.locator('[data-commit-hash]').first().waitFor({timeout:Number(process.env.DSH_GIT_GRAPH_INITIAL_WAIT_MS ?? 12000)})
     return {context,page,graph}
   } catch(e) { const visible=(await page.locator('body').innerText().catch(()=>'' )).slice(-800); await context.close(); throw Error(visible+' | '+String(e.message).slice(0,400)) }
@@ -55,11 +64,11 @@ export async function runBrowser({url,fixture,output,baseline=false,selectedCase
   await mkdir(output,{recursive:true})
   const browser=await chromium.launch({channel:'chrome',executablePath:process.env.CHROME_PATH,headless:true})
   const chromeVersion=browser.version()
-  async function test(id, body) {
+  async function test(id, body, workspaceTitle) {
     if (selectedCase && selectedCase !== id) return
     let session
     try {
-      session=await openGraph(browser,url)
+      session=await openGraph(browser,url,workspaceTitle)
       const {page,graph}=session
       const focus=page.getByRole('menuitem',{name:'聚焦并定位',exact:true})
       const copy=page.getByRole('menuitem',{name:'复制分支名',exact:true})
@@ -111,6 +120,27 @@ export async function runBrowser({url,fixture,output,baseline=false,selectedCase
       await row(graph,mainTip).waitFor()
     })
     if (!baseline) {
+      for (const [id, check] of [['repository-paging', checkRepositoryPaging], ['pull-local-branch', checkPullBranch]]) {
+        await test(id, async ({page, graph}) => {
+          const root = join(dirname(fixture), 'dual-workspace')
+          const frontendPath = 'frontend/shared'
+          const choose = async path => {
+            await graph.locator('[data-repository-trigger]').click()
+            const picker = graph.getByRole('dialog', {name:'切换仓库', exact:true})
+            const option = picker.getByRole('button', {name:path, exact:true})
+            if (await option.count()) await option.click()
+            else {
+              await picker.getByLabel('仓库路径', {exact:true}).fill(path)
+              await picker.getByRole('button', {name:'添加仓库', exact:true}).click()
+            }
+          }
+          const select = async (graph, repo, path) => {
+            await choose(path)
+            await row(graph, git(repo, 'rev-parse', 'HEAD')).waitFor()
+          }
+          await check({page, graph, frontend:join(root, frontendPath), frontendPath, backend:join(root, 'backend/shared'), git, select, choose, output})
+        }, 'Git Graph dual repository')
+      }
       await test('keyboard-copy-and-focus',async ({page,graph,focus,copy,modelMenu,openMenu,local,origin,mirror})=>{
         await ref(row(graph,mainTip),'main').click()
         const hash=await selected(graph).getAttribute('data-commit-hash')

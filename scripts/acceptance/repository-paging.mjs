@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 /** Sample rendered frames, since the first read discovers the repository path. */
-export async function checkRepositoryPaging({ page, graph, frontend, frontendPath, backend, git, select, output }) {
+export async function checkRepositoryPaging({ page, graph, frontend, frontendPath, backend, git, select, choose, output }) {
   const targets = [[backend, 'backend/shared', 2], [frontend, frontendPath, 200]]
   const rows = graph.locator('[data-commit-hash][aria-pressed]')
   const branch = 'paging-fixture'
@@ -55,7 +55,7 @@ export async function checkRepositoryPaging({ page, graph, frontend, frontendPat
       observations.push({path,initial,first:frames[0],stable:await rows.count(),frames})
       writeFileSync(join(output,'repository-paging.json'),JSON.stringify(observations,null,2))
       assert.equal(frames.at(-1),initial)
-      if(initial===2)assert.equal(frames[0],2)
+      assert.equal(frames[0], initial, path + ' must paint the saved page first')
       await graph.getByRole('button',{name:'加载更多提交',exact:true}).click()
       await ready(initial+5)
       await graph.locator('[data-git-graph-branch-trigger]').click()
@@ -68,8 +68,44 @@ export async function checkRepositoryPaging({ page, graph, frontend, frontendPat
       await graph.getByRole('button',{name:'刷新',exact:true}).click()
       await ready(initial)
     }
+    const endpoint = '**/api/gitGraph/read'
+    const fullPage = request => /"maxCommits"\s*:\s*200\b/u.test(request.postData() ?? '')
+    const failSecondRead = route => fullPage(route.request()) ? route.abort('failed') : route.continue()
+    await page.route(endpoint, failSecondRead)
+    try {
+      await choose(frontendPath)
+      await graph.getByRole('alert').getByRole('button', {name:'重试', exact:true}).waitFor()
+      assert.equal(await rows.count(), 0, 'a failed full-page read must not reveal the discovery page')
+    } finally { await page.unroute(endpoint, failSecondRead) }
+    await graph.getByRole('alert').getByRole('button', {name:'重试', exact:true}).click()
+    await ready(200)
+    await select(graph, backend, 'backend/shared')
+    await ready(2)
+
+    // Hold the large page while the user returns to the small repository.
+    const held = Promise.withResolvers()
+    const holdSecondRead = route => fullPage(route.request()) ? held.resolve(route) : route.continue()
+    await page.route(endpoint, holdSecondRead)
+    try {
+      const requested = page.waitForRequest(request => request.url().endsWith('/api/gitGraph/read') && fullPage(request))
+      await choose(frontendPath)
+      await requested
+      const route = await held.promise
+      const reply = await route.fetch()
+      await select(graph, backend, 'backend/shared')
+      await ready(2)
+      await route.fulfill({response:reply})
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      assert.equal(await rows.count(), 2)
+      assert.equal(await graph.locator('[data-head=true][data-commit-hash]').getAttribute('data-commit-hash'), git(backend,'rev-parse','HEAD'))
+    } finally { await page.unroute(endpoint, holdSecondRead) }
   } finally {
     await page.evaluate(()=>cancelAnimationFrame(window.pagingFrameId)).catch(()=>{})
     for(const [repo,current] of prepared){git(repo,'switch',current);git(repo,'branch','-D',branch)}
   }
+  // The fixture branches are gone. Opening a repository with fewer than 200
+  // commits must display its actual history without waiting for more rows.
+  await select(graph, frontend, frontendPath)
+  await ready(Number(git(frontend,'rev-list','--all','--count')))
+  assert.equal(await graph.getByRole('button',{name:'加载更多提交',exact:true}).count(), 0)
 }

@@ -3,13 +3,14 @@
     "typecheck", "unit-tests", "git-tip-race", "stale-menu-race", "build", "pack",
     "git-before", "install", "unpack", "package-entries", "baseline-gestures",
     "keyboard-copy-and-focus", "precise-focus-and-details", "narrow-resize-and-dismiss",
-    "non-branches-and-submodule", "slow-copy-and-live-tip", "git-after", "git-unchanged",
+    "non-branches-and-submodule", "slow-copy-and-live-tip", "pull-local-branch", "repository-paging", "git-after", "git-unchanged",
     "host-registered", "source-stable", "web-stopped", "port-closed"
   ],
   "cases": [
     "full", "typecheck", "unit-tests", "unit-failures", "git-tip-race", "stale-menu-race",
     "build", "pack", "package-entries", "baseline-gestures", "keyboard-copy-and-focus",
-    "precise-focus-and-details", "narrow-resize-and-dismiss", "non-branches-and-submodule", "slow-copy-and-live-tip"
+    "precise-focus-and-details", "narrow-resize-and-dismiss", "non-branches-and-submodule", "slow-copy-and-live-tip",
+    "pull-local-branch", "repository-paging"
   ],
   "singleCommit": true,
   "artifacts": ["archive", "installedClient", "unpackedClient"],
