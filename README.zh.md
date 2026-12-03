@@ -145,10 +145,6 @@ dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releas
 
 ## 常见问题
 
-**npm 安装时该用哪个名字？**
-
-用 `@whiteplusms/dsh-git-graph`。侧栏显示短名 `dsh-git-graph`。npm 上不带作用域的同名包属于另一个项目。
-
 **移动本地安装目录后，为什么 DSH 提示 `cannot resolve profile bundle`？**
 
 先停止对应的 Web profile，在同一个 profile 中重新安装带作用域的 npm 包或 Release 成品包，再启动 DSH Web，让它加载已安装的插件。[安装命令](#安装并打开)
@@ -178,11 +174,6 @@ dsh plugin --profile web list @whiteplusms/dsh-git-graph
 ```sh
 dsh plugin --profile web remove @whiteplusms/dsh-git-graph
 ```
-
-## 更多文档
-
-- [更新记录](CHANGELOG.md) 收录了 0.7.2 等历史版本的变更。
-- [开发说明](docs/DEVELOPMENT.md) 介绍源码构建、本地成品包和自定义 profile 的用法。
 
 ---
 

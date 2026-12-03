@@ -145,10 +145,6 @@ With focus inside Git Graph:
 
 ## FAQ
 
-**Which npm package should I install?**
-
-Use `@whiteplusms/dsh-git-graph`. The sidebar displays the short name `dsh-git-graph`. The unscoped npm package with that name belongs to another project.
-
 **Why does DSH report `cannot resolve profile bundle` after I moved a local installation?**
 
 Stop that Web profile and reinstall the scoped npm package or the Release archive in the same profile. Restart DSH Web so it loads the installed bundle. [Installation commands](#install-and-open)
@@ -178,11 +174,6 @@ To uninstall, stop that profile, remove the package, then restart DSH Web:
 ```sh
 dsh plugin --profile web remove @whiteplusms/dsh-git-graph
 ```
-
-## Documentation
-
-- [Changelog](CHANGELOG.md) — release history, including 0.7.2 and earlier.
-- [Development guide](docs/DEVELOPMENT.md) — source builds, local packages and custom profiles.
 
 ---
 
