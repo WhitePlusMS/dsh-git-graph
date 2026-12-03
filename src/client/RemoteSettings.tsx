@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { GitGraphStashTarget, GitGraphReplayTarget, GitGraphActiveReplay, GitGraphActiveMerge, GitGraphMergeTarget, GitGraphPullTarget, GitGraphFetchBranchTarget, GitGraphRemoteAction, GitGraphRemoteConfig, GitGraphRemoteSettings } from '../domain.ts'
+import { localBranchRefFromName } from '../domain.ts'
 import type { GitGraphTranslate } from './locales.ts'
 import { css } from './styles.ts'
 
@@ -57,7 +58,7 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
   const [settings, setSettings] = useState<GitGraphRemoteSettings>()
   const [mergeResult, setMergeResult] = useState<GitGraphRemoteSettings['mergeResult']>()
   const [pullResult, setPullResult] = useState<GitGraphRemoteSettings['pullResult']>()
-  const [error, setError] = useState<{ message: string; branchAction?: 'applyStash' | 'pushStash' | 'cherryPick' | 'revert' | 'recoverReplay' | 'merge' | 'continueMerge' | 'abortMerge' | 'pullBranch' | 'fetchBranch' | 'pushBranch' | undefined }>()
+  const [error, setError] = useState<{ message: string; branchAction?: 'applyStash' | 'branchFromStash' | 'pushStash' | 'cherryPick' | 'revert' | 'recoverReplay' | 'merge' | 'continueMerge' | 'abortMerge' | 'pullBranch' | 'fetchBranch' | 'pushBranch' | undefined }>()
   const [dismissed, setDismissed] = useState(false)
   const [operation, setOperation] = useState<GitGraphRemoteAction['action'] | 'fetchAll'>()
   const writer = useRef<AbortController>()
@@ -81,7 +82,7 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
     setMergeResult(undefined)
     setOperation(typeof action === 'string' ? action : action.action)
     setError(undefined)
-    const branchAction = typeof action !== 'string' && (action.action === 'applyStash' || action.action === 'pushStash' || action.action === 'cherryPick' || action.action === 'revert' || action.action === 'recoverReplay' || action.action === 'merge' || action.action === 'continueMerge' || action.action === 'abortMerge' || action.action === 'fetchBranch' || action.action === 'pushBranch' || action.action === 'pullBranch') ? action.action : undefined
+    const branchAction = typeof action !== 'string' && (action.action === 'branchFromStash' || action.action === 'applyStash' || action.action === 'pushStash' || action.action === 'cherryPick' || action.action === 'revert' || action.action === 'recoverReplay' || action.action === 'merge' || action.action === 'continueMerge' || action.action === 'abortMerge' || action.action === 'fetchBranch' || action.action === 'pushBranch' || action.action === 'pullBranch') ? action.action : undefined
     let completed: GitGraphRemoteSettings | undefined
     let failure: string | undefined
     try {
@@ -131,7 +132,7 @@ export function RemoteFeedback({ controls, t }: { controls: ReturnType<typeof us
 export type MergeForm = { action: 'merge'; target: GitGraphMergeTarget } | { action: 'continueMerge' | 'abortMerge'; active: GitGraphActiveMerge }
 export type ReplayForm = { action: 'cherryPick' | 'revert'; target: GitGraphReplayTarget; parents: readonly string[] }
   | { action: 'recoverReplay'; active: GitGraphActiveReplay; step: 'continue' | 'skip' | 'abort' }
-export type StashForm = { action: 'pushStash' } | { action: 'applyStash'; stash: GitGraphStashTarget }
+export type StashForm = { action: 'pushStash' } | { action: 'branchFromStash' | 'applyStash'; stash: GitGraphStashTarget }
 type Form = StashForm | MergeForm | ReplayForm | { action: 'pullBranch'; target: GitGraphPullTarget } | { action: 'pushBranch'; branch: string; hash: string } | { action: 'fetchBranch'; target: GitGraphFetchBranchTarget } | { action: 'add' } | { action: 'edit' | 'fetch' | 'prune' | 'remove'; remote: GitGraphRemoteConfig }
 type Text = GitGraphTranslate
 export function RemoteDialog({ form, settings, t, close, submit }: { form: Form; settings: GitGraphRemoteSettings; t: Text;
@@ -164,6 +165,9 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
   const save = () => {
     const config = { name, url: url || null, pushUrl: pushUrl || null }
     switch (form.action) {
+      case 'branchFromStash':
+        if (!localBranchRefFromName(name)) return
+        submit({ action: form.action, ...form.stash, branch: name }); break
       case 'applyStash': submit({ action: form.action, ...form.stash, reinstateIndex }); break
       case 'pushStash': submit({ action: form.action, message: name, includeUntracked }); break
       case 'add': submit({ action: 'add', remote: config, fetch }); break
@@ -212,6 +216,8 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
       <div className={css.dialogTitle}>{template.split(/(\{name\}|\{branch\})/u).map((part, index) =>
         part === '{name}' || part === '{branch}' ? <b key={index}><i>{part === '{name}' ? names.name : names.branch}</i></b> : part)}</div>
       <div className={css.dialogBody}>
+        {form.action === 'branchFromStash' && <input type="text" aria-label={t('stash.branchName')} autoFocus
+          value={name} onChange={e => setName(e.target.value)} />}
         {form.action === 'applyStash' && <label className={css.dialogCheck}>
           <input type="checkbox" checked={reinstateIndex} onChange={e => setReinstateIndex(e.target.checked)} />{t('stash.reinstateIndex')}
           <span className="remote-info" title={t('stash.indexInfo')}>{glyph(icons.info)}</span></label>}
@@ -264,7 +270,7 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
           <label className={css.dialogCheck}><input type="checkbox" checked={tags} onChange={e => setTags(e.target.checked)} />Prune Tags<span className="remote-info" aria-hidden="true" title={t('remote.tagsInfo')}>{glyph(icons.info)}</span></label>
         </>}
       </div>
-      <div className={css.dialogActions}><button type="submit">{form.action === 'recoverReplay' ? t(`remote.step.${form.step}`) : t(`remote.submit.${form.action}`)}</button>
+      <div className={css.dialogActions}><button type="submit" disabled={form.action === 'branchFromStash' && !localBranchRefFromName(name)}>{form.action === 'recoverReplay' ? t(`remote.step.${form.step}`) : t(`remote.submit.${form.action}`)}</button>
         <button type="button" onClick={close}>{t('tag.pushCancel')}</button></div>
     </form>
   </dialog>

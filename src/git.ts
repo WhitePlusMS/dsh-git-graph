@@ -2247,7 +2247,7 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
     readActiveIntegration(ctx, root, signal),
     checkoutGit(ctx, root, ['remote'], signal),
     checkoutGit(ctx, root, ['config', '--local', '--null', '--get-regexp', '^remote\\..*\\.(url|pushurl)$'], signal, [0, 1]),
-    checkoutGit(ctx, root, ['config', '--null', '--type=bool', '--get-regexp', '^git-graph\\.(repository\\.fetchandprune(tags)?|dialog\\.[aA]pply[Ss]tash\\.reinstateindex|dialog\\.[sS]tash[Uu]ncommitted[Cc]hanges\\.includeuntracked|dialog\\.[cC]herry[Pp]ick\\.(recordorigin|nocommit)|dialog\\.merge\\.(nofastforward|squashcommits|nocommit)|dialog\\.[pP]ull[Bb]ranch\\.(nofastforward|squashcommits)|dialog\\.[fF]etch[rR]emote\\.prune(tags)?|dialog\\.[fF]etch[Ii]nto[Ll]ocal[Bb]ranch\\.forcefetch|[cC]ontext[Mm]enu[Aa]ctions[Vv]isibility\\.(stash\\.(apply|copyname|copyhash)|[uU]ncommitted[Cc]hanges\\.stash|[rR]emote[Bb]ranch\\.(fetch|pull|merge)|branch\\.(push|merge)|commit\\.(merge|cherrypick|revert)))$'], signal, [0, 1]),
+    checkoutGit(ctx, root, ['config', '--null', '--type=bool', '--get-regexp', '^git-graph\\.(repository\\.fetchandprune(tags)?|dialog\\.[aA]pply[Ss]tash\\.reinstateindex|dialog\\.[sS]tash[Uu]ncommitted[Cc]hanges\\.includeuntracked|dialog\\.[cC]herry[Pp]ick\\.(recordorigin|nocommit)|dialog\\.merge\\.(nofastforward|squashcommits|nocommit)|dialog\\.[pP]ull[Bb]ranch\\.(nofastforward|squashcommits)|dialog\\.[fF]etch[rR]emote\\.prune(tags)?|dialog\\.[fF]etch[Ii]nto[Ll]ocal[Bb]ranch\\.forcefetch|[cC]ontext[Mm]enu[Aa]ctions[Vv]isibility\\.(stash\\.(apply|createbranch|copyname|copyhash)|[uU]ncommitted[Cc]hanges\\.stash|[rR]emote[Bb]ranch\\.(fetch|pull|merge)|branch\\.(push|merge)|commit\\.(merge|cherrypick|revert)))$'], signal, [0, 1]),
     checkoutGit(ctx, root, ['config', '--null', '--includes', '--get-regexp', '^(branch\\..*\\.(pushremote|remote)|remote\\.pushdefault)$'], signal, [0, 1]),
   ])
   const entries = (output: string) => new Map(output.split('\0').filter(Boolean).map(record => {
@@ -2270,6 +2270,7 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
   return {
     ...active,
     stash: {
+      branchFromStash: flags.get('git-graph.contextmenuactionsvisibility.stash.createbranch') ?? true,
       applyStash: flags.get('git-graph.contextmenuactionsvisibility.stash.apply') ?? true,
       copyName: flags.get('git-graph.contextmenuactionsvisibility.stash.copyname') ?? true,
       copyHash: flags.get('git-graph.contextmenuactionsvisibility.stash.copyhash') ?? true,
@@ -2447,7 +2448,9 @@ export async function runRemoteOperation(ctx: Context, root: string, input: GitG
     if (selected.stdout.trim() !== input.hash) throw new GitGraphError('Stash 栈已变化，请刷新后重新选择条目')
     signal.throwIfAborted()
     const writing = AbortSignal.timeout(120_000)
-    await checkoutGit(ctx, root, ['stash', 'apply', ...(input.reinstateIndex ? ['--index'] : []), input.hash], writing)
+    const args = input.action === 'branchFromStash' ? ['branch', input.branch, input.selector]
+      : ['apply', ...(input.reinstateIndex ? ['--index'] : []), input.hash]
+    await checkoutGit(ctx, root, ['stash', ...args], writing)
     return readRemoteSettings(ctx, root, writing)
   }
   if (input.action === 'pushStash') {

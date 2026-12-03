@@ -356,7 +356,7 @@ describe('remote configuration and fetch defaults', () => {
     git(repo, ['config', 'git-graph.repository.fetchAndPrune', 'true'])
     git(repo, ['config', 'git-graph.dialog.fetchRemote.pruneTags', 'true'])
     const empty = await runRemoteOperation(ctx, repo, { action: 'list' }, signal)
-    expect(empty).toEqual({ remotes: [], fetchAndPrune: true, fetchAndPruneTags: false, pushDefaults: [], stash: { applyStash: true, copyName: true, copyHash: true, applyIndex: false, save: true, includeUntracked: true }, replay: { cherryPick: true, revert: true, recordOrigin: false, noCommit: false }, merge: { noFastForward: false, squash: false, noCommit: false, local: true, remote: true, commit: true }, pullNoFastForward: false, pullSquash: false, showPullBranch: true, showPushBranch: true, forceFetch: false, showFetchIntoLocalBranch: true, prune: false, pruneTags: true })
+    expect(empty).toEqual({ remotes: [], fetchAndPrune: true, fetchAndPruneTags: false, pushDefaults: [], stash: { branchFromStash: true, applyStash: true, copyName: true, copyHash: true, applyIndex: false, save: true, includeUntracked: true }, replay: { cherryPick: true, revert: true, recordOrigin: false, noCommit: false }, merge: { noFastForward: false, squash: false, noCommit: false, local: true, remote: true, commit: true }, pullNoFastForward: false, pullSquash: false, showPullBranch: true, showPushBranch: true, forceFetch: false, showFetchIntoLocalBranch: true, prune: false, pruneTags: true })
     const remote = { name: 'origin', url: 'example.git', pushUrl: null }
     await runRemoteOperation(ctx, repo, { action: 'add', remote, fetch: false }, signal)
     git(repo, ['remote', 'set-url', 'origin', 'changed.git'])
