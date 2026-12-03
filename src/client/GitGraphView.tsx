@@ -8,7 +8,7 @@ import type { GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGrap
 import type { GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphBranch, GitGraphCommitTarget, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphDeleteTagRequest, GitGraphArchiveTagRequest, GitGraphPushTagRequest, GitGraphDeleteTagResult, GitGraphArchiveTagResult, GitGraphPushTagResult, GitGraphQuery, GitGraphMetadata, GitGraphRef, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from '../domain.ts'
 import { branchRef, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_REPOSITORY_SCAN_DEPTH, normalizeRepositoryPath, remoteTrackingNameFromRef, repositoryIgnoreKey, WORKTREE_HASH } from '../domain.ts'
 import { layoutGraph, type GraphLayout } from './graph-layout.ts'
-import { loadBranchPreferences, saveBranchPreferences, loadDisplaySettings, saveDisplaySettings, fileChangeReviewKey, DEFAULT_DISPLAY_SETTINGS, COLUMN_LIMITS, clampColumnWidth, type BranchStartup, type CommitColumn, type GitGraphBranchPreset, type GitGraphDisplaySettings, type GraphDateFormat, type GraphLineStyle, type GraphPalette, type GraphRefFilter } from './settings.ts'
+import { loadBranchPreferences, saveBranchPreferences, loadDisplaySettings, saveDisplaySettings, fileChangeReviewKey, DEFAULT_DISPLAY_SETTINGS, COLUMN_LIMITS, clampColumnWidth, type BranchStartup, type CommitColumn, type GitGraphBranchPreset, type GitGraphDisplaySettings, type GraphDateFormat, type GraphPalette, type GraphRefFilter } from './settings.ts'
 import { DEFAULT_REPOSITORY_PREFERENCES, isRepositoryHidden, loadRepositoryPreferences, nextRepository, saveRepositoryPreferences, type RepositoryPreferences } from './repository-preferences.ts'
 import { useFileReview, type FileReviewState } from './file-review.ts'
 import { commitDate, graphDisplayWidth, graphRowHeight, referenceLabels, visibleColumns } from './presentation.ts'
@@ -266,11 +266,6 @@ interface TagMenuState {
 type OpenTagMenu = (name: string, commitHash: string, source: HTMLButtonElement, point: FloatingPoint,
   fallback?: () => HTMLElement | null) => boolean
 
-interface CommitHover {
-  readonly hash: string
-  readonly point: FloatingPoint
-}
-
 type OpenFileMenu = (change: GitGraphFileChange, source: HTMLElement, point: FloatingPoint,
   scope: FileMenuScope, fallback?: () => HTMLElement | null) => boolean
 type OpenTag = (name: string) => boolean
@@ -286,7 +281,6 @@ const StashOpenContext = createContext<OpenStash | undefined>(undefined)
 const MENU_WIDTH = 192
 const MENU_ITEM_HEIGHT = 32
 const FLOATING_MARGIN = 8
-const COMMIT_HOVER_DELAY = 400
 
 /** Convert an event position into a small fixed menu that never leaves the viewport. */
 function floatingPoint(x: number, y: number, width: number, height: number): { readonly left: number; readonly top: number } {
@@ -1845,15 +1839,12 @@ interface GraphSvgProps {
   readonly metrics: RowMetrics
   readonly onSelect: (hash: string) => void
   readonly rowHeight: number
-  readonly lineStyle: GraphLineStyle
   readonly palette: GraphPalette
-  readonly hoveredHash: string | undefined
-  readonly onHover: (hover: CommitHover | undefined) => void
   readonly onCommitMenu: (commit: GitGraphCommit, source: SVGElement, point: FloatingPoint) => void
   readonly onCompare: (hash: string) => boolean
 }
 
-function GraphSvg({ layout, workingTreeChanged, selectedHash, metrics, onSelect, rowHeight, lineStyle, palette, hoveredHash, onHover, onCommitMenu, onCompare }: GraphSvgProps) {
+function GraphSvg({ layout, workingTreeChanged, selectedHash, metrics, onSelect, rowHeight, palette, onCommitMenu, onCompare }: GraphSvgProps) {
   const t = useText()
   const laneWidth = 16
   const graphPadding = 16
@@ -1872,7 +1863,6 @@ function GraphSvg({ layout, workingTreeChanged, selectedHash, metrics, onSelect,
     const y1 = pointY(edge.row)
     const y2 = edge.row + 1 === layout.nodes.length ? metrics.total : pointY(edge.row + 1)
     if (x1 === x2) return `M ${x1} ${y1} L ${x2} ${y2}`
-    if (lineStyle === 'straight') return `M ${x1} ${y1} L ${x2} ${y2}`
     const from = rowBox(metrics, edge.row, rowHeight)
     const to = rowBox(metrics, edge.row + 1, rowHeight)
     const span = y2 - y1
@@ -1917,9 +1907,6 @@ function GraphSvg({ layout, workingTreeChanged, selectedHash, metrics, onSelect,
             key={node.commit.hash}
             className={selected ? css.graphNodeSelected : css.graphNode}
             aria-current={node.commit.isHead}
-            data-hovered={node.commit.hash === hoveredHash}
-            onMouseEnter={event => onHover({ hash: node.commit.hash, point: { x: event.clientX, y: event.clientY } })}
-            onMouseLeave={() => onHover(undefined)}
             role="button"
             tabIndex={selected ? 0 : -1}
             data-commit-node={node.commit.hash}
@@ -1967,42 +1954,7 @@ function commitMatchesFind(commit: GitGraphCommit, text: string, caseSensitive: 
   return pattern?.test(haystack) ?? (caseSensitive ? haystack.includes(text) : haystack.toLocaleLowerCase().includes(text.toLocaleLowerCase()))
 }
 
-/**
- * Labels use the same measured row boxes as the SVG and follow their own node.
- * They report how far right their widest row reaches, so the graph column can
- * reserve exactly that much room and keep every label at its natural size.
- */
-function GraphReferenceLabels({ layout, metrics, remotes, currentBranch, combine, showBranches, showStashes, onExtent }: {
-  readonly layout: GraphLayout; readonly metrics: RowMetrics; readonly remotes: readonly string[]
-  readonly currentBranch: string | null; readonly combine: boolean
-  readonly showBranches: boolean; readonly showStashes: boolean
-  readonly onExtent: (extent: number) => void
-}) {
-  const layerRef = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const layer = layerRef.current
-    if (layer === null) return
-    let extent = 0
-    for (const row of layer.querySelectorAll<HTMLElement>(`.${css.graphRefRow}`)) {
-      const container = row.querySelector<HTMLElement>(`.${css.refs}`)
-      if (container === null) continue
-      // The chips never shrink here, so this is the natural label width.
-      extent = Math.max(extent, Number.parseFloat(row.style.left) + container.getBoundingClientRect().width)
-    }
-    onExtent(extent)
-  }, [layout, combine, remotes, onExtent])
-  return <div className={css.graphRefs} ref={layerRef} style={{ width: 'calc(var(--git-graph-svg-width) + var(--git-graph-ref-width))',
-    height: metrics.total }} data-graph-reference-labels>
-    {layout.nodes.map(node => <div key={node.commit.hash} className={css.graphRefRow} data-ref-commit={node.commit.hash}
-      style={{ left: 30 + node.lane * 16, top: (metrics.rows[node.row] ?? metrics.workingTree)?.top ?? 0, height: (metrics.rows[node.row] ?? metrics.workingTree)?.height }}>
-      <RefBadges refs={node.commit.refs.filter(ref => ref.kind !== 'tag'
-        && ((ref.kind !== 'head' && ref.kind !== 'remote') || showBranches)
-        && (ref.kind !== 'stash' || showStashes))} commitHash={node.commit.hash} remotes={remotes} combine={combine} currentBranch={currentBranch} checkoutOnDoubleClick />
-    </div>)}
-  </div>
-}
-
-function CommitRow({ commit, selected, tabbable, display, findActive, findCurrent, dimmed = false, onSelect, onCompare, onCommitMenu, currentBranch, hovered, remotes, avatar }: {
+function CommitRow({ commit, selected, tabbable, display, findActive, findCurrent, dimmed = false, onSelect, onCompare, onCommitMenu, currentBranch, remotes, avatar }: {
   readonly commit: GitGraphCommit
   readonly selected: boolean
   readonly tabbable: boolean
@@ -2014,7 +1966,6 @@ function CommitRow({ commit, selected, tabbable, display, findActive, findCurren
   readonly onCompare: () => boolean
   readonly onCommitMenu: (source: HTMLElement, point: FloatingPoint) => boolean
   readonly currentBranch: string | null
-  readonly hovered: boolean
   readonly remotes: readonly string[]
   readonly avatar: GitGraphAvatar | undefined
 }) {
@@ -2024,7 +1975,7 @@ function CommitRow({ commit, selected, tabbable, display, findActive, findCurren
     && ((ref.kind !== 'head' && ref.kind !== 'remote') || display.showBranches)
     && (ref.kind !== 'stash' || display.showStashes))
   return (
-    <div role="button" tabIndex={tabbable ? 0 : -1} data-commit-hash={commit.hash} data-head={commit.isHead || undefined} data-hovered={hovered} data-find-current={findCurrent || undefined} data-dimmed={dimmed || undefined} className={`${selected ? `${css.commit} ${css.commitSelected}` : css.commit}${dimmed ? ` ${css.dimmed}` : ''}`} aria-pressed={selected}
+    <div role="button" tabIndex={tabbable ? 0 : -1} data-commit-hash={commit.hash} data-head={commit.isHead || undefined} data-find-current={findCurrent || undefined} data-dimmed={dimmed || undefined} className={`${selected ? `${css.commit} ${css.commitSelected}` : css.commit}${dimmed ? ` ${css.dimmed}` : ''}`} aria-pressed={selected}
       onClick={event => {
         if ((event.ctrlKey || event.metaKey) && onCompare()) {
           event.preventDefault()
@@ -2061,9 +2012,8 @@ function CommitRow({ commit, selected, tabbable, display, findActive, findCurren
           <Avatar email={commit.email} name={commit.author} avatar={avatar} />
         </span>
         <span className={css.commitBody}>
-          {display.referenceAlignment !== 'graph' && <RefBadges refs={display.referenceAlignment === 'normal' ? visibleRefs : visibleRefs.filter(ref => ref.kind !== 'tag')} commitHash={commit.hash} currentBranch={currentBranch} remotes={remotes} combine={display.combineReferences} checkoutOnDoubleClick />}
+          <RefBadges refs={visibleRefs} commitHash={commit.hash} currentBranch={currentBranch} remotes={remotes} combine={display.combineReferences} checkoutOnDoubleClick />
           <span className={findActive ? `${css.subject} ${css.findHighlight}` : css.subject} title={commit.subject}>{commit.subject ? <MessageText text={commit.subject} subject markdown={display.richText} /> : t('common.noSubject')}</span>
-          {display.showTags && display.referenceAlignment !== 'normal' && <span className={css.tagsRight}><RefBadges refs={visibleRefs.filter(ref => ref.kind === 'tag')} commitHash={commit.hash} currentBranch={currentBranch} remotes={remotes} combine={false} /></span>}
         </span>
       </span>
       {display.showDate && <span className={css.commitDate} title={`${t(display.dateSource === 'author' ? 'details.authorDate' : 'details.committerDate')} · ${formatDate(commitDate(commit, display.dateSource))}`}>{formatDateValue(commitDate(commit, display.dateSource), display.dateFormat)}</span>}
@@ -2339,6 +2289,38 @@ function FileReviewControls({ review }: { readonly review: FileReviewState }) {
   )
 }
 
+/** Mount the Git query only after the user opens the inline disclosure. */
+function CommitRelations({ hash, readCommit }: { readonly hash: string; readonly readCommit: GitGraphReaders['readCommit'] }) {
+  const t = useText()
+  const [open, setOpen] = useState(false)
+  const [inspection, setInspection] = useState<GitGraphCommitInspection>()
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!open) return
+    const controller = new AbortController()
+    setFailed(false)
+    setInspection(undefined)
+    void readCommit({ hash, relationsOnly: true }, controller.signal).then(result => {
+      if (controller.signal.aborted) return
+      if (result.ok && result.value.inspection?.hash === hash) setInspection(result.value.inspection)
+      else setFailed(true)
+    }).catch(() => { if (!controller.signal.aborted) setFailed(true) })
+    return () => controller.abort()
+  }, [hash, open, readCommit])
+  const empty = inspection?.complete ? '—' : t('common.unknown')
+  return <details className={css.message} data-commit-relations onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{t('reachability.aria')}</summary>
+    {open && (inspection === undefined
+      ? <div role="status">{t(failed ? 'reachability.unknown' : 'reachability.loading')}</div>
+      : <dl className={css.detailsList}>
+        <dt>{t('reachability.head')}</dt><dd>{inspection.head ? 'HEAD' : empty}</dd>
+        <dt>{t('reachability.branch')}</dt><dd>{inspection.branches.join(', ') || empty}</dd>
+        <dt>{t('reachability.tag')}</dt><dd>{inspection.tags.join(', ') || empty}</dd>
+        <dt>{t('reachability.stash')}</dt><dd>{inspection.stashes.join(', ') || empty}</dd>
+      </dl>)}
+  </details>
+}
+
 function CommitDetails({ commit, repository, readCommit, compareActive, onCompare, onOpenFile, onParentJump, onChildJump, children, parentState, childState, currentBranch, remotes, display, avatar, readRevision }: {
   readonly commit: GitGraphCommit | undefined
   readonly repository: string
@@ -2445,7 +2427,7 @@ function CommitDetails({ commit, repository, readCommit, compareActive, onCompar
         </>}
         <dt>{t('details.refs')}</dt><dd><RefBadges refs={commit.refs} commitHash={commit.hash} currentBranch={currentBranch} remotes={remotes} combine={display.combineReferences} /></dd>
       </dl>
-
+      <CommitRelations key={readRevision} hash={commit.hash} readCommit={readCommit} />
       {details === undefined && detailsError === undefined && <div className={css.pending}>{t('details.loading')}</div>}
       {details === undefined && detailsError === undefined && (commit.body ?? '').length > 0 && (
         <div className={css.message} data-provisional-body>
@@ -3322,6 +3304,7 @@ function StashDetailsPanel({ hash, metadata, readCommit, compare, readFileDiff, 
           </Fragment>)}
         </dl>
       </details>
+      <CommitRelations key={readRevision} hash={hash} readCommit={readCommit} />
     </section>
   )
 }
@@ -3415,9 +3398,6 @@ function SettingsPanel({ settings, onChange, diagnostics, hiddenHashes = [], onU
   return (
     <div className={css.settingsPanel} data-settings-panel>
       <SettingsSection title={t('settings.groupRefs')}>
-        <SettingsSelect label={t('settings.referenceAlignment')} value={settings.referenceAlignment}
-          options={[['normal', t('settings.refsNormal')], ['tags-right', t('settings.refsTagsRight')], ['graph', t('settings.refsGraph')]] as const}
-          onChange={referenceAlignment => onChange({ ...settings, referenceAlignment })} />
         <SettingsToggle label={t('settings.combineReferences')} checked={settings.combineReferences}
           onChange={combineReferences => onChange({ ...settings, combineReferences })} />
       </SettingsSection>
@@ -3474,8 +3454,6 @@ function SettingsPanel({ settings, onChange, diagnostics, hiddenHashes = [], onU
       </SettingsSection>
       <SettingsSection title={t('settings.groupVisibility')}>
         <div className={css.settingsToggles}>
-          <label className={css.settingsCheck}><input type="checkbox" checked={settings.dimMerges}
-            onChange={event => onChange({ ...settings, dimMerges: event.target.checked })} /><span>{t('settings.dimMerges')}</span></label>
           <label className={css.settingsCheck}><input type="checkbox" checked={settings.dimNonHeadAncestors}
             onChange={event => onChange({ ...settings, dimNonHeadAncestors: event.target.checked })} /><span>{t('settings.dimNonHead')}</span></label>
         </div>
@@ -3509,8 +3487,8 @@ function SettingsPanel({ settings, onChange, diagnostics, hiddenHashes = [], onU
           onChange={dateFormat => onChange({ ...settings, dateFormat })} />
       </SettingsSection>
       <SettingsSection title={t('settings.groupAuthor')}>
-        <SettingsToggle label={t('settings.showAvatars')} checked={settings.showAvatars}
-          onChange={showAvatars => onChange({ ...settings, showAvatars })} />
+        <SettingsToggle label={t('settings.showAvatars')} checked={settings.onlineAvatarsEnabled}
+          onChange={onlineAvatarsEnabled => onChange({ ...settings, onlineAvatarsEnabled })} />
         <SettingsSelect label={t('settings.avatarSource')} value={settings.avatarSource}
           options={[['auto', t('settings.avatarAuto')], ['gravatar', t('settings.avatarGravatar')]] as const}
           onChange={avatarSource => onChange({ ...settings, avatarSource })} />
@@ -3532,9 +3510,6 @@ function SettingsPanel({ settings, onChange, diagnostics, hiddenHashes = [], onU
           <SettingsSelect label={t('settings.graphStyle')} value={settings.graphStyle}
             options={[['full', t('settings.full')], ['compact', t('settings.compact')]] as const}
             onChange={graphStyle => onChange({ ...settings, graphStyle })} />
-          <SettingsSelect label={t('settings.lineStyle')} value={settings.lineStyle}
-            options={[['curved', t('settings.curved')], ['straight', t('settings.straight')]] as const}
-            onChange={lineStyle => onChange({ ...settings, lineStyle })} />
           <SettingsSelect label={t('settings.palette')} value={settings.palette}
             options={[['classic', t('settings.classic')], ['accessible', t('settings.accessible')]] as const}
             onChange={palette => onChange({ ...settings, palette })} />
@@ -4267,20 +4242,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   // chosen limit instead of being widened to the safety maximum.
   const [locatedRows, setLocatedRows] = useState<readonly GitGraphCommit[]>([])
   const locatedHash = useRef<string>()
-  const [hoverInspection, setHoverInspection] = useState<{ readonly hash: string; readonly result?: GitGraphCommitInspection; readonly error?: string; readonly pending?: boolean }>()
   const locationSequence = useRef(0)
-  const hoverSequence = useRef(0)
   const inspectionCache = useRef(new Map<string, GitGraphCommitInspection>())
-  const hoverController = useRef<AbortController>()
-  const hoverTimer = useRef<ReturnType<typeof setTimeout>>()
-  const hoverTarget = useRef<string>()
-  const [hoverPoint, setHoverPoint] = useState<FloatingPoint>()
-  const hoverTooltip = useRef<HTMLDivElement>(null)
-  const dismissCommitHover = useCallback(() => {
-    clearTimeout(hoverTimer.current)
-    hoverTarget.current = undefined
-    setHoveredHash(undefined)
-  }, [])
   const locateController = useRef<AbortController>()
   const detailController = useRef<AbortController>()
   const detailSequence = useRef(0)
@@ -4376,7 +4339,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const [findRegex, setFindRegex] = useState(false)
   const [findIndex, setFindIndex] = useState(0)
   const [findNavigation, setFindNavigation] = useState(0)
-  const [hoveredHash, setHoveredHash] = useState<string>()
   const [navigationHint, setNavigationHint] = useState<string>()
   const sectionRef = useRef<HTMLElement>(null)
   const repositoryTrigger = useRef<HTMLButtonElement>(null)
@@ -4430,7 +4392,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const refFilterRef = useRef<RefFilter>('all')
   refFilterRef.current = refFilter
   const authorAvatars = useAvatars(snapshot?.commits ?? NO_COMMITS, snapshot?.path, display.avatarSource,
-    display.showAvatars && settingsRepo === snapshot?.path, readAvatars, readRevision)
+    display.onlineAvatarsEnabled && settingsRepo === snapshot?.path, readAvatars, readRevision)
   const findPattern = useMemo(() => {
     if (!findOpen || !findRegex || findText.length === 0) return undefined
     try { return new RegExp(findText, findCase ? '' : 'i') } catch { return null }
@@ -4879,7 +4841,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
 
   const openFileMenu = useCallback<OpenFileMenu>((change, source, point, scope, fallback) => {
     if (snapshot === undefined) return false
-    dismissCommitHover()
     invalidateLocate()
     fileMenuFocus.current = undefined
     setBranchMenu(undefined)
@@ -4887,7 +4848,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setSheet(undefined)
     setFileMenu({ change, source, point, fallback: fallback?.() ?? sectionRef.current, ...scope })
     return true
-  }, [dismissCommitHover, invalidateLocate, snapshot])
+  }, [invalidateLocate, snapshot])
 
   const closeFileMenu = useCallback((restoreFocus: boolean) => {
     if (fileMenu === undefined) return
@@ -5216,7 +5177,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     const branch = direct ?? (candidate.kind === 'remote' ? snapshot?.branches.find(item =>
       item.kind === 'remote' && item.hash === candidate.hash && item.aliases?.includes(candidate.name)) : undefined)
     if (branch === undefined) return false
-    dismissCommitHover()
     invalidateLocate()
     menuFocus.current = undefined
     setCommitMenu(undefined)
@@ -5225,7 +5185,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setTrackingDialog(undefined)
     setBranchMenu({ branch, ...(!direct ? { aliasName: candidate.name } : {}), source, point, fallback: fallback?.() ?? branchTrigger.current ?? sectionRef.current })
     return true
-  }, [dismissCommitHover, invalidateLocate, resolveBranch, snapshot])
+  }, [invalidateLocate, resolveBranch, snapshot])
   const closeBranchMenu = useCallback((restoreFocus: boolean) => {
     if (branchMenu === undefined) return
     if (restoreFocus) menuFocus.current = { source: branchMenu.source, fallback: branchMenu.fallback }
@@ -5255,7 +5215,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     fallback?: () => HTMLElement | null) => {
     const exact = snapshot?.commits.find(item => item.hash === commit.hash)
     if (exact === undefined) return false
-    dismissCommitHover()
     invalidateLocate()
     commitMenuFocus.current = undefined
     setBranchMenu(undefined)
@@ -5264,7 +5223,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setSheet(undefined)
     setCommitMenu({ commit: exact, source, point, fallback: fallback?.() ?? sectionRef.current })
     return true
-  }, [dismissCommitHover, invalidateLocate, snapshot])
+  }, [invalidateLocate, snapshot])
   const closeCommitMenu = useCallback((restoreFocus: boolean) => {
     if (commitMenu === undefined) return
     if (restoreFocus) commitMenuFocus.current = { source: commitMenu.source, fallback: commitMenu.fallback }
@@ -5278,7 +5237,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     const tag = graphMetadata?.tags.find(candidate =>
       candidate.name === name && candidate.targetHash === commitHash)
     if (tag === undefined) return false
-    dismissCommitHover()
     invalidateLocate()
     tagMenuFocus.current = undefined
     setBranchMenu(undefined)
@@ -5292,7 +5250,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       fallback: fallback?.() ?? sectionRef.current,
     })
     return true
-  }, [dismissCommitHover, graphMetadata?.tags, invalidateLocate, snapshot, tagDialog, tagPushDialog])
+  }, [graphMetadata?.tags, invalidateLocate, snapshot, tagDialog, tagPushDialog])
 
   const closeTagMenu = useCallback((restoreFocus: boolean) => {
     if (tagMenu === undefined) return
@@ -6440,21 +6398,11 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const resizeColumn = (column: CommitColumn, width: number) => setDisplay(current => ({ ...current,
     fitDescription: column === 'description' ? false : current.fitDescription,
     columnWidths: { ...current.columnWidths, [column]: clampColumnWidth(column, width) } }))
-  // Graph-aligned labels ask for the width their widest row reaches; every other
-  // alignment keeps the plain commit row and reserves nothing.
-  const [graphRefWidth, setGraphRefWidth] = useState(160)
-  const graphSvgWidth = graphDisplayWidth(layout.laneCount) + 8
-  const reserveGraphRefs = useCallback((extent: number) => {
-    const width = Math.min(360, Math.max(160, Math.ceil(extent - graphSvgWidth)))
-    setGraphRefWidth(current => Math.abs(current - width) < 1 ? current : width)
-  }, [graphSvgWidth])
-  const extraGraphWidth = display.referenceAlignment === 'graph' ? graphRefWidth : 0
-  const columnStyle: CSSProperties & { '--git-graph-columns': string; '--git-graph-row-min': string; '--git-graph-row-height': string; '--git-graph-svg-width': string; '--git-graph-ref-width': string } = {
+  const columnStyle: CSSProperties & { '--git-graph-columns': string; '--git-graph-row-min': string; '--git-graph-row-height': string; '--git-graph-svg-width': string } = {
     '--git-graph-columns': columns.map(column => column === 'description' && display.fitDescription ? `minmax(${display.columnWidths[column]}px, 1fr)` : `${display.columnWidths[column]}px`).join(' '),
     '--git-graph-row-min': `${rowMin}px`,
     '--git-graph-row-height': `${rowHeight}px`,
     '--git-graph-svg-width': `${graphDisplayWidth(layout.laneCount) + 8}px`,
-    '--git-graph-ref-width': `${extraGraphWidth}px`,
   }
 
   const selectedCommit = visibleCommits.find(commit => commit.hash === selectedHash)
@@ -6495,64 +6443,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     return seen
   }, [allCommits, headAncestorsKnown, snapshot?.head])
 
-  // Reachability is a Host fact for the exact hovered commit, not a walk over
-  // whatever happens to be on the current page. A newer hover/repository/refresh
-  // aborts the older answer.
-  useEffect(() => {
-    const hash = hoveredHash
-    if (hash === undefined) {
-      hoverController.current?.abort()
-      setHoverInspection(undefined)
-      return
-    }
-    const cached = inspectionCache.current.get(hash)
-    if (cached !== undefined) {
-      setHoverInspection({ hash, result: cached })
-      return
-    }
-    const commit = allCommits.find(candidate => candidate.hash === hash)
-    const fallback: GitGraphCommitInspection | undefined = commit === undefined ? undefined : {
-      hash,
-      commit,
-      rows: [commit],
-      parents: commit.parents,
-      children: childrenByParent.get(hash) ?? [],
-      head: headAncestorsKnown && headAncestors.has(hash),
-      branches: commit.refs.filter(ref => ref.kind === 'head' || ref.kind === 'remote').map(ref => ref.name),
-      tags: commit.refs.filter(ref => ref.kind === 'tag').map(ref => ref.name),
-      stashes: graphMetadata?.stashes.filter(stash => stash.baseHash === hash || stash.hash === hash).map(stash => stash.selector) ?? [],
-      shallow: false,
-      complete: false,
-      unreachable: false,
-    }
-    hoverController.current?.abort()
-    const controller = new AbortController()
-    hoverController.current = controller
-    const sequence = ++hoverSequence.current
-    setHoverInspection({ hash, ...(fallback === undefined ? {} : { result: fallback }), pending: true })
-    void inspectReader.current({ hash, relationsOnly: true }, controller.signal).then(result => {
-      if (controller.signal.aborted || sequence !== hoverSequence.current || hoveredHash !== hash) return
-      if (!result.ok) {
-        setHoverInspection({ hash, error: result.error.message, ...(fallback === undefined ? {} : { result: fallback }) })
-        return
-      }
-      const inspection = result.value.inspection
-      if (inspection === undefined) {
-        setHoverInspection({ hash, error: t('reachability.unknown'), ...(fallback === undefined ? {} : { result: fallback }) })
-        return
-      }
-      inspectionCache.current.set(hash, inspection)
-      setHoverInspection({ hash, result: inspection })
-    }).catch((cause: unknown) => {
-      if (!controller.signal.aborted && sequence === hoverSequence.current) {
-        setHoverInspection({ hash, error: cause instanceof Error ? cause.message : String(cause), ...(fallback === undefined ? {} : { result: fallback }) })
-      }
-    })
-    return () => controller.abort()
-  }, [allCommits, childrenByParent, graphMetadata?.stashes, headAncestors, headAncestorsKnown, hoveredHash, snapshot?.path, readRevision, t])
   useEffect(() => () => {
-    clearTimeout(hoverTimer.current)
-    hoverController.current?.abort(); locateController.current?.abort(); detailController.current?.abort()
+    locateController.current?.abort(); detailController.current?.abort()
   }, [])
   useEffect(() => { inspectionCache.current.clear() }, [snapshot?.path, readRevision])
   useEffect(() => {
@@ -6560,67 +6452,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     detailSequence.current += 1
   }, [snapshot?.path, readRevision])
 
-  const hoveredCommit = hoveredHash === undefined ? undefined : allCommits.find(commit => commit.hash === hoveredHash)
-  const hoveredFallback: GitGraphCommitInspection | undefined = hoveredCommit === undefined ? undefined : {
-    hash: hoveredCommit.hash,
-    commit: hoveredCommit,
-    rows: [hoveredCommit],
-    parents: hoveredCommit.parents,
-    children: childrenByParent.get(hoveredCommit.hash) ?? [],
-    head: headAncestorsKnown && headAncestors.has(hoveredCommit.hash),
-    branches: hoveredCommit.refs.filter(ref => ref.kind === 'head' || ref.kind === 'remote').map(ref => ref.name),
-    tags: hoveredCommit.refs.filter(ref => ref.kind === 'tag').map(ref => ref.name),
-    stashes: graphMetadata?.stashes.filter(stash => stash.baseHash === hoveredCommit.hash || stash.hash === hoveredCommit.hash).map(stash => stash.selector) ?? [],
-    shallow: false,
-    complete: false,
-    unreachable: false,
-  }
-  const hoveredReachability = hoverInspection !== undefined && hoverInspection.hash === hoveredHash ? hoverInspection : undefined
-  const hoveredDisplay = hoveredReachability?.result ?? hoveredFallback
-  const tooltipOpen = hoveredCommit !== undefined && hoverPoint !== undefined
-  useLayoutEffect(() => {
-    const tooltip = hoverTooltip.current
-    const section = sectionRef.current
-    if (!tooltipOpen || hoverPoint === undefined || tooltip === null || section === null) return
-    const point = hoverPoint
-    const place = () => {
-      const pane = section.getBoundingClientRect()
-      const left = Math.max(pane.left, 0) + FLOATING_MARGIN
-      const right = Math.min(pane.right, window.innerWidth) - FLOATING_MARGIN
-      const top = Math.max(pane.top, 0) + FLOATING_MARGIN
-      const bottom = Math.min(pane.bottom, window.innerHeight) - FLOATING_MARGIN
-      tooltip.style.maxWidth = `${Math.max(0, Math.min(360, right - left))}px`
-      tooltip.style.maxHeight = `${Math.max(0, bottom - top)}px`
-      const { width, height } = tooltip.getBoundingClientRect()
-      // Flip above the hover point if the measured content does not fit below.
-      const below = point.y + FLOATING_MARGIN
-      const y = below + height <= bottom ? below : point.y - FLOATING_MARGIN - height
-      tooltip.style.left = `${Math.max(left, Math.min(point.x + FLOATING_MARGIN, right - width))}px`
-      tooltip.style.top = `${Math.max(top, Math.min(y, bottom - height))}px`
-    }
-    place()
-    const observer = new ResizeObserver(place)
-    observer.observe(tooltip)
-    observer.observe(section)
-    window.addEventListener('resize', place)
-    return () => { observer.disconnect(); window.removeEventListener('resize', place) }
-  }, [hoverPoint, tooltipOpen])
-
-  const setHover = (hover: CommitHover | undefined) => {
-    if (hover === undefined) { dismissCommitHover(); return }
-    if (branchMenu !== undefined || commitMenu !== undefined || fileMenu !== undefined
-      || tagMenu !== undefined || trackingDialog !== undefined || createDialog !== undefined
-      || tagDialog !== undefined || tagPushDialog !== undefined || renameDialog !== undefined
-      || sheet !== undefined) return
-    if (hoverTarget.current === hover.hash) return
-    dismissCommitHover()
-    hoverTarget.current = hover.hash
-    // Incidental passes over a node do not render a card or issue a Host read.
-    hoverTimer.current = setTimeout(() => {
-      setHoverPoint(hover.point)
-      setHoveredHash(hover.hash)
-    }, COMMIT_HOVER_DELAY)
-  }
   const expansion = showWorkingTree ? <>
     <WorkingTreeChangesPanel changes={workingTreeChanges} error={workingTreeError} onRetry={refresh}
       commits={visibleCommits} headHash={snapshot?.head}
@@ -6636,7 +6467,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         revealGraphRow(panelRef.current, selectedCommit.hash)?.focus({ preventScroll: true })
       }} /> : <CommitDetails key={selectedCommit.hash} repository={snapshot.path}
       currentBranch={snapshot.branch} remotes={snapshot.remotes} display={display} readRevision={readRevision}
-      avatar={display.showAvatars ? authorAvatars.images.get(avatarEmail(selectedCommit.email)) : undefined}
+      avatar={display.onlineAvatarsEnabled ? authorAvatars.images.get(avatarEmail(selectedCommit.email)) : undefined}
       commit={selectedCommit} readCommit={readCommit} compareActive={comparison?.targetHash === selectedCommit.hash}
       onCompare={() => comparison?.targetHash === selectedCommit.hash ? closeComparison() : setComparison({ targetHash: selectedCommit.hash, returnHash: selectedCommit.hash })}
       onParentJump={jumpToParent} parentState={parentState}
@@ -6721,7 +6552,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     const box = source.getBoundingClientRect()
     const point = 'clientX' in event && (event.clientX || event.clientY)
       ? { x: event.clientX, y: event.clientY } : { x: box.left, y: box.bottom }
-    dismissCommitHover()
     setSheet(undefined)
     setCommitMenu(undefined)
     setTagMenu(undefined)
@@ -6777,20 +6607,15 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     <TagOpenContext.Provider value={openTagDetail}>
     <TagMenuContext.Provider value={openTagMenu}>
     <StashOpenContext.Provider value={openStashByHash}>
-    <section ref={sectionRef} tabIndex={0} aria-label={t('view.title')} aria-busy={loading || writePending} style={columnStyle} className={css.card} data-git-graph data-graph-style={display.graphStyle} data-ref-alignment={display.referenceAlignment} data-avatar-loading={authorAvatars.loading} data-checkout-pending={checkoutPending ?? (trackingPending ? 'tracking' : createPending ? 'create-branch' : tagPending ? 'add-tag' : tagPushPending ? 'push-tag' : renamePending ? 'rename-branch' : undefined)} data-add-tag-pending={tagPending} data-tag-push-pending={tagPushPending} data-rename-branch-pending={renamePending} data-open-app-capability={externalOpen}
-      onPointerDownCapture={dismissCommitHover} onWheelCapture={dismissCommitHover}
+    <section ref={sectionRef} tabIndex={0} aria-label={t('view.title')} aria-busy={loading || writePending} style={columnStyle} className={css.card} data-git-graph data-graph-style={display.graphStyle} data-avatar-loading={authorAvatars.loading} data-checkout-pending={checkoutPending ?? (trackingPending ? 'tracking' : createPending ? 'create-branch' : tagPending ? 'add-tag' : tagPushPending ? 'push-tag' : renamePending ? 'rename-branch' : undefined)} data-add-tag-pending={tagPending} data-tag-push-pending={tagPushPending} data-rename-branch-pending={renamePending} data-open-app-capability={externalOpen}
       onContextMenuCapture={openStashMenu}
-      onKeyDownCapture={event => { if (event.key === 'Escape') dismissCommitHover(); else openStashMenu(event) }}
+      onKeyDownCapture={openStashMenu}
       onContextMenu={event => {
         if (!(event.target instanceof Element) || event.target.closest('[data-git-graph-context-menu]') === null) return
         event.preventDefault()
         event.stopPropagation()
       }}
-      onMouseMove={event => {
-        const node = event.target instanceof Element ? event.target.closest('[data-commit-node]') : null
-        const hash = node?.getAttribute('data-commit-node')
-        if (hash !== null && hash !== undefined) setHover({ hash, point: { x: event.clientX, y: event.clientY } })
-      }}>
+      >
       {/* One line of orientation: which branch, whether the tree is dirty, where
           we are, and the two actions that are not about narrowing the graph. */}
       <header className={css.header}>
@@ -7059,7 +6884,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           <button type="button" className={css.linkButton} onClick={remoteControls.clearPullResult}>{t('common.close')}</button>
         </div>}
         {navigationHint !== undefined && <div className={css.hint} role="status">{navigationHint}<button type="button" className={css.linkButton} onClick={() => setNavigationHint(undefined)}>{t('common.close')}</button></div>}
-        {display.showAvatars && authorAvatars.error !== undefined && <div className={css.hint} role="status">{t('avatar.error')}</div>}
         {refFilter !== 'all' && <div className={css.hint} role="status">{t('refs.filterHint')}</div>}
         {refFilter === 'remote' && <div className={css.hint}>{t('refs.remoteHint')}</div>}
         {loading && snapshot === undefined && <div className={css.pending}>{t('status.loadingGraph')}</div>}
@@ -7082,7 +6906,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
                 onContextMenu={event => {
                   event.preventDefault()
                   event.stopPropagation()
-                  dismissCommitHover()
                   sheetTrigger.current = event.currentTarget
                   setColumnMenuPoint({ x: event.clientX, y: event.clientY })
                   setSheet('columns')
@@ -7091,7 +6914,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
                   event.preventDefault()
                   event.stopPropagation()
                   const box = event.currentTarget.getBoundingClientRect()
-                  dismissCommitHover()
                   sheetTrigger.current = event.currentTarget
                   setColumnMenuPoint({ x: box.left, y: box.bottom })
                   setSheet('columns')
@@ -7104,11 +6926,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
                 ))}
               </div>
               <GraphSvg layout={layout} workingTreeChanged={snapshot.workingTree.changed} selectedHash={selectedHash} metrics={rowMetrics} onSelect={selectCommit}
-                rowHeight={rowHeight} lineStyle={display.lineStyle} palette={display.palette} hoveredHash={hoveredHash} onHover={setHover}
+                rowHeight={rowHeight} palette={display.palette}
                 onCompare={compareWithSelected} onCommitMenu={(commit, source, point) => { openCommitMenu(commit, source, point) }} />
-              {display.referenceAlignment === 'graph' && <GraphReferenceLabels layout={layout} metrics={rowMetrics} onExtent={reserveGraphRefs}
-                remotes={snapshot.remotes} currentBranch={snapshot.branch} combine={display.combineReferences}
-                showBranches={display.showBranches} showStashes={display.showStashes} />}
               <div className={css.commitList} ref={listRef}>
                 {snapshot.workingTree.changed && (
                   <>
@@ -7129,11 +6948,11 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
                   <Fragment key={commit.hash}>
                   <CommitRow commit={commit} tabbable={commit.hash === tabbableHash} selected={commit.hash === selectedHash} display={display}
                     findActive={highlighted.has(commit.hash)} findCurrent={findMatches[findIndex]?.hash === commit.hash} onSelect={() => selectCommit(commit.hash)}
-                    dimmed={(display.dimMerges && commit.parents.length > 1) || (display.dimNonHeadAncestors && headAncestorsKnown && !headAncestors.has(commit.hash))}
+                    dimmed={display.dimNonHeadAncestors && headAncestorsKnown && !headAncestors.has(commit.hash)}
                     onCompare={() => compareWithSelected(commit.hash)}
                     onCommitMenu={(source, point) => openCommitMenu(commit, source, point)}
-                    currentBranch={snapshot.branch} hovered={hoveredHash === commit.hash} remotes={snapshot.remotes}
-                    avatar={display.showAvatars ? authorAvatars.images.get(avatarEmail(commit.email)) : undefined} />
+                    currentBranch={snapshot.branch} remotes={snapshot.remotes}
+                    avatar={display.onlineAvatarsEnabled ? authorAvatars.images.get(avatarEmail(commit.email)) : undefined} />
                     {commit.hash === selectedHash && (
                       <div className={css.inlineDetails} data-inline-details>
                         {expansion}
@@ -7157,29 +6976,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         {snapshot !== undefined && snapshot.state !== 'not-git' && <MetadataStrip readMetadata={metadata} readRevision={readRevision}
           showTags={display.showTags} showStashes={display.showStashes} onOpenTag={openTagDetail} onOpenStash={openStashDetail} />}
       </div>
-      {hoveredCommit !== undefined && tooltipOpen && (
-        <div ref={hoverTooltip} className={css.reachability} data-commit-reachability role="tooltip" aria-label={t('reachability.aria')}>
-          <strong>{shortHash(hoveredCommit.hash)} · {hoveredCommit.subject || t('common.noSubject')}</strong>
-          {hoveredReachability?.pending === true && <div role="status">{t('reachability.loading')}</div>}
-          {hoveredReachability?.error !== undefined && <div role="status">{t('reachability.unknown')}</div>}
-          {hoveredDisplay !== undefined && <>
-            <div>{t('reachability.head')}: {hoveredDisplay.head ? 'HEAD' : hoveredDisplay.complete ? '—' : t('common.unknown')}</div>
-            <div>{t('reachability.branch')}: {hoveredDisplay.branches.length > 0
-              ? hoveredDisplay.branches.join(', ')
-              : hoveredDisplay.complete ? '—' : t('common.unknown')}</div>
-            <div>{t('reachability.tag')}: {hoveredDisplay.tags.length > 0
-              ? hoveredDisplay.tags.join(', ')
-              : hoveredDisplay.complete ? '—' : t('common.unknown')}</div>
-            <div>{t('reachability.stash')}: {hoveredDisplay.complete
-              ? (hoveredDisplay.stashes.join(', ') || '—')
-              : t('common.unknown')}</div>
-            {!hoveredDisplay.complete && <div>{t('reachability.incomplete')}</div>}
-            {hoveredDisplay.unreachable && <div>{t('reachability.none')}</div>}
-          </>}
-          {hoveredReachability === undefined && hoveredDisplay === undefined && <div>{t('reachability.loading')}</div>}
-          <div>{t('reachability.loadedOnly')}</div>
-        </div>
-      )}
       {sheet === 'columns' && columnMenuPoint !== undefined && <ColumnContextMenu point={columnMenuPoint} display={display} sort={sort}
         onDisplay={key => setDisplay(current => ({ ...current, [key]: !current[key] }))}
         onSort={value => { cancelGraphRead(); setSort(value); setMaxCommits(display.historyInitial) }}

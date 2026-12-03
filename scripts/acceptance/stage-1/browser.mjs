@@ -264,10 +264,6 @@ export async function runBrowser({url,fixture,output,baseline=false,selectedCase
         }
       })
       await test('narrow-resize-and-dismiss',async ({page,graph,focus,modelMenu,openMenu,local})=>{
-        await graph.getByRole('button',{name:'设置',exact:true}).click()
-        await graph.getByRole('combobox',{name:'引用对齐'}).selectOption('graph')
-        await page.keyboard.press('Escape')
-        const graphLocal=ref(graph.locator('[data-graph-reference-labels]'),'feature')
         const sidebar=page.locator('[data-side="rightbar"]')
         const pane=await sidebar.boundingBox()
         assert(pane,'right sidebar must be visible')
@@ -276,7 +272,7 @@ export async function runBrowser({url,fixture,output,baseline=false,selectedCase
         try { await page.mouse.move(1100,320,{steps:4}) } finally { await page.mouse.up() }
         await expect(async()=>{const box=await graph.boundingBox();return box&&box.width<=370},'dragged sidebar to 370px or less')
         await page.setViewportSize({width:820,height:680})
-        await openMenu(graphLocal)
+        await openMenu(local)
         const within=async()=>{
           const box=await modelMenu.boundingBox()
           const viewport=page.viewportSize()
@@ -288,7 +284,7 @@ export async function runBrowser({url,fixture,output,baseline=false,selectedCase
         await page.keyboard.press('Escape')
         await modelMenu.waitFor({state:'hidden'})
         await page.setViewportSize({width:1460,height:900})
-        await openMenu(graphLocal)
+        await openMenu(local)
         const outside=graph.getByRole('button',{name:'查找',exact:true})
         await outside.click()
         await modelMenu.waitFor({state:'hidden'})

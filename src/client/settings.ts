@@ -7,9 +7,7 @@ import { localBranchNameFromRef, MAX_BRANCH_FILTER, MAX_COMMITS, remoteTrackingN
 
 export type GraphDateFormat = 'short' | 'full' | 'local'
 export type GraphStyle = 'compact' | 'full'
-export type GraphLineStyle = 'curved' | 'straight'
 export type GraphPalette = 'classic' | 'accessible'
-export type ReferenceAlignment = 'normal' | 'tags-right' | 'graph'
 export type DateSource = 'author' | 'committer'
 export type AvatarSource = 'auto' | 'gravatar'
 export type CommitColumn = 'description' | 'date' | 'author' | 'hash'
@@ -30,16 +28,14 @@ export interface GitGraphDisplaySettings {
   readonly showHash: boolean
   readonly dateFormat: GraphDateFormat
   readonly graphStyle: GraphStyle
-  readonly lineStyle: GraphLineStyle
   readonly palette: GraphPalette
   readonly columnWidths: Readonly<Record<CommitColumn, number>>
   /** Fill available space until the description column is explicitly resized. */
   readonly fitDescription: boolean
-  readonly referenceAlignment: ReferenceAlignment
   readonly combineReferences: boolean
   readonly dateSource: DateSource
   readonly richText: boolean
-  readonly showAvatars: boolean
+  readonly onlineAvatarsEnabled: boolean
   readonly avatarSource: AvatarSource
   /** Deep-history page controls; 100 remains the default initial page. */
   readonly historyInitial: number
@@ -50,7 +46,6 @@ export interface GitGraphDisplaySettings {
   readonly showTags: boolean
   readonly showBranches: boolean
   readonly showStashes: boolean
-  readonly dimMerges: boolean
   readonly dimNonHeadAncestors: boolean
   /** Which commit context-menu commands are offered. */
   readonly menuCopyHash: boolean
@@ -67,15 +62,13 @@ export const DEFAULT_DISPLAY_SETTINGS: GitGraphDisplaySettings = {
   showHash: true,
   dateFormat: 'short',
   graphStyle: 'full',
-  lineStyle: 'curved',
   palette: 'classic',
   columnWidths: { description: 360, date: 112, author: 140, hash: 88 },
   fitDescription: true,
-  referenceAlignment: 'normal',
   combineReferences: true,
   dateSource: 'author',
   richText: true,
-  showAvatars: true,
+  onlineAvatarsEnabled: false,
   avatarSource: 'auto',
   historyInitial: 100,
   historyIncrement: 100,
@@ -84,7 +77,6 @@ export const DEFAULT_DISPLAY_SETTINGS: GitGraphDisplaySettings = {
   showTags: true,
   showBranches: true,
   showStashes: true,
-  dimMerges: false,
   dimNonHeadAncestors: false,
   menuCopyHash: true,
   menuCopySubject: true,
@@ -133,16 +125,13 @@ export function loadDisplaySettings(path: string): GitGraphDisplaySettings {
       showHash: bool(parsed.showHash, DEFAULT_DISPLAY_SETTINGS.showHash),
       dateFormat,
       graphStyle,
-      lineStyle: parsed.lineStyle === 'straight' ? 'straight' : 'curved',
       palette: parsed.palette === 'accessible' ? 'accessible' : 'classic',
       columnWidths: { description: width('description'), date: width('date'), author: width('author'), hash: width('hash') },
       fitDescription: bool(parsed.fitDescription, DEFAULT_DISPLAY_SETTINGS.fitDescription),
-      referenceAlignment: parsed.referenceAlignment === 'tags-right' || parsed.referenceAlignment === 'graph'
-        ? parsed.referenceAlignment : 'normal',
       combineReferences: bool(parsed.combineReferences, DEFAULT_DISPLAY_SETTINGS.combineReferences),
       dateSource: parsed.dateSource === 'committer' ? 'committer' : 'author',
       richText: bool(parsed.richText, DEFAULT_DISPLAY_SETTINGS.richText),
-      showAvatars: bool(parsed.showAvatars, DEFAULT_DISPLAY_SETTINGS.showAvatars),
+      onlineAvatarsEnabled: bool(parsed.onlineAvatarsEnabled, DEFAULT_DISPLAY_SETTINGS.onlineAvatarsEnabled),
       avatarSource: parsed.avatarSource === 'gravatar' ? 'gravatar' : 'auto',
       historyInitial: bounded(parsed.historyInitial, DEFAULT_DISPLAY_SETTINGS.historyInitial, 1, MAX_COMMITS),
       historyIncrement: bounded(parsed.historyIncrement, DEFAULT_DISPLAY_SETTINGS.historyIncrement, 1, 500),
@@ -151,7 +140,6 @@ export function loadDisplaySettings(path: string): GitGraphDisplaySettings {
       showTags: bool(parsed.showTags, DEFAULT_DISPLAY_SETTINGS.showTags),
       showBranches: bool(parsed.showBranches, DEFAULT_DISPLAY_SETTINGS.showBranches),
       showStashes: bool(parsed.showStashes, DEFAULT_DISPLAY_SETTINGS.showStashes),
-      dimMerges: bool(parsed.dimMerges, DEFAULT_DISPLAY_SETTINGS.dimMerges),
       dimNonHeadAncestors: bool(parsed.dimNonHeadAncestors, DEFAULT_DISPLAY_SETTINGS.dimNonHeadAncestors),
       menuCopyHash: bool(parsed.menuCopyHash, DEFAULT_DISPLAY_SETTINGS.menuCopyHash),
       menuCopySubject: bool(parsed.menuCopySubject, DEFAULT_DISPLAY_SETTINGS.menuCopySubject),

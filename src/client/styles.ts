@@ -55,9 +55,6 @@ export const css = {
   refCopy: 'dsh-git-graph-ref-copy',
   currentBranch: 'dsh-git-graph-current-branch',
   remoteJoined: 'dsh-git-graph-remote-joined',
-  tagsRight: 'dsh-git-graph-tags-right',
-  graphRefs: 'dsh-git-graph-graph-refs',
-  graphRefRow: 'dsh-git-graph-graph-ref-row',
   avatar: 'dsh-git-graph-avatar',
   metadataStrip: 'dsh-git-graph-metadata-strip',
   metadataGroup: 'dsh-git-graph-metadata-group',
@@ -222,7 +219,6 @@ export const css = {
   findStripInput: 'dsh-git-graph-find-strip-input',
   tagDetails: 'dsh-git-graph-tag-details',
   stashSection: 'dsh-git-graph-stash-section',
-  reachability: 'dsh-git-graph-reachability',
   diffLayoutToggle: 'dsh-git-graph-diff-layout-toggle',
   diffSplit: 'dsh-git-graph-diff-split',
   diffPane: 'dsh-git-graph-diff-pane',
@@ -1022,7 +1018,6 @@ dialog[data-remote-feedback] [role=alert] p { max-width: 360px; margin: 10px 0 0
 .dsh-git-graph-node,
 .dsh-git-graph-node-selected { cursor: pointer; }
 .dsh-git-graph-node-selected circle:not(.dsh-git-graph-hit-area) { stroke: var(--git-graph-text); stroke-width: 2.5; }
-.dsh-git-graph-node[data-hovered='true'] circle:not(.dsh-git-graph-hit-area) { stroke: var(--git-graph-text); stroke-width: 2.5; }
 .dsh-git-graph-commit-list {
   grid-column: 2;
   grid-row: 2;
@@ -1071,7 +1066,6 @@ dialog[data-remote-feedback] [role=alert] p { max-width: 360px; margin: 10px 0 0
   font: inherit;
 }
 .dsh-git-graph-commit:hover,
-.dsh-git-graph-commit[data-hovered='true'],
 .dsh-git-graph-commit-selected { background: var(--git-graph-hover); }
 .dsh-git-graph-commit-selected { box-shadow: inset 2px 0 var(--dsw-alias-button-primary-fill); }
 .dsh-git-graph-commit-description {
@@ -1104,13 +1098,6 @@ dialog[data-remote-feedback] [role=alert] p { max-width: 360px; margin: 10px 0 0
   user-select: none;
 }
 .dsh-git-graph-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
-.dsh-git-graph-graph-refs { grid-column: 1; grid-row: 2; position: relative; pointer-events: none; }
-.dsh-git-graph-graph-ref-row { position: absolute; width: var(--git-graph-ref-width, 160px); display: flex; align-items: center; pointer-events: auto; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
-.dsh-git-graph-graph-ref-row .dsh-git-graph-refs { flex: 0 0 auto; max-width: none; }
-.dsh-git-graph-graph-ref-row .dsh-git-graph-ref { flex: 0 0 auto; }
-.dsh-git-graph-graph-ref-row .dsh-git-graph-current-branch { display: none; }
-.dsh-git-graph-tags-right { margin-left: auto; flex: 0 1 auto; min-width: 0; max-width: 40%; }
-.dsh-git-graph-tags-right .dsh-git-graph-refs { max-width: 100%; flex-wrap: wrap; row-gap: 2px; }
 .dsh-git-graph-remote-joined { flex: none; max-width: 64px; border: 0; border-left: 1px solid var(--git-graph-border); padding: 0 4px; overflow: hidden; text-overflow: ellipsis; color: var(--dsw-alias-state-business-primary); background: transparent; font: inherit; cursor: pointer; }
 .dsh-git-graph-ref > .dsh-git-graph-ref-copy { flex: 1; }
 .dsh-git-graph-settings-hint { flex: 1 1 100%; color: var(--git-graph-tertiary); font-size: 12px; }
@@ -1431,8 +1418,7 @@ dialog[data-remote-feedback] [role=alert] p { max-width: 360px; margin: 10px 0 0
 .dsh-git-graph-file-del { padding: 0 3px; color: var(--dsw-alias-state-error-primary); }
 .dsh-git-graph-inline-details {
   box-sizing: border-box;
-  width: min(calc(100% + var(--git-graph-ref-width)), calc(100cqw - var(--git-graph-svg-width)));
-  margin-left: calc(0px - var(--git-graph-ref-width));
+  width: min(100%, calc(100cqw - var(--git-graph-svg-width)));
   min-width: 200px;
   padding: 8px 10px;
   border-bottom: 1px solid var(--git-graph-border);
@@ -1641,13 +1627,6 @@ dialog[data-remote-feedback] [role=alert] p { max-width: 360px; margin: 10px 0 0
   border-radius: 7px; background: var(--git-graph-layer); min-width: 0;
 }
 .dsh-git-graph-stash-section { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--git-graph-border); }
-.dsh-git-graph-reachability {
-  position: fixed; z-index: 40; width: max-content; box-sizing: border-box; padding: 7px 9px;
-  overflow: clip; overflow-wrap: anywhere;
-  border: 1px solid var(--git-graph-border); border-radius: 6px;
-  background: var(--git-graph-layer); box-shadow: 0 5px 18px color-mix(in srgb, #000 28%, transparent);
-  color: var(--git-graph-secondary); pointer-events: none;
-}
 .dsh-git-graph-diff-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1px; background: var(--git-graph-border); }
 .dsh-git-graph-diff-pane { min-width: 0; overflow: auto; background: var(--git-graph-bg); }
 .dsh-git-graph-dimmed { opacity: .42; }

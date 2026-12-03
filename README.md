@@ -105,11 +105,11 @@ See the [0.6.0 release notes](CHANGELOG.md#060--2026-10-22) for fixes and upgrad
 - **File review** — Start a review using the review icon in the commit details or comparison. Pending files are bold, and opening a diff or file marks it as reviewed. Use the file context menu to mark a file reviewed or pending. Progress is saved in the current browser by repository and comparison direction. A review ends automatically when every file is reviewed, or earlier through the review icon.
 - **Remotes and Fetch** — The download button fetches all remotes. Open Settings → Remote Configuration to fetch, prune, edit, delete or add a remote. New remotes fetch immediately by default. Single-remote fetch offers Prune and Prune Tags.
 - **Tags and stashes** — Right-click a commit row or node for **Create Tag…**. Name, annotated/lightweight type, message and recent-tag hint follow the upstream flow. Local creation is the default; a configured default push is still split into create, Git read-back, and an explicit push to one remote. A same-name tag opens a second confirmation with **Overwrite existing Tag** and **Choose another name**; only overwrite replaces the local object, bound to the object hash shown at confirmation. Right-click a tag to view its annotation, delete it locally or on a selected remote, push, download a ZIP or TAR of its revision, or copy its name. Push follows Git configuration and stops on the first rejected remote. Remote deletion must succeed before local deletion. Graph tag labels and the metadata strip open one precise tag detail with annotated object/target/tagger/date/message and signature state. Stash entries open by full hash after a reflog check, with base/index/optional untracked-parent changes and adjacent-stash navigation.
-- **Deep history and relations** — Configurable initial/incremental/auto paging within a 2000-commit safe limit, end-vs-limit status, optional reflog history, body/hash/date/ref search, exact-hash location across the loaded range, parent/child jumps, and reachability on node hover.
+- **Deep history and relations** — Configurable initial/incremental/auto paging within a 2000-commit safe limit, end-vs-limit status, optional reflog history, body/hash/date/ref search, exact-hash location across the loaded range, parent/child jumps, and on-demand reachability in the expanded commit.
 - **File opening** — The graph uses the installed DSH Session Remote contract (`canOpenWorkspacePath()` / `openWorkspacePath`) and shows **Open in system application** only when the Host answer is true and the row resolves to a current working file. The built-in read-only preview is always available; a refused or failed desktop action is reported, and no system process or `file://` URL is created by this plugin.
 - **Historical source** — Read and copy the complete text of an old or new file version, with its path, commit hash, line numbers, and size.
 - **Messages & authors** — Commit messages with links, bold, italic, and inline code; real author avatars from GitHub, Gravatar, and the repository's own Git service (Gitea/Gogs).
-- **Display settings** — Resizable columns, date display options, compact rows, line styles, and colour presets, saved per repository.
+- **Display settings** — Resizable columns, date display options, compact rows, optional dimming outside HEAD history, and colour presets, saved per repository.
 - **Interface** — Chinese/English, light/dark themes, pane fullscreen, and narrow-screen support.
 
 **Commit details and file diffs**
@@ -181,7 +181,7 @@ For a custom profile, local `.tgz` installation, or source builds, see the [deve
 
 Use **Settings** to adjust the display. Settings are saved separately for each repository.
 
-Real avatars are enabled by default and access external avatar services: GitHub repositories search public commits by author email; other repositories ask their own Git service first (Gitea/Gogs `/avatar` endpoint) and then Gravatar; GitHub noreply addresses resolve directly. You can disable them in Settings; missing images or failed requests retain initials.
+Initials are the default. Enabling real avatars for a repository allows external requests: GitHub repositories search public commits by author email; other repositories ask their own Git service first (Gitea/Gogs `/avatar` endpoint) and then Gravatar; GitHub noreply addresses resolve directly. Missing images or failed requests retain initials.
 
 ## Tag operations and DSH configuration mapping
 

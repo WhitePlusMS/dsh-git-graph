@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Author photos require explicit per-repository opt-in. Commit and Stash details now provide an on-demand Git relations disclosure. Labels stay inline and graph lines stay curved. Dimming outside HEAD history remains optional.
+
+## Unreleased
+
 - **分支右键只读操作**：图内本地 / 远端分支、合并标签的每个远端小标、提交详情引用和顶栏分支行共用「聚焦并定位」「复制分支名」菜单。Tag 和真正的符号别名保留浏览器右键；直接指向提交的 `other/HEAD`、`other/topic/HEAD` 仍按真实分支处理。
 - 菜单支持方向键、Home/End、Menu / Shift+F10、Esc、Tab、外部点击、窄栏和触发项消失；顶栏展开时按 Esc 先关闭菜单并回到原分支行，再按 Esc 关闭分支列表。复制会先关闭菜单并恢复触发项焦点，再等待剪贴板；旧回包不会覆盖新菜单、新仓库或新一次复制。
 - 精确定位以 Host 同一快照的固定 tip 为准，只清除挡住该 tip 的搜索、glob 和引用类型筛选。普通 exact 分支查询不再携带定位意图，保留搜索和原返回形状；glob 的第二次清单只确认成员关系，历史和标签仍使用首次清单的 tip。分支列表与 `git log` 使用同一个解析后的提交 Hash，移动中的 ref 不会把真实分支标签落到旧快照之外；Tag 与符号别名保持原有装饰。

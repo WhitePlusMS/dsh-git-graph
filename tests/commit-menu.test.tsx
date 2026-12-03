@@ -138,6 +138,33 @@ function click(target: Element, init: MouseEventInit = {}): void {
 }
 
 describe('commit actions and parent navigation', () => {
+  it('requires explicit consent for avatars and an open disclosure for relation reads', async () => {
+    window.localStorage.setItem('dsh-git-graph:s:/repo', JSON.stringify({ showAvatars: true }))
+    const props = harness().props()
+    const original = props.forRepository(null)
+    const avatars = vi.fn(async () => { throw new Error('offline') })
+    const readCommit = vi.fn(original.readCommit)
+    const readers = { ...original, avatars, readCommit }
+    act(() => root.render(<GitGraphView {...props} forRepository={() => readers} />))
+    await settle()
+    const node = required(host.querySelector('[data-commit-node]'))
+    act(() => { node.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 500)) })
+    expect(readCommit.mock.calls.some(([input]) => input.relationsOnly)).toBe(false)
+    expect(avatars).not.toHaveBeenCalled()
+    const details = required(host.querySelector<HTMLDetailsElement>('[data-commit-relations]'))
+    act(() => { details.open = true; details.dispatchEvent(new Event('toggle')) })
+    await settle()
+    expect(readCommit.mock.calls.filter(([input]) => input.relationsOnly)).toHaveLength(1)
+    click(required(host.querySelector('[data-settings-trigger]')))
+    const label = [...host.querySelectorAll('label')].find(el => el.textContent === translate('settings.showAvatars'))
+    click(required(label?.querySelector('input') ?? null))
+    await settle()
+    expect(avatars).toHaveBeenCalled()
+    expect(host.querySelector('[data-avatar-provider="initials"]')).toBeTruthy()
+    expect(host.textContent).not.toContain('Avatars unavailable')
+  })
+
   it('opens one menu without selecting, copies exactly, and compares against the selected base', async () => {
     const view = harness()
     act(() => { root.render(<GitGraphView {...view.props()} />) })

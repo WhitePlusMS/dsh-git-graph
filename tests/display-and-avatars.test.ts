@@ -19,6 +19,11 @@ describe('graph rendering data and storage', () => {
     const storage = new Map<string, string>()
     vi.stubGlobal('window', { localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) } })
     try {
+      storage.set('dsh-git-graph:s:/repo/A', JSON.stringify({ showAvatars: true }))
+      expect(loadDisplaySettings('/repo/A').onlineAvatarsEnabled).toBe(false)
+      saveDisplaySettings('/repo/A', { ...DEFAULT_DISPLAY_SETTINGS, onlineAvatarsEnabled: true })
+      expect(loadDisplaySettings('/repo/A').onlineAvatarsEnabled).toBe(true)
+      expect(loadDisplaySettings('/repo/a').onlineAvatarsEnabled).toBe(false)
       saveDisplaySettings('/repo/A', { ...DEFAULT_DISPLAY_SETTINGS, showDate: false })
       expect(loadDisplaySettings('/repo/A').showDate).toBe(false)
       expect(loadDisplaySettings('/repo/a').showDate).toBe(true)

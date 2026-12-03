@@ -271,13 +271,13 @@ describe('branch context menu', () => {
     expect(view.requests.at(-1)?.branches).toEqual(['refs/remotes/origin/main'])
   })
 
-  it('opens graph-aligned branch labels without losing the exact target', async () => {
-    setDisplaySettings({ referenceAlignment: 'graph' })
+  it('opens the exact inline branch with legacy saved alignment', async () => {
+    window.localStorage.setItem('dsh-git-graph:s:/repo', JSON.stringify({ referenceAlignment: 'graph' }))
     const view = harness(() => SNAPSHOT)
     renderView(view.props())
     await settle()
 
-    const layer = required(host.querySelector<HTMLElement>('[data-graph-reference-labels]'))
+    const layer = required(host.querySelector<HTMLElement>('[data-commit-hash="' + HASH_A + '"]'))
     const local = required(layer.querySelector<HTMLButtonElement>('button[aria-label="Copy reference main"]'))
     expect(openContextMenu(local)).toBe(false)
     expect(menu()?.getAttribute('data-branch-name')).toBe('main')

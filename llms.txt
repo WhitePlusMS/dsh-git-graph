@@ -50,10 +50,10 @@ For an existing installation, re-run the same install command — the npm name a
 - File changes per commit with tree or list view, per-file unified diff, and a working-tree (uncommitted changes) view.
 - Two-commit comparison: pick a base commit, then open each changed file's unified diff.
 - Historical file source: read and copy the old or new version of a file, up to 1 MiB per file.
-- Commit messages with links, bold, italic, and inline code; author avatars from GitHub, Gravatar, or the repository's own Git service (Gitea/Gogs).
+- Commit messages with links, bold, italic, and inline code; opt-in author avatars from GitHub, Gravatar, or the repository's own Git service (Gitea/Gogs).
 - Search scans at most 2,000 commits and explicitly reports unscanned earlier history; Find only searches loaded results.
-- Graph geometry follows expanded details and diffs; obsolete reads are cancelled, and tag/stash metadata loads on expansion.
-- Display settings shared by root/subdirectory sessions of the same Git worktree: column widths, date format and source, compact rows, line style, lane palette, reference alignment.
+- Graph geometry follows expanded details and diffs; obsolete reads are cancelled, and commit relations are queried when their inline disclosure opens.
+- Display settings shared by root/subdirectory sessions of the same Git worktree: column widths, date format and source, compact rows, lane palette, optional dimming outside HEAD history.
 
 ## What it does not do
 

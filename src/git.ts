@@ -1005,7 +1005,7 @@ async function loadCommitSummaries(ctx: Context, root: string, hashes: readonly 
 
 /**
  * Resolve one exact commit through Git itself. This is the single batch source
- * for both hover reachability and exact-hash location: branches/tags use one
+ * for both inline commit relations and exact-hash location: branches/tags use one
  * `for-each-ref --contains`, HEAD one ancestry query, and children/stash
  * containment one bounded topology walk. The UI never infers absence from an
  * unloaded page.

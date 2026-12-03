@@ -349,15 +349,15 @@ describe('branch checkout actions', () => {
     expect(required(host.querySelector<HTMLElement>('[data-checkout-feedback="success"]')).textContent).toContain('feature')
   })
 
-  it('runs the same checkout path from graph-aligned labels', async () => {
-    setDisplaySettings({ referenceAlignment: 'graph' })
+  it('checks out from inline labels with legacy saved alignment', async () => {
+    window.localStorage.setItem('dsh-git-graph:s:/repo', JSON.stringify({ referenceAlignment: 'graph' }))
     const writeText = vi.fn(async (_text: string) => undefined)
     stubClipboard(writeText)
     const view = harness(SNAPSHOT)
     renderView(view.props())
     await settle()
 
-    const layer = required(host.querySelector<HTMLElement>('[data-graph-reference-labels]'))
+    const layer = required(host.querySelector<HTMLElement>('[data-commit-hash="' + HASH_FEATURE + '"]'))
     const source = required(layer.querySelector<HTMLButtonElement>(`button[aria-label="${translate('branch.checkoutLabel', { name: 'feature' })}"]`))
     doubleClick(source)
     expect(view.checkouts).toHaveLength(1)

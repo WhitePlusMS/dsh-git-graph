@@ -11,14 +11,12 @@ export function useAvatars(commits: readonly GitGraphCommit[], repo: string | un
   const cache = useRef({ key: '', revision, images: new Map<string, GitGraphAvatar>() })
   const [images, setImages] = useState<ReadonlyMap<string, GitGraphAvatar>>(cache.current.images)
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string>()
   useEffect(() => {
     const key = `${repo ?? ''}:${source}`
     if (cache.current.key !== key) {
       cache.current = { key, revision, images: new Map() }
       setImages(cache.current.images)
     }
-    setError(undefined)
     setLoading(false)
     if (!enabled || repo === undefined) return
     const refresh = cache.current.revision !== revision
@@ -37,7 +35,6 @@ export function useAvatars(commits: readonly GitGraphCommit[], repo: string | un
           if (!result.ok) throw new Error(result.error.message)
           const next = new Map(cache.current.images)
           for (const avatar of result.value.avatars) next.set(avatarEmail(avatar.email), avatar)
-          if (result.value.avatars.some(avatar => avatar.unavailable)) setError('Avatar provider unavailable')
           while (next.size > 512) {
             const oldest = next.keys().next().value
             if (oldest === undefined) break
@@ -46,11 +43,17 @@ export function useAvatars(commits: readonly GitGraphCommit[], repo: string | un
           cache.current.images = next
           setImages(next)
         }
-      } catch (cause: unknown) {
-        if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause))
+      } catch {
+        // A failed refresh falls back to initials for the requested authors.
+        if (!cancelled) {
+          const next = new Map(cache.current.images)
+          for (const author of authors) next.delete(avatarEmail(author.email))
+          cache.current.images = next
+          setImages(next)
+        }
       } finally { if (!cancelled) setLoading(false) }
     })()
     return () => { cancelled = true; controller.abort() }
   }, [commits, repo, source, enabled, read, revision])
-  return { images, loading, error }
+  return { images, loading }
 }
