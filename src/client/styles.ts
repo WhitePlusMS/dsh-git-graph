@@ -1049,10 +1049,14 @@ dialog[data-remote-feedback] [role=alert] p { max-width: 360px; margin: 10px 0 0
 .dsh-git-graph-working-tree-panel { margin: 12px 0 0; }
 .dsh-git-graph-working-tree-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-bottom: 6px;
 }
+/* Let the history picker wrap before it squeezes the change count into a vertical column. */
+.dsh-git-graph-working-tree-header .dsh-git-graph-file-viewer-title { flex: 1 0 auto; white-space: nowrap; }
+.dsh-git-graph-working-tree-header .dsh-git-graph-select { flex: 1 1 14em; min-width: 0; max-width: 100%; }
 .dsh-git-graph-working-tree-header .dsh-git-graph-view-toggle { margin-left: auto; }
 .dsh-git-graph-working-tree-header .dsh-git-graph-secondary-button { min-height: 24px; padding: 0 8px; flex: none; }
 .dsh-git-graph-commit {

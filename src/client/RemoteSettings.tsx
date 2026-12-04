@@ -89,7 +89,7 @@ export function useRemoteSettings(reader: RemoteReader | undefined, ready: boole
       if (action === 'fetchAll') {
         const config = await reader({ action: 'list' }, controller.signal)
         if (!config.ok) throw new Error(config.error.message)
-        action = { action: 'fetch', name: null, prune: config.value.fetchAndPrune, pruneTags: config.value.fetchAndPruneTags }
+        action = { action: 'fetch', name: null, prune: config.value.fetchAndPrune, pruneTags: config.value.fetchAndPrune && config.value.fetchAndPruneTags }
       }
       const result = await reader(action, controller.signal)
       if (!result.ok) throw new Error(result.error.message)
@@ -195,7 +195,7 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
       case 'pushBranch': submit({ action: 'pushBranch', branch: form.branch, expectedLocalHash: form.hash,
         remotes: settings.remotes.map(item => item.name).filter(name => selectedRemotes.includes(name)), setUpstream }); break
       case 'fetchBranch': submit({ action: 'fetchBranch', ...form.target, force }); break
-      case 'fetch': submit({ action: 'fetch', name: form.remote.name, prune, pruneTags: tags }); break
+      case 'fetch': submit({ action: 'fetch', name: form.remote.name, prune, pruneTags: prune && tags }); break
       default: submit({ action: form.action, name: form.remote.name })
     }
     close()
@@ -275,7 +275,7 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
         </label>}
         {form.action === 'fetch' && <>
           <label className={css.dialogCheck}><input type="checkbox" checked={prune} onChange={e => setPrune(e.target.checked)} />Prune<span className="remote-info" aria-hidden="true" title={t('remote.pruneInfo')}>{glyph(icons.info)}</span></label>
-          <label className={css.dialogCheck}><input type="checkbox" checked={tags} onChange={e => setTags(e.target.checked)} />Prune Tags<span className="remote-info" aria-hidden="true" title={t('remote.tagsInfo')}>{glyph(icons.info)}</span></label>
+          <label className={css.dialogCheck}><input type="checkbox" disabled={!prune} checked={prune && tags} onChange={e => setTags(e.target.checked)} />Prune Tags<span className="remote-info" aria-hidden="true" title={t('remote.tagsInfo')}>{glyph(icons.info)}</span></label>
         </>}
       </div>
       <div className={css.dialogActions}><button type="submit" disabled={form.action === 'branchFromStash' && !validBranchName}

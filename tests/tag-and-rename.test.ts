@@ -177,6 +177,38 @@ describe('remote configuration and fetch defaults', () => {
     expect(git(repo, ['rev-parse', 'refs/heads/main'])).toBe(base)
   }, 15000)
 
+  it('recovers staged-only picks without committing or losing a pre-existing staged edit', async () => {
+    const repo = initRepo('staged-pick-recovery')
+    commitFile(repo, 'file', 'base', 'base')
+    git(repo, ['switch', '-c', 'source'])
+    const source = commitFile(repo, 'file', 'other', 'source')
+    git(repo, ['switch', 'main'])
+    const head = commitFile(repo, 'file', 'local', 'target')
+    const { ctx } = realSubprocess()
+    const run = (action: Parameters<typeof runRemoteOperation>[2]) => runRemoteOperation(ctx, repo, action, signal)
+    const pick = { action: 'cherryPick', currentBranch: 'main', expectedHead: head, commitHash: source,
+      noCommit: true, recordOrigin: false, parentIndex: 0 } as const
+    for (const step of ['abort', 'skip', 'continue'] as const) {
+      await expect(run(pick)).rejects.toThrow()
+      expect((await run({ action: 'list' })).activeReplay).toMatchObject({ commitHash: source, conflicts: true })
+      if (step === 'continue') {
+        writeFileSync(join(repo, 'file'), 'resolved')
+        git(repo, ['add', 'file'])
+      }
+      const result = await run({ action: 'recoverReplay', kind: 'cherryPick', currentBranch: 'main',
+        expectedHead: head, commitHash: source, step })
+      expect(result.activeReplay).toBeUndefined()
+      expect(git(repo, ['rev-parse', 'HEAD'])).toBe(head)
+      expect(git(repo, ['show', ':file'])).toBe(step === 'continue' ? 'resolved' : 'local')
+    }
+    git(repo, ['restore', '--source=HEAD', '--staged', '--worktree', '--', 'file'])
+    writeFileSync(join(repo, 'independent'), 'keep staged')
+    git(repo, ['add', 'independent'])
+    await expect(run(pick)).rejects.toThrow(/已有暂存改动/u)
+    expect(git(repo, ['show', ':independent'])).toBe('keep staged')
+    expect((await run({ action: 'list' })).activeReplay).toBeUndefined()
+  }, 30000)
+
   it('replays selected mainlines, stages optional changes, and binds recovery to the original operation', async () => {
     const repo = initRepo('replay')
     const base = commitFile(repo, 'common', 'base', 'base')

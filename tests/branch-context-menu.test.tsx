@@ -180,7 +180,7 @@ function menu(): HTMLElement | null {
   return host.querySelector<HTMLElement>('[data-git-graph-context-menu]')
 }
 
-function menuItem(action: 'focus' | 'rename' | 'copy'): HTMLButtonElement {
+function menuItem(action: 'focus' | 'rename' | 'filter' | 'copy'): HTMLButtonElement {
   return required(menu()?.querySelector<HTMLButtonElement>(`[data-branch-action="${action}"]`) ?? null)
 }
 
@@ -295,7 +295,7 @@ describe('branch context menu', () => {
 
     // A tag label suppresses the browser menu; without loaded tag metadata and
     // configured remotes there is no push action to show.
-    const tag = refButton(HASH_A, 'v1')
+    const tag = required(commitRow(HASH_A).querySelector<HTMLButtonElement>('button[aria-label="Tag details: v1"]'))
     expect(openContextMenu(tag)).toBe(false)
     expect(menu()).toBeNull()
     expect(writeText).not.toHaveBeenCalled()
@@ -327,6 +327,8 @@ describe('branch context menu', () => {
     expect(document.activeElement).toBe(first)
     pressKey('End')
     expect(document.activeElement).toBe(last)
+    pressKey('ArrowUp')
+    expect(document.activeElement).toBe(menuItem('filter'))
     pressKey('Home')
     expect(document.activeElement).toBe(first)
 

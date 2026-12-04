@@ -2365,7 +2365,20 @@ async function readActiveIntegration(ctx: Context, root: string, signal: AbortSi
     return marker === 'MERGE_HEAD' ? { activeMerge: { ...destination, mergeHead: hash } } :
       { activeReplay: { ...destination, commitHash: hash, kind: marker === 'CHERRY_PICK_HEAD' ? 'cherryPick' : 'revert' } }
   }
-  return {}
+  // A single-commit range gives Git a sequencer even when --no-commit omits CHERRY_PICK_HEAD.
+  // Only recover a single pending pick; another tool may own a multi-commit sequence.
+  let todo: string
+  try { todo = (await readFile(join(dir, 'sequencer', 'todo'), 'utf8')).trim() }
+  catch (error) { if (fsFailure(error) === 'missing') return {}; throw error }
+  const pending = /^pick ([a-f0-9]{4,64})(?: [^\r\n]*)?$/u.exec(todo)
+  if (!pending) return {}
+  const options = await checkoutGit(ctx, root, ['config', '--file', join(dir, 'sequencer', 'opts'), '--bool', '--get', 'options.no-commit'], signal, [0, 1])
+  if (options.stdout.trim() !== 'true') return {}
+  const state = await readIntegrationState(ctx, root, signal)
+  if (state.operation !== 'sequencer') return {}
+  const commit = await checkoutGit(ctx, root, ['rev-parse', '--verify', pending[1] + '^{commit}'], signal)
+  return { activeReplay: { currentBranch: state.ref === null ? null : localBranchNameFromRef(state.ref),
+    expectedHead: state.head, conflicts: state.conflicts, kind: 'cherryPick', commitHash: commit.stdout.trim() } }
 }
 
 async function signingArgs(ctx: Context, root: string, signal: AbortSignal) {
@@ -2514,7 +2527,16 @@ export async function runRemoteOperation(ctx: Context, root: string, input: GitG
     if (state.operation || state.conflicts) throw new GitGraphError('请先处理工作树中的操作或冲突')
     signal.throwIfAborted()
     const writing = AbortSignal.timeout(120000)
-    await checkoutGit(ctx, root, [...args, hash], writing, [0], { allowSigning: true })
+    const stagedPick = input.action === 'cherryPick' && input.noCommit
+    const cleanIndex = stagedPick && (await checkoutGit(ctx, root, ['diff', '--cached', '--quiet', 'HEAD', '--'], signal, [0, 1])).exitCode === 0
+    // Git abort restores HEAD. Preserve pre-existing index changes by using the ordinary single-pick path for a dirty index.
+    try {
+      await checkoutGit(ctx, root, [...args, cleanIndex ? hash + '^!' : hash], writing, [0], { allowSigning: true })
+    } catch (error) {
+      if (stagedPick && !cleanIndex && (await readIntegrationState(ctx, root, writing)).conflicts)
+        throw new GitGraphError('暂不提交的拣选发生冲突。开始前已有暂存改动，请解决冲突文件并暂存，然后刷新图谱。' + String(error))
+      throw error
+    }
     return readRemoteSettings(ctx, root, writing)
   }
   if (input.action === 'recoverReplay') {
@@ -2522,11 +2544,14 @@ export async function runRemoteOperation(ctx: Context, root: string, input: GitG
     if (!active || active.kind !== input.kind || active.commitHash !== input.commitHash || active.currentBranch !== input.currentBranch || active.expectedHead !== input.expectedHead)
       throw new GitGraphError('操作状态已改变，请刷新再试')
     if (input.step === 'continue' && active.conflicts) throw new GitGraphError('请先解决并暂存冲突文件')
-    const sign = input.step === 'continue' ? await signingArgs(ctx, root, signal) : []
+    // After a staged-only conflict, quitting the sequencer keeps the user's resolution staged.
+    const stagedOnly = active.kind === 'cherryPick' && (await readIntegrationState(ctx, root, signal)).operation === 'sequencer'
+    const step = stagedOnly ? (input.step === 'continue' ? 'quit' : 'abort') : input.step
+    const sign = step === 'continue' ? await signingArgs(ctx, root, signal) : []
     signal.throwIfAborted()
     const writing = AbortSignal.timeout(120000)
     await checkoutGit(ctx, root, ['-c', 'core.editor=true', ...(sign.length ? ['-c', 'commit.gpgSign=true'] : []),
-      input.kind === 'cherryPick' ? 'cherry-pick' : 'revert', '--' + input.step], writing, [0], { allowSigning: true })
+      input.kind === 'cherryPick' ? 'cherry-pick' : 'revert', '--' + step], writing, [0], { allowSigning: true })
     return readRemoteSettings(ctx, root, writing)
   }
   if (input.action === 'merge') {

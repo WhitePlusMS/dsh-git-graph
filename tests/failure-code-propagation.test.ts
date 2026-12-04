@@ -3,8 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { TypertGatewayService } from '@deepseek-ai/dsh-api-gateway'
+import { apply as installRemoteClient } from '@deepseek-ai/dsh-api-gateway/client'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { TYPERT_REMOTE } from '../src/typert.remote-client.ts'
 import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   GitGraphError, GitObjectMissingError, GitOutputLimitError, GitSubmoduleUnavailableError,
   loadFile, loadWorkingTreeChanges, resolveRepository,
@@ -13,35 +17,7 @@ import { repositoryId } from '../src/domain.ts'
 import { GitGraphRemoteService } from '../src/remote-service.ts'
 import { AvatarStore } from '../src/avatars.ts'
 
-/**
- * Failure-code propagation, with the reached layer named on every test.
- *
- * Four codes are declared by the owner in `src/remote-service.ts:27-34`:
- *   gitGraph/missing-object, gitGraph/output-limit,
- *   gitGraph/submodule-unavailable, gitGraph/timeout.
- *
- * The layers are:
- *   loader    — `src/git.ts` converts a git failure into a typed GitGraphError.
- *   adapter   — `GitGraphRemoteService.git()` (`src/remote-service.ts:56-68`)
- *               maps those classes onto `RemoteError` codes.
- *   gateway   — the Host gateway's `rpcFailure`, which keeps `remote.code`
- *               verbatim for a RemoteError and degrades anything else to
- *               `gateway/internal`. NOT EXECUTED HERE: it is not exported by
- *               `@deepseek-ai/dsh-typert-protocol`, so there is no in-process
- *               entry point to call it.
- *   client    — the client face rebuilding a RemoteError from the wire. NOT
- *               EXECUTED HERE: it lives inside the DSH gateway/client bundle.
- *
- * What IS asserted below, per the owner's instruction, is (a) each reachable
- * code keeps its declared value out of the layer that owns it, and (b) the
- * degradation premise from the ordinary-error side: an unmapped GitGraphError
- * is structurally not a RemoteError, so a gateway that keys on the
- * `isDSHRemoteError` marker has nothing to preserve. Any plain GitGraphError
- * that is neither separately mapped nor caught earlier in the path and that
- * actually reaches the gateway is degraded — this file does not claim that all
- * of them do, because some are caught mid-path before the gateway sees them.
- */
-
+/** Exercise loader errors, adapter mapping, gateway encoding and client-side reconstruction. */
 const workspace = mkdtempSync(join(tmpdir(), 'dsh-graph-failure-codes-'))
 const repo = join(workspace, 'repo')
 let hash = ''
@@ -278,18 +254,69 @@ describe('layer: degradation premise — an unmapped ordinary error is not a Rem
   })
 })
 
-describe('documented gaps — layers that cannot be reached in-process', () => {
-  /**
-   * What is established: the 30s ceiling is a fixed literal inside a private
-   * method (src/remote-service.ts:57), and every code path that would observe
-   * its expiry runs through it. What is NOT established is what control is
-   * actually available for observing expiry — whether a controllable clock or
-   * signal source could be substituted without editing that method is an open
-   * question, and a fixed timeout makes deterministic observation harder
-   * without by itself settling which mechanism would work. Recording the
-   * difficulty here rather than prescribing a remedy.
-   */
-  it.todo('gateway payload: gitGraph/timeout expiry is unverified — the ceiling is a fixed 30s literal inside a private method, and no substitute clock or signal source is wired today; which control mechanism would actually work is an open question')
-  it.todo('gateway payload: rpcFailure rewriting an unmapped error to gateway/internal — rpcFailure is not exported by @deepseek-ai/dsh-typert-protocol, so there is no in-process entry point')
-  it.todo('client face: rebuilding a RemoteError instance from the wire — the reconstruction lives inside the DSH gateway/client bundle, which this package does not load')
+describe('gateway encoding and client reconstruction', () => {
+  function gateway() {
+    return new TypertGatewayService(new Context(), {
+      websocketHeartbeatIntervalMs: 1000, streamInboxBytes: 4096, websocketCompression: 'none',
+    })
+  }
+
+  it('preserves the Git read deadline error on the wire', async () => {
+    const host = gateway()
+    const nativeTimeout = AbortSignal.timeout.bind(AbortSignal)
+    const deadline = vi.spyOn(AbortSignal, 'timeout').mockImplementationOnce(ms => {
+      expect(ms).toBe(30_000)
+      return nativeTimeout(5)
+    })
+    try {
+      const service = serviceWith({
+        spawn({ signal: operation }: { signal: AbortSignal }) {
+          operation.throwIfAborted()
+          return {
+            done: new Promise<never>((_, reject) => {
+              operation.addEventListener('abort', () => reject(operation.reason), { once: true })
+            }),
+            terminate() {},
+          }
+        },
+      })
+      await expect(service.read(agent(), { repository: null, input: {} }, signal)
+        .catch(error => host.wireStream.failure(error))).resolves.toEqual({
+        code: 'gitGraph/timeout', message: 'Git 读取超时，请重试', details: {},
+      })
+      expect(signal.aborted).toBe(false)
+    } finally { deadline.mockRestore() }
+  })
+
+  it('encodes an unmapped file-read failure as gateway/internal', async () => {
+    const host = gateway()
+    const read = serviceWith(realSubprocess()).readFile(agent(), {
+      repository: null, input: { hash, path: 'absent.txt' },
+    }, signal)
+    await expect(read.catch(error => {
+      expect(error).toBeInstanceOf(GitGraphError)
+      return host.wireStream.failure(error)
+    })).resolves.toMatchObject({ code: 'gateway/internal', message: expect.any(String), details: {} })
+  })
+
+  it('rebuilds a JSON wire failure through the mounted Git Graph client method', async () => {
+    const ctx = new Context()
+    const encoded = gateway().wireStream.failure(new RemoteError('gitGraph/timeout', 'Git 读取超时，请重试', {}))
+    const call = vi.fn(async () => JSON.parse(JSON.stringify({ ok: false, error: encoded })) as unknown)
+    ctx.provide('connection', { interactions: 'none', rpc: { call, open: () => undefined } })
+    ctx.provide('typert', { contexts: { getClient: () => undefined }, remotes: { register: () => () => {} } })
+    installRemoteClient(ctx)
+    const unmount = await ctx.remote.$mount(TYPERT_REMOTE)
+    try {
+      const remote = ctx.get('remote.gitGraph') as typeof ctx.remote.gitGraph
+      const result = await remote.read('session-read-test' as SessionId, { repository: null, input: {} }, signal)
+      expect(call).toHaveBeenCalledOnce()
+      expect(call).toHaveBeenCalledWith('/api', 'gitGraph/read', expect.any(Object), expect.any(AbortSignal))
+      expect(result.ok).toBe(false)
+      if (result.ok) throw new Error('expected a remote failure')
+      expect(result.error).toBeInstanceOf(Error)
+      expect(remoteErrorOf(result.error)).toMatchObject(encoded)
+      expect(result.error).not.toBe(encoded)
+    } finally { await unmount() }
+  })
 })

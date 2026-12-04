@@ -289,7 +289,7 @@ describe('branch checkout actions', () => {
     await settle()
 
     // Tag labels suppress the native menu and do not open a branch menu.
-    expect(openContextMenu(refButton(HASH_MAIN, translate('refs.copy', { name: 'v1' })))).toBe(false)
+    expect(openContextMenu(refButton(HASH_MAIN, translate('tag.detailsAria', { name: 'v1' })))).toBe(false)
     expect(menu()).toBeNull()
 
     // Graph: current and remote branches keep the phase-1 actions.

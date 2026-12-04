@@ -600,7 +600,7 @@ function BranchContextMenu({ menu, canCheckout, canTrack, canRename, onFetchBran
         data-branch-action="pull" disabled={checkoutPending} onClick={onPullBranch}>{t('remote.pullBranch')}</button>}
       {onPushBranch && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
         data-branch-action="push" disabled={checkoutPending} onClick={onPushBranch}>{t('remote.pushBranch')}</button>}
-      <button type="button" tabIndex={-1} className={css.contextMenuItem}
+      <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
         data-branch-action="filter" onClick={onFilter}>{filterActive ? t('branch.filterRemove') : t('branch.filterAdd')}</button>
       <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
         data-branch-action="copy" data-menu-action="copy" onClick={() => {
@@ -874,7 +874,7 @@ function ReferenceMenu({ menu, label, items, kind, attributes, onClose }: {
     if (event.key === 'Tab') { closeToSource(); return }
     if (event.key === 'Escape') { event.preventDefault(); closeToSource(); return }
     const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
-    const index = buttons.findIndex(button => button === document.activeElement)
+    const index = buttons.findIndex(button => button === event.target || button === document.activeElement)
     const next = event.key === 'ArrowDown' ? index + 1 : event.key === 'ArrowUp' ? index - 1
       : event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : undefined
     if (next === undefined) return
@@ -1715,6 +1715,7 @@ function RefBadges({ refs, commitHash, currentBranch, remotes, combine, checkout
   return refs.length === 0 ? null : (
     <span className={css.refs} aria-label={t('refs.aria')}>
       {ordered.map(({ ref, remotes: joined }) => {
+        const tagTarget = ref.kind === 'tag' && openTag !== undefined
         const stashTarget = ref.kind === 'stash' && openStash !== undefined
         const branch = ref.kind === 'stash' ? undefined : branchForRef(ref, commitHash, currentBranch ?? null)
         const branchHandlers = branchMenuHandlers(openBranchMenu, branch)
@@ -1726,11 +1727,12 @@ function RefBadges({ refs, commitHash, currentBranch, remotes, combine, checkout
         return (
           <span key={`${ref.kind}:${ref.name}`} className={css.ref} data-kind={ref.kind} data-combined={joined.length > 0} title={[ref.name, ...joined.map(remote => remote.name)].join('\n')}>
             <CopyButton value={ref.name} label={stashTarget ? t('stash.open', { selector: ref.name.replace(/^refs\//u, '') })
+              : tagTarget ? t('tag.detailsAria', { name: ref.name })
               : checkoutTarget !== undefined ? t('branch.checkoutLabel', { name: ref.name }) : t('refs.copy', { name: ref.name })} className={css.refCopy}
-              copy={checkoutTarget === undefined && !stashTarget && !(ref.kind === 'tag' && openTag !== undefined)} branch={branch}
+              copy={checkoutTarget === undefined && !stashTarget && !tagTarget} branch={branch}
               tagRef={ref.kind === 'tag' ? ref.name : undefined}
               stashRef={stashTarget ? commitHash : undefined}
-              {...(ref.kind === 'tag' && openTag !== undefined ? { onClick: () => { openTag(ref.name) } } : {})}
+              {...(tagTarget ? { onClick: () => { openTag(ref.name) } } : {})}
               {...(stashTarget ? { onClick: () => { openStash?.(commitHash) } } : {})}
               {...(checkoutTarget === undefined ? {} : { onDoubleClick: (event: ReactMouseEvent<HTMLButtonElement>) => {
                 event.preventDefault()
@@ -3110,7 +3112,7 @@ export function MetadataStrip({ readMetadata, readRevision, onOpenTag, onOpenSta
             <span className={css.metadataLabel}>{t('metadata.tags')}</span>
             {metadata.tags.map(tag => (
               <span key={tag.name} className={css.metaTag} title={tag.annotated ? `${tag.detail?.objectHash ?? ''} · ${tag.detail?.tagger ?? ''}` : t('metadata.lightweight')}>
-                <CopyButton value={tag.name} label={t('refs.copy', { name: tag.name })} className={css.metaCopy}
+                <CopyButton value={tag.name} label={t(onOpenTag ? 'tag.detailsAria' : 'refs.copy', { name: tag.name })} className={css.metaCopy}
                   tagRef={tag.name} copy={onOpenTag === undefined}
                   {...(onOpenTag === undefined ? {} : { onClick: () => { onOpenTag(tag.name) } })}>{tag.name}{tag.annotated ? ' ⚑' : ''}</CopyButton>
               </span>
@@ -4406,6 +4408,10 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
 
   const [pullRefreshFailed, setPullRefreshFailed] = useState(false)
   const applySnapshot = useCallback((result: GitGraphSnapshot, preferredHash?: string) => {
+    // A newly applied graph satisfies the readback for completed writes.
+    setCreateReadFailed(false)
+    setRenameReadFailed(false)
+    setTagReadFailed(false)
     setPullRefreshFailed(false)
     const firstRead = loadedPath.current !== result.path
     // The first response identifies the repository. Apply its saved page size
@@ -6357,7 +6363,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     if (section === null) return
     const onKeyDown = (event: KeyboardEvent) => {
       // Native listeners on the pane run before React's delegated dialog handlers.
-      if (event.target instanceof Element && event.target.closest('dialog[open], [data-issue-menu]')) return
+      if (event.target instanceof Element && event.target.closest('dialog[open], [data-issue-menu], [data-git-graph-context-menu]')) return
       // The context menus and tracking dialog own navigation until they close;
       // this guard is the final barrier even when a synthetic key event escapes
       // its own handler.
@@ -6534,6 +6540,16 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const menuRepositories: GitGraphRepositories = repositories !== undefined && Array.isArray(repositories.repositories)
     ? repositories : { workspace: '', main: null, repositories: [] }
   const writePending = remoteControls.pending || checkoutPending !== undefined || trackingPending || createPending || tagPending || tagPushPending || renamePending
+  // A later Git operation supersedes the previous result, including its recorded HEAD.
+  useEffect(() => {
+    if (!writePending) return
+    setCheckoutError(undefined)
+    setCheckoutNotice(undefined)
+    setCreateNotice(undefined)
+    setRenameNotice(undefined)
+    setTagNotice(undefined)
+    setTagPushNotice(undefined)
+  }, [writePending])
   const remoteBranchTarget = () => {
     if (!snapshot || !branchMenu || branchMenu.branch.kind !== 'remote') return
     const full = resolveBranch(branchMenu.branch)?.name
