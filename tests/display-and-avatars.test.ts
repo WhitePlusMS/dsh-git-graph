@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { AvatarStore, gitHostOrigin } from '../src/avatars.ts'
+import { AvatarStore, githubRepository, gitHostOrigin } from '../src/avatars.ts'
 import { layoutGraph } from '../src/client/graph-layout.ts'
 import { DEFAULT_BRANCH_PREFERENCES, DEFAULT_DISPLAY_SETTINGS, loadBranchPreferences, loadDisplaySettings, saveBranchPreferences, saveDisplaySettings } from '../src/client/settings.ts'
 import type { GitGraphCommit } from '../src/domain.ts'
@@ -13,6 +13,22 @@ describe('graph rendering data and storage', () => {
     const parent = graph.nodes.find(node => node.commit.hash === 'Q')!
     expect(graph.edges).toContainEqual(expect.objectContaining({ row: merge.row, fromLane: merge.lane, toLane: parent.lane, colour: parent.colour }))
     expect(layoutGraph([commit('tip', ['missing'])]).edges).toContainEqual(expect.objectContaining({ row: 0, missingParent: true }))
+  })
+
+  it('draws a wide history and connects parents even after appending a located child', () => {
+    const commit = (hash: string, parents: string[] = []): GitGraphCommit => ({ hash, parents,
+      author: '', email: '', date: '', committerDate: '', subject: hash, refs: [], isHead: false })
+    const root = commit('root')
+    const graph = layoutGraph([...Array.from({ length: 600 }, (_, row) => commit(`leaf-${row}`, ['root'])), root])
+    expect(graph.nodes).toHaveLength(601)
+    expect(graph.edges.length).toBeLessThan(2000)
+    expect(layoutGraph([root, commit('child', ['root'])]).edges)
+      .toEqual([expect.objectContaining({ row: 1, toRow: 0, missingParent: false })])
+  })
+
+  it('ignores credentials in GitHub web remotes while recognizing SSH user names', () => {
+    expect(githubRepository('https://user:placeholder@github.com/org/repo.git')).toBeNull()
+    expect(githubRepository('ssh://git@github.com/org/repo.git')).toBe('org/repo')
   })
 
   it('isolates repositories by case-sensitive paths and tolerates a blocked storage getter', () => {

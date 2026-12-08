@@ -22,6 +22,7 @@ export function githubRepository(remote: string | null): string | null {
     try {
       const url = new URL(remote)
       if (url.hostname !== 'github.com' || !['https:', 'http:', 'ssh:'].includes(url.protocol)) return null
+      if (url.password !== '' || (url.username !== '' && url.protocol !== 'ssh:')) return null
       path = url.pathname.replace(/^\/+|\/+$/gu, '')
     } catch { return null }
   }

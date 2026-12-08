@@ -1862,14 +1862,15 @@ function GraphSvg({ layout, workingTreeChanged, selectedHash, metrics, onSelect,
     const x1 = pointX(edge.fromLane)
     const x2 = pointX(edge.toLane)
     const y1 = pointY(edge.row)
-    const y2 = edge.row + 1 === layout.nodes.length ? metrics.total : pointY(edge.row + 1)
+    const y2 = edge.toRow === layout.nodes.length ? metrics.total : pointY(edge.toRow)
     if (x1 === x2) return `M ${x1} ${y1} L ${x2} ${y2}`
     const from = rowBox(metrics, edge.row, rowHeight)
-    const to = rowBox(metrics, edge.row + 1, rowHeight)
+    const to = rowBox(metrics, edge.toRow, rowHeight)
     const span = y2 - y1
     // A tall row (wrapped labels) or an open inline panel gets a longer, gentler
     // curve instead of a fixed radius measured in rows.
-    const curve = span > Math.min(from.height, to.height) * 1.5 ? span * 0.4 : Math.min(from.height, to.height) * 0.8
+    const curve = Math.abs(span) > Math.min(from.height, to.height) * 1.5
+      ? span * 0.4 : Math.sign(span) * Math.min(from.height, to.height) * 0.8
     return `M ${x1} ${y1} C ${x1} ${y1 + curve}, ${x2} ${y2 - curve}, ${x2} ${y2}`
   }
 
@@ -4125,11 +4126,15 @@ function GitGraphRepositoriesView({ repositories, addRepository, forRepository, 
         return false
       }
       const entry = result.value.repository
-      preferencesTouched.current = true
       const base = preferencesRef.current ?? DEFAULT_REPOSITORY_PREFERENCES
+      if (entry.kind === 'workspace' && !base.added.includes(entry.path) && base.added.length >= MAX_ADDED_REPOSITORIES) {
+        setAddError(t('repository.addErrorLimit', { limit: MAX_ADDED_REPOSITORIES }))
+        return false
+      }
+      preferencesTouched.current = true
       const ignored = base.ignored.filter(key => key !== repositoryIgnoreKey(entry.id))
       const added = entry.kind === 'workspace'
-        ? [...base.added.filter(item => item !== entry.path), entry.path].slice(0, MAX_ADDED_REPOSITORIES)
+        ? [...base.added.filter(item => item !== entry.path), entry.path]
         : [...base.added]
       const next = { ...base, ignored, added }
       preferencesRef.current = next
@@ -5664,7 +5669,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setSheet(undefined)
     const latestTagged = [...snapshot.commits]
       .filter(item => item.refs.some(ref => ref.kind === 'tag'))
-      .sort((left, right) => right.committerDate.localeCompare(left.committerDate))[0]
+      .sort((left, right) => Date.parse(right.committerDate) - Date.parse(left.committerDate))[0]
     setTagDialog({
       commit: exact,
       repository,

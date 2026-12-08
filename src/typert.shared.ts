@@ -2,7 +2,7 @@ import type { GitGraphRemoteAction, GitGraphRemoteSettings, GitGraphRemoteConfig
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { InvocationDescriptor, TypertSchema } from '@deepseek-ai/dsh-typert-protocol'
 import type { GitGraphAddRepositoryRequest, GitGraphAddRepositoryResult, GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphBranch, GitGraphBranchFocus, GitGraphCommitTarget, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphDiffLine, GitGraphFileDiff, GitGraphDeleteTagRequest, GitGraphArchiveTagRequest, GitGraphPushTagRequest, GitGraphDeleteTagResult, GitGraphArchiveTagResult, GitGraphPushTagResult, GitGraphQuery, GitGraphRef, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphRepositories, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryRequest, GitGraphRepositoryScope, GitGraphRepoState, GitGraphSnapshot, GitGraphSort, GitGraphTagConfig, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult } from './domain.ts'
-import { isRepositoryId, isRepositoryPath, COMMIT_HASH_PATTERN, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_PUSH_TAG_REMOTES, MAX_REPOSITORY_PATH_LENGTH, MAX_REPOSITORY_SCAN_DEPTH, remoteTrackingNameFromRef, tagNameFromRef, tagRefFromName, WORKTREE_HASH } from './domain.ts'
+import { isRepositoryId, isRepositoryPath, COMMIT_HASH_PATTERN, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_PUSH_TAG_REMOTES, MAX_REPOSITORY_PATH_LENGTH, MAX_REPOSITORY_SCAN_DEPTH, remoteTrackingNameFromRef, stashOrdinalFromSelector, tagNameFromRef, tagRefFromName, validGitGraphSnapshot, WORKTREE_HASH } from './domain.ts'
 
 // Namespace for this package's Remote contributions. It equals the npm package
 // name: scripts/verify-package.mjs asserts TYPERT_REMOTE.package === manifest.name.
@@ -151,7 +151,7 @@ function parseSnapshot(value: unknown): GitGraphSnapshot {
   rejectUnknown(workingTree, ['changed', 'summary'], '$.workingTree')
   const state = stringAt(object.state, '$.state')
   if (state !== 'not-git' && state !== 'empty' && state !== 'ready') fail('$.state', 'not-git, empty, or ready')
-  return {
+  const snapshot: GitGraphSnapshot = {
     path: stringAt(object.path, '$.path'),
     state: state as GitGraphRepoState,
     branch: nullableStringAt(object.branch, '$.branch'),
@@ -167,6 +167,8 @@ function parseSnapshot(value: unknown): GitGraphSnapshot {
     searchTruncated: booleanAt(object.searchTruncated, '$.searchTruncated'),
     ...(Object.hasOwn(object, 'focus') ? { focus: parseFocus(object.focus) } : {}),
   }
+  if (!validGitGraphSnapshot(snapshot)) fail('$', 'consistent graph snapshot refs and commits')
+  return snapshot
 }
 
 /** Strict wire schemas intentionally use only the Typert `.parse()` contract. */
@@ -400,7 +402,7 @@ function remoteConfig(value: unknown): GitGraphRemoteConfig {
 }
 function stashTarget(o: WireObject) {
   const selector = stringAt(o.selector, 'selector')
-  if (!/^refs\/stash@\{(?:0|[1-9]\d*)\}$/u.test(selector)) return fail('selector', 'an exact stash reflog selector')
+  if (stashOrdinalFromSelector(selector) === null) return fail('selector', 'an exact stash reflog selector')
   return { selector, hash: hashStringAt(o.hash, 'hash') }
 }
 const remoteActionSchema: TypertSchema<GitGraphRemoteAction> = { parse(value) {

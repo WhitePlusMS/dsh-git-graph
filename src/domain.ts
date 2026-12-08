@@ -99,6 +99,33 @@ export interface GitGraphSnapshot {
   readonly focus?: GitGraphBranchFocus
 }
 
+/** Cross-field rules shared by both graph snapshot decoders. */
+export function validGitGraphSnapshot(snapshot: Pick<GitGraphSnapshot,
+  'state' | 'head' | 'branch' | 'remotes' | 'workingTree' | 'hasMore' | 'searchTruncated'> & {
+  readonly branches: readonly Pick<GitGraphBranch, 'kind' | 'name' | 'hash' | 'isCurrent'>[]
+  readonly commits: readonly Pick<GitGraphCommit, 'hash' | 'isHead'>[]
+  readonly focus?: unknown
+}): boolean {
+  if (snapshot.state === 'not-git') {
+    return snapshot.head === null && snapshot.branch === null && snapshot.remotes.length === 0
+      && snapshot.branches.length === 0 && snapshot.commits.length === 0 && !snapshot.workingTree.changed
+      && !snapshot.hasMore && !snapshot.searchTruncated && snapshot.focus === undefined
+  }
+  if (snapshot.state === 'empty' && (snapshot.commits.length !== 0 || snapshot.hasMore)) return false
+  const branches = new Set<string>()
+  for (const branch of snapshot.branches) {
+    const ref = branchRef(branch)
+    if (branches.has(ref) || (branch.isCurrent && (branch.kind !== 'local' || branch.name !== snapshot.branch || branch.hash !== snapshot.head))) return false
+    branches.add(ref)
+  }
+  const commits = new Set<string>()
+  for (const commit of snapshot.commits) {
+    if (commits.has(commit.hash) || commit.isHead !== (commit.hash === snapshot.head)) return false
+    commits.add(commit.hash)
+  }
+  return true
+}
+
 /** How the Host orders the returned commit stream. */
 export type GitGraphSort = 'date' | 'author-date' | 'topological'
 
@@ -352,6 +379,14 @@ export const MAX_SEARCH_COMMITS = MAX_COMMITS
 /** Upper bound on exact branch names accepted in one query. */
 export const MAX_BRANCH_FILTER = 64
 export const COMMIT_HASH_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/iu
+
+/** Git's %gD supplies the full reflog selector when listing refs/stash. */
+export function stashOrdinalFromSelector(selector: string): number | null {
+  const match = /^refs\/stash@\{(0|[1-9]\d*)\}$/u.exec(selector)
+  if (!match) return null
+  const ordinal = Number(match[1])
+  return Number.isSafeInteger(ordinal) ? ordinal : null
+}
 
 export function branchRef(branch: Pick<GitGraphBranch, 'kind' | 'name'>): string {
   return `refs/${branch.kind === 'local' ? 'heads' : 'remotes'}/${branch.name}`

@@ -184,6 +184,8 @@ describe('branch parsing and pinning', () => {
 
   it('keeps tags and symbolic aliases while moving real branch labels to listed tips', () => {
     const branch: GitGraphBranch = { name: 'topic', hash: 'b'.repeat(40), kind: 'local', isCurrent: false }
+    const remote: GitGraphBranch = { name: 'origin/topic', hash: branch.hash, kind: 'remote', isCurrent: false,
+      aliases: ['origin/HEAD'] }
     const commits = pinBranchTips([{
       hash: branch.hash, parents: [], author: '', email: '', date: '', committerDate: '', subject: '',
       refs: [
@@ -192,11 +194,12 @@ describe('branch parsing and pinning', () => {
         { kind: 'tag', name: 'v1' },
       ],
       isHead: false,
-    }], [branch], null)
+    }], [branch, remote], null)
     expect(commits[0]?.refs).toEqual([
-      { kind: 'remote', name: 'origin/HEAD' },
       { kind: 'tag', name: 'v1' },
       { kind: 'head', name: 'topic' },
+      { kind: 'remote', name: 'origin/topic' },
+      { kind: 'remote', name: 'origin/HEAD' },
     ])
   })
 })

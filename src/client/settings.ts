@@ -333,6 +333,32 @@ export function fileReviewStorageKey(path: string): string {
   return `${REVIEW_PREFIX}${path}`
 }
 
+let reviewWriteDatabase: Promise<IDBDatabase> | undefined
+
+/** Serialize synchronous localStorage edits across pages of the same origin, including HTTP hosts. */
+export async function withFileReviewWrite(write: () => void): Promise<void> {
+  reviewWriteDatabase ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open('dsh-git-graph-file-review', 1)
+    request.onupgradeneeded = () => { request.result.createObjectStore('writes') }
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      request.result.onversionchange = () => { request.result.close(); reviewWriteDatabase = undefined }
+      resolve(request.result)
+    }
+  }).catch((error: unknown) => { reviewWriteDatabase = undefined; throw error })
+  const database = await reviewWriteDatabase
+  // Two readwrite transactions on the same store cannot run simultaneously.
+  return new Promise<void>((resolve, reject) => {
+    const transaction = database.transaction('writes', 'readwrite')
+    transaction.oncomplete = () => resolve()
+    transaction.onabort = () => reject(transaction.error)
+    transaction.objectStore('writes').get(0).onsuccess = () => {
+      try { write() }
+      catch (error) { reject(error); transaction.abort() }
+    }
+  })
+}
+
 function validReviewPart(value: unknown): value is string {
   return typeof value === 'string' && value.length <= MAX_REVIEW_PART && !value.includes('\u0000')
 }

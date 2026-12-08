@@ -24,10 +24,11 @@ function git(cwd: string, args: string[], input?: string): string {
   return result.stdout.trim()
 }
 
-function gitContext(parentEnv: NodeJS.ProcessEnv = process.env): Context {
+function gitContext(parentEnv: NodeJS.ProcessEnv = process.env, beforeSpawn?: (spec: SubprocessSpawnSpec) => void): Context {
   const subprocess = {
     spawn(spec: SubprocessSpawnSpec) {
       calls.push([...spec.argv])
+      beforeSpawn?.(spec)
       const child = spawn(spec.argv[0]!, spec.argv.slice(1), { cwd: spec.cwd, env: { ...parentEnv, ...spec.env }, stdio: ['ignore', 'pipe', 'pipe'] })
       let out = ''
       let err = ''
@@ -96,6 +97,77 @@ beforeAll(() => {
 afterAll(() => rmSync(workspace, { recursive: true, force: true }))
 
 describe('Git acquisition regressions', () => {
+  it('keeps a consistent HEAD decoration during a move and starts an all=false view at HEAD', async () => {
+    const cwd = join(workspace, 'head-snapshot')
+    mkdirSync(cwd)
+    git(cwd, ['init', '-q', '-b', 'main'])
+    git(cwd, ['config', 'user.name', 'Graph'])
+    git(cwd, ['config', 'user.email', 'graph@example.com'])
+    writeFileSync(join(cwd, 'work'), 'base')
+    git(cwd, ['add', 'work'])
+    const root = commit(cwd, 'root')
+    writeFileSync(join(cwd, 'work'), 'stash')
+    git(cwd, ['stash', 'push', '-m', 'saved'])
+    const stash = git(cwd, ['rev-parse', 'refs/stash'])
+    const head = commit(cwd, 'head')
+    const currentHistory = await loadGitGraph(ctx, { path: cwd, all: false }, { signal })
+    expect(currentHistory.commits.map(row => row.hash)).toEqual([head, root])
+    expect(currentHistory.commits.map(row => row.hash)).not.toContain(stash)
+    const next = commit(cwd, 'later')
+    git(cwd, ['reset', '--hard', head])
+    const raced = gitContext(process.env, spec => {
+      if (spec.argv.includes('log') && spec.argv.includes('--all')) {
+        git(cwd, ['update-ref', 'refs/heads/main', next, head])
+      }
+    })
+    const graph = await loadGitGraph(raced, { path: cwd }, { signal })
+    expect(graph.head).toBe(head)
+    expect(graph.branches).toContainEqual(expect.objectContaining({ isCurrent: true, hash: head }))
+    expect(graph.commits.filter(row => row.isHead || row.refs.some(ref => ref.kind === 'head' && ref.name === 'main'))
+      .map(row => row.hash)).toEqual([head])
+  })
+
+  it('uses one file inventory for both Git statistics and keeps CRLF in Diff output', async () => {
+    const cwd = join(workspace, 'stable-inventory')
+    mkdirSync(cwd)
+    git(cwd, ['init', '-q', '-b', 'main'])
+    git(cwd, ['config', 'core.autocrlf', 'false'])
+    const path = 'file.txt'
+    writeFileSync(join(cwd, path), 'old\n')
+    git(cwd, ['add', path])
+    commit(cwd, 'old')
+    writeFileSync(join(cwd, path), 'new\r\n')
+    const first = calls.length
+    expect((await loadWorkingTreeChanges(ctx, cwd, signal)).changes)
+      .toMatchObject([{ newPath: path, additions: 1, deletions: 1 }])
+    expect(calls.slice(first).filter(argv => argv.includes('--numstat') || argv.includes('--name-status')))
+      .toEqual([expect.arrayContaining(['--raw', '--numstat'])])
+    expect((await loadWorkingTreeFile(ctx, cwd, { path }, signal)).hunks[0]?.lines)
+      .toContainEqual(expect.objectContaining({ type: 'added', content: 'new\r' }))
+  })
+
+  it('opens a modified gitlink from the parent worktree inventory', async () => {
+    const child = join(workspace, 'gitlink-child')
+    const cwd = join(workspace, 'gitlink-parent')
+    for (const target of [child, cwd]) {
+      mkdirSync(target)
+      git(target, ['init', '-q', '-b', 'main'])
+      commit(target, 'root')
+    }
+    const old = git(child, ['rev-parse', 'HEAD'])
+    const next = commit(child, 'next')
+    git(cwd, ['-c', 'protocol.file.allow=always', 'submodule', 'add', pathToFileURL(child).href, 'module'])
+    const sub = join(cwd, 'module')
+    git(sub, ['checkout', '--detach', old])
+    git(cwd, ['add', '.'])
+    commit(cwd, 'module')
+    git(sub, ['checkout', '--detach', next])
+    expect((await loadWorkingTreeChanges(ctx, cwd, signal)).changes)
+      .toMatchObject([{ newPath: 'module', type: 'M' }])
+    expect((await loadWorkingTreeFile(ctx, cwd, { path: 'module' }, signal)).hunks[0]?.lines)
+      .toContainEqual(expect.objectContaining({ type: 'added', content: `Subproject commit ${next}` }))
+  })
+
   it('reads repositories and commits after DSH strips inherited Git config keys', async () => {
     const parentEnv = { ...process.env, GIT_CONFIG_COUNT: '1', GIT_CONFIG_VALUE_0: 'false' }
     // DSH removes environment names containing KEY before applying explicit overrides.

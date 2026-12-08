@@ -40,12 +40,12 @@ dsh --profile my-web
 pnpm run dev
 ```
 
-`scripts/dev.mjs` 构建后将 `lib/`、`locale/`、`cordis.patch.yml` 和 `package.json` 逐文件原子同步到已安装的 profile 副本，并监听这些产物对应的源码与配置。`lib/client.js` 最后替换，文件占用导致替换失败时保留原入口并报错。侧栏界面字典来自 `src/client/locales.ts`。
+`scripts/dev.mjs` 构建后在安装目录旁准备完整副本，再整目录替换。打包产物复制失败时保留已安装版本。第二次重命名失败时恢复上一版，若文件系统也拒绝恢复，日志会给出备份路径。脚本监听 `src/`、`locale/`、`cordis.patch.yml` 和 `package.json`。侧栏界面字典来自 `src/client/locales.ts`。
 
-默认自动发现 `~/.dsh/profiles/*/node_modules/dsh-git-graph`；需要指定其他位置时用 `DSH_PLUGIN_DIR`：
+默认自动发现 `~/.dsh/profiles/*/node_modules/@whiteplusms/dsh-git-graph`，也可以通过 `DSH_PLUGIN_DIR` 指定安装位置。
 
 ```powershell
-$env:DSH_PLUGIN_DIR = 'C:\Users\me\.dsh\profiles\my-web\node_modules\dsh-git-graph'
+$env:DSH_PLUGIN_DIR = 'C:\Users\me\.dsh\profiles\my-web\node_modules\@whiteplusms\dsh-git-graph'
 pnpm run dev
 ```
 
@@ -93,6 +93,8 @@ npm publish --access public # 首次发布；需要先 npm login
 
 后续版本跟随 Release 一起发：把版本号同步到 `package.json`、`CHANGELOG.md` 与 `lib/`，在 `release.yml` 的 `package` 任务末尾由 CI 执行 `npm publish`（需要在仓库 Secrets 中配置 `NPM_TOKEN`）。npm 上已发布的版本号不可复用，重发前先提升版本号。
 
+如果 GitHub Release 已成功但 npm 步骤失败，可以重跑原提交。工作流先核对现有 Release 的标签提交、两份安装包和 SHA256 清单，确认一致后继续 npm 步骤。
+
 ## Git 数据与路径处理
 
 同版本重建可以手动运行 `Package release` 并选择 `rebuild`，也可用 `rebuild:` 开头的提交触发。GitHub 预发布标签为 `v<版本>-build.<提交前 12 位>`，包内版本保持原值。按该发布页的明确地址安装并重启 DSH。市场的 `latest/download` 链接继续指向正式版本。
@@ -106,6 +108,10 @@ Host 通过固定、不经过 shell 的 subprocess 参数读取 Git 数据，采
 浏览器通过 `repositories` 发现当前会话所在的 Git 仓库和索引中直接记录的 gitlink。声明在 `.gitmodules` 中且尚未初始化的子模块仍会置灰显示。未声明的 gitlink 只有在本地存在同路径的独立 Git 工作树时才会列出。侧栏读请求用 `{ repository, input }` 指定仓库和业务参数，只需要仓库身份的请求用 `{ repository }`。其中 `null` 表示会话所在仓库，字符串是 Host 返回的 gitlink 相对路径。Host 每次读取都核对所选路径仍在当前仓库索引中，并且指向该路径自己的 Git 工作树。文件 `path` 相对于本次选中的仓库。打开侧栏和手动刷新时重新发现，切换仓库时取消旧视图的请求。普通单仓库继续使用顶栏路径显示。
 
 图快照的 `path` 为 Git 工作树根目录，`branches` 与 `searchTruncated` 为必填字段；显示设置和头像缓存使用这一仓库身份。搜索多取一条判断是否达到 2000 条扫描预算；即使匹配为空，截断仍会明确呈现。文件请求必须使用仓库相对路径；绝对路径和仓库外路径被拒绝。非 Git 目录和无提交仓库有独立空状态；无提交仓库仍可查看暂存文件。
+
+Host 按 Git 共享目录协调侧栏写入。关联 worktree 共享分支和 Tag，各自保留 HEAD。覆盖 Tag 使用旧对象比较，推送和合并使用确认时的对象。Stash 在 files 存储格式下锁定引用后再次校验要删除的记录。使用 reftable 的仓库仍可在侧栏应用 Stash，管理会删除记录的操作需通过 Git 完成。Tag 归档按字节流读取，单项上限 8 MiB，同时最多生成两项。
+
+同源页面通过 IndexedDB 事务串行更新文件审阅进度，浏览器禁用持久存储时仍可在当前页内标记文件。
 
 独立模型工具 `git_graph` 的参数如下：
 

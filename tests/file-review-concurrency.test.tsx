@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useFileReview } from '../src/client/file-review.ts'
 import { fileReviewStorageKey, loadFileReview } from '../src/client/settings.ts'
+import * as settings from '../src/client/settings.ts'
 import type { GitGraphFileChange } from '../src/domain.ts'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -39,12 +40,18 @@ beforeEach(() => {
   host = document.createElement('div')
   document.body.append(host)
   window.localStorage.clear()
+  let pending = Promise.resolve()
+  vi.spyOn(settings, 'withFileReviewWrite').mockImplementation(callback => {
+    pending = pending.then(callback)
+    return pending
+  })
 })
 
 afterEach(() => {
   for (const root of roots) act(() => { root.unmount() })
   roots = []
   host.remove()
+  vi.restoreAllMocks()
   if (originalSetItem !== undefined) {
     Object.defineProperty(window.localStorage, 'setItem', { configurable: true, value: originalSetItem })
     originalSetItem = undefined
@@ -103,6 +110,21 @@ function dispatchStorage(): void {
 }
 
 describe('file review concurrency', () => {
+  it('queues two writes submitted in the same turn under the repository lock', async () => {
+    mount('A')
+    mount('B')
+    await click(probe('A').querySelector('[data-start]')!)
+    await click(probe('B').querySelector('[data-start]')!)
+    act(() => {
+      checkbox('A', 'src/first.ts').click()
+      checkbox('B', 'src/second.ts').click()
+    })
+    await settle()
+    expect(count('B')).toBe('2')
+    expect(loadFileReview({ repository: REPOSITORY, view: 'commit', base: BASE, target: TARGET }))
+      .toMatchObject({ kind: 'active', files: [expect.stringContaining('first.ts'), expect.stringContaining('second.ts')] })
+  })
+
   it('merges two stale views and refuses to resurrect a review ended elsewhere', async () => {
     mount('A')
     mount('B')

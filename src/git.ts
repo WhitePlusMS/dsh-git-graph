@@ -4,7 +4,7 @@ import type { GitGraphRemoteAction, GitGraphRemoteSettings } from './domain.ts'
  * interpolation is used, so a repository path never becomes command text.
  */
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { lstat, mkdtemp, readdir, readFile, realpath, rm, rmdir, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdtemp, open, readdir, readFile, realpath, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
@@ -59,12 +59,13 @@ import type {
   GitGraphWorkingTreeChanges,
   GitGraphWorkingTreeFileRequest,
 } from './domain.ts'
-import { branchRef, COMMIT_HASH_PATTERN, isRepositoryPath, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_PUSH_TAG_REMOTES, MAX_REPOSITORY_PATH_LENGTH, MAX_REPOSITORY_SCAN_DEPTH, MAX_SEARCH_COMMITS, parseRepositoryId, remoteTrackingNameFromRef, repositoryId, tagNameFromRef, tagRefFromName, WORKTREE_HASH } from './domain.ts'
+import { branchRef, COMMIT_HASH_PATTERN, isRepositoryPath, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_PUSH_TAG_REMOTES, MAX_REPOSITORY_PATH_LENGTH, MAX_REPOSITORY_SCAN_DEPTH, MAX_SEARCH_COMMITS, parseRepositoryId, remoteTrackingNameFromRef, repositoryId, stashOrdinalFromSelector, tagNameFromRef, tagRefFromName, WORKTREE_HASH } from './domain.ts'
 import type { AvatarAuthor } from './avatars.ts'
 
 const LOG_FORMAT = '%H%x00%P%x00%aN%x00%aE%x00%aI%x00%cI%x00%s%x00%D'
 const LOG_FORMAT_SEARCH = `${LOG_FORMAT}%x00%b`
 const OUTPUT_MAX_BYTES = 8 * 1024 * 1024
+const ARCHIVE_MAX_BYTES = 8 * 1024 * 1024
 const STDERR_MAX_BYTES = 64 * 1024
 const GRACE_MS = 3_000
 const DIFF_OPTIONS = ['--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '--find-renames'] as const
@@ -251,6 +252,8 @@ interface GitRunOptions {
   readonly nativePathspecs?: boolean
   /** Explicit signing-capable operations use the user's Git signing configuration. */
   readonly allowSigning?: boolean
+  /** Build an annotated tag in isolated refs while storing its object in the real repository. */
+  readonly objectDirectory?: string
   /** Fetch and remote prune also support Git’s native HTTP and git transports. */
   readonly fetchTransport?: boolean
   readonly allowTransport?: boolean
@@ -297,6 +300,7 @@ async function runGitWithOptions<T>(
       // DSH strips inherited GIT_CONFIG_KEY_n entries, so ignore their surviving count.
       env: {
         ...GIT_LOCAL_ENV,
+        ...(options.objectDirectory === undefined ? {} : { GIT_OBJECT_DIRECTORY: options.objectDirectory }),
         ...(options.nativePathspecs ? { GIT_LITERAL_PATHSPECS: undefined } : {}),
         GIT_CONFIG_COUNT: '0',
         GIT_NO_LAZY_FETCH: '1',
@@ -328,7 +332,15 @@ async function runGitWithOptions<T>(
       if (signal.aborted) throw new GitGraphError('Git 图谱请求已取消', { cause: signal.reason })
       stdout = outputOf(handle, 'stdout')
     } else {
-      [outcome, stdout] = await Promise.all([handle.done, readStdout(handle)])
+      // Keep the operation active until the child exits, even when streaming stops at its byte limit.
+      const [processResult, outputResult] = await Promise.allSettled([handle.done, readStdout(handle).catch(error => {
+        handle.terminate()
+        throw error
+      })])
+      if (outputResult.status === 'rejected') throw outputResult.reason
+      if (processResult.status === 'rejected') throw processResult.reason
+      outcome = processResult.value
+      stdout = outputResult.value
     }
   } catch (error: unknown) {
     if (error instanceof GitGraphError) throw error
@@ -354,7 +366,6 @@ async function readGitBytes(handle: SubprocessHandle, maxBytes: number): Promise
   for await (const chunk of handle.stdout as AsyncIterable<Buffer>) {
     size += chunk.length
     if (size > maxBytes) {
-      handle.terminate()
       throw new GitOutputLimitError('Git 原始输出超过读取上限')
     }
     chunks.push(chunk)
@@ -529,27 +540,26 @@ export function parseBranches(stdout: string, currentBranch: string | null): Git
 /**
  * Pin every branch label to the tip recorded in the same snapshot.
  *
- * The log runs against fixed commit ids, so a ref may have moved after the
- * branch listing. Keeping Git's decoration for that ref would then put the
- * branch name on a commit other than the listed tip, or duplicate it. Tags and
- * symbolic remote aliases are not in `branches` and keep their native
- * decoration.
+ * A ref can move after the branch listing. Replace live branch decorations
+ * with the listed tips and captured aliases. Tags and Stash use separate lookups.
  */
 export function pinBranchTips(commits: readonly GitGraphCommit[], branches: readonly GitGraphBranch[], head: string | null): GitGraphCommit[] {
-  const listed = new Map(branches.map(branch => [branchRef(branch), branch]))
+  const listed = new Set(branches.map(branchRef))
   const labels = new Map<string, GitGraphRef[]>()
   for (const branch of branches) {
     const ref: GitGraphRef = { kind: branch.kind === 'local' ? 'head' : 'remote', name: branch.name }
-    const current = labels.get(branch.hash)
-    if (current === undefined) labels.set(branch.hash, [ref])
-    else current.push(ref)
+    const atTip = labels.get(branch.hash) ?? []
+    atTip.push(ref)
+    for (const alias of branch.aliases ?? []) {
+      const full = 'refs/remotes/' + alias
+      if (listed.has(full)) continue
+      listed.add(full)
+      atTip.push({ kind: 'remote', name: alias })
+    }
+    labels.set(branch.hash, atTip)
   }
   return commits.map(commit => {
-    const kept = commit.refs.filter(ref => {
-      if (ref.kind === 'tag') return true
-      const full = ref.kind === 'head' ? `refs/heads/${ref.name}` : `refs/remotes/${ref.name}`
-      return !listed.has(full)
-    })
+    const kept = commit.refs.filter(ref => ref.kind === 'tag' || ref.kind === 'stash')
     return {
       ...commit,
       refs: [...kept, ...(labels.get(commit.hash) ?? [])],
@@ -615,13 +625,15 @@ export async function loadGitGraph(
     if (isNotGitRepositoryError(error)) return nonGitRepositorySnapshot(cwd)
     throw error
   }
-  const statusInfo = parseGitStatus(status.stdout)
+  let statusInfo = parseGitStatus(status.stdout)
   cwd = await repositoryRoot(ctx, requestedCwd, exec.signal)
   // `rev-parse --verify HEAD` on a fresh repo (no commits yet) exits 128, so a
   // missing HEAD is treated as an empty repository, not a query failure.
-  const headResult = await runGit(ctx, cwd, ['rev-parse', '--verify', 'HEAD'], exec.signal, [0, 1, 128])
-  const headText = headResult.exitCode === 0 ? headResult.stdout.trim() : ''
-  const head = headText.length > 0 ? headText : null
+  const readHead = async () => {
+    const result = await runGit(ctx, cwd, ['rev-parse', '--verify', 'HEAD'], exec.signal, [0, 1, 128])
+    return result.exitCode === 0 ? result.stdout.trim() || null : null
+  }
+  let head = await readHead()
   const remoteResult = await runGit(ctx, cwd, ['remote'], exec.signal)
   const remotes = remoteResult.stdout.split(/\r?\n/u).filter(name => name.length > 0)
   // Listed once per snapshot so the Client can jump to a branch tip and focus
@@ -629,8 +641,19 @@ export async function loadGitGraph(
   const hidden = new Set(validated.hiddenRemotes)
   const owners = [...remotes].sort((a, b) => b.length - a.length)
   const visibleRemote = (name: string) => !hidden.has(owners.find(remote => name.startsWith(remote + '/')) ?? '')
-  const branches = (await loadBranches(ctx, cwd, statusInfo.branch, exec.signal))
+  const visibleBranches = async () => (await loadBranches(ctx, cwd, statusInfo.branch, exec.signal))
     .filter(branch => branch.kind !== 'remote' || visibleRemote(branch.name))
+    .map(branch => branch.aliases === undefined ? branch : { ...branch, aliases: branch.aliases.filter(visibleRemote) })
+  let branches = await visibleBranches()
+  // Retry if the current branch moved between reading HEAD and its listed tip.
+  const headMatchesBranch = () => statusInfo.branch === null
+    || (branches.find(branch => branch.isCurrent)?.hash ?? null) === head
+  if (!headMatchesBranch()) {
+    statusInfo = parseGitStatus((await runGit(ctx, cwd, ['status', '--porcelain=v1', '-b', '--untracked-files=normal'], exec.signal)).stdout)
+    head = await readHead()
+    branches = await visibleBranches()
+    if (!headMatchesBranch()) throw new GitGraphError('读取期间当前分支发生变化，请刷新')
+  }
   const orderFlag = validated.sort === 'author-date' ? '--author-date-order'
     : validated.sort === 'topological' ? '--topo-order'
     : '--date-order'
@@ -661,13 +684,13 @@ export async function loadGitGraph(
   }
   const refArgs = nameFilterActive
     ? [...new Set(selectedBranches.map(branch => branch.hash))]
-    : !validated.all ? [] : hidden.size === 0 ? ['--all'] : [
+    : !validated.all ? (head === null ? [] : [head]) : hidden.size === 0 ? ['--all', ...(head === null ? [] : [head])] : [
       '--branches', '--tags', ...branches.filter(branch => branch.kind === 'remote').map(branch => branch.hash), ...(head ? [head] : []),
     ]
   // Older stash entries live only in the refs/stash reflog. Add their exact
   // commits to the same walk so they appear as graph nodes without one Git
   // process per node. Branch-filtered views deliberately keep their scope.
-  const stashEntries = nameFilterActive ? [] : await loadStashes(ctx, cwd, exec.signal)
+  const stashEntries = nameFilterActive || !validated.all ? [] : await loadStashes(ctx, cwd, exec.signal)
   const stashHints = stashEntries.map(stash => stash.hash)
   const historyRevisions = [...new Set([...refArgs, ...stashHints])]
   // A branch filter that matches nothing yields an empty graph rather than
@@ -729,12 +752,7 @@ export async function loadGitGraph(
     }
   }
   const records = parseGitLog(log.stdout, searching)
-  const liveHistory = hidden.size === 0 ? records : records.map(commit => ({
-    ...commit, refs: commit.refs.filter(ref => ref.kind !== 'remote' || visibleRemote(ref.name)),
-  }))
-  // Exact and glob histories use pinned tips. The ordinary view keeps Git's
-  // live decorations so a ref moved before --all was read still has a label.
-  const baseHistory = nameFilterActive ? pinBranchTips(liveHistory, branches, head) : liveHistory
+  const baseHistory = pinBranchTips(records, branches, head)
   // Older stash entries are reachable through reflog hashes but do not carry a
   // ref decoration. Attach their exact selectors to the loaded commit rows so
   // every graph stash node opens the same verified detail as metadata.
@@ -1327,7 +1345,6 @@ async function indexedGitlinks(ctx: Context, root: string, signal: AbortSignal, 
       const records = (pending + chunk).split('\u0000')
       pending = records.pop() ?? ''
       if (pending.length > OUTPUT_MAX_BYTES) {
-        handle.terminate()
         throw new GitOutputLimitError('单条 Git 索引记录超过读取上限')
       }
       for (const entry of records) {
@@ -1862,6 +1879,12 @@ export async function resolveCheckoutRoot(ctx: Context, cwd: string, signal: Abo
   }
 }
 
+/** Linked worktrees have separate HEADs but share refs and repository config. */
+export async function resolveGitCommonDirectory(ctx: Context, root: string, signal: AbortSignal): Promise<string> {
+  const { stdout } = await checkoutGit(ctx, root, ['rev-parse', '--git-common-dir'], signal)
+  return realpath(resolve(root, stdout.replace(/\r?\n$/u, '')))
+}
+
 function currentBranchRef(result: GitCommandResult): string | null {
   return result.exitCode === 0 && result.stdout.trim().length > 0 ? result.stdout.trim() : null
 }
@@ -2113,6 +2136,26 @@ function tagNameFailure(reason: string, cause?: unknown): GitAddTagError {
   return addTagFailure('invalid-target', reason, cause)
 }
 
+async function generateTagObject(ctx: Context, root: string, args: string[], ref: string, temporaryGit: string,
+  sign: boolean, signal: AbortSignal): Promise<string> {
+  const [format, objects, identity] = await Promise.all([
+    checkoutGit(ctx, root, ['rev-parse', '--show-object-format'], signal),
+    checkoutGit(ctx, root, ['rev-parse', '--path-format=absolute', '--git-path', 'objects'], signal),
+    checkoutGit(ctx, root, ['config', '--null', '--get-regexp', '^(user[.]|committer[.]|gpg[.])'], signal, [0, 1]),
+  ])
+  await runGit(ctx, root, ['init', '--bare', '--template=', '--object-format=' + format.stdout.trim(), temporaryGit], signal)
+  const config = identity.stdout.split('\0').filter(Boolean).flatMap(record => {
+    const split = record.indexOf('\n')
+    return split < 0 ? [] : ['-c', record.slice(0, split) + '=' + record.slice(split + 1)]
+  })
+  const isolated = ['--git-dir=' + temporaryGit, ...config]
+  const options = { allowSigning: sign, objectDirectory: objects.stdout.replace(/\r?\n$/u, '') }
+  // The annotated object embeds the original tag name. Only its temporary ref is isolated.
+  await runGitWithOptions(ctx, root, [...isolated, ...args], signal, [0], undefined, options)
+  const result = await runGitWithOptions<string>(ctx, root, [...isolated, 'rev-parse', '--verify', ref], signal, [0], undefined, options)
+  return result.stdout.trim()
+}
+
 /**
  * Create one tag at an exact commit. Annotated messages are passed through a
  * temporary file with `--cleanup=verbatim`, so multiline UTF-8 text is not
@@ -2168,7 +2211,6 @@ export async function addTag(
   let messageDirectory: string | undefined
   try {
     const args = ['tag']
-    if (request.force === true) args.push('-f')
     if (request.annotated) {
       messageDirectory = await mkdtemp(join(tmpdir(), 'dsh-git-tag-'))
       const messageFile = join(messageDirectory, 'message')
@@ -2184,18 +2226,22 @@ export async function addTag(
       args.push('--no-sign')
     }
     args.push('--', name, target)
-    // Reinspect immediately before the only replacing command. `git tag -f`
-    // has no compare-and-swap form, so the earlier pinned object is rechecked
-    // and the final state is verified after the write as the other half of the
-    // stale-confirmation guard.
+    const sign = config.signTags && request.annotated
     if (request.force === true) {
-      const latest = await tagState(ctx, root, ref, signal)
-      if (latest === undefined || latest.objectHash.toLowerCase() !== request.expectedObjectHash?.toLowerCase()) {
-        throw addTagFailure('tag-moved', `Tag ${name} 在写入前发生变化，未覆盖`)
+      const expected = existingState!.objectHash
+      const next = request.annotated
+        ? await generateTagObject(ctx, root, args, ref, join(messageDirectory!, 'git'), sign, signal)
+        : target
+      try {
+        await checkoutGit(ctx, root, ['update-ref', '--no-deref', '-m', 'tag: ' + name, ref, next, expected], signal)
+      } catch (error) {
+        const latest = await tagState(ctx, root, ref, signal)
+        if (latest?.objectHash !== expected) throw addTagFailure('tag-moved', `Tag ${name} 在写入前发生变化，未覆盖`, error)
+        throw error
       }
+    } else {
+      await checkoutGit(ctx, root, args, signal, [0], sign ? { allowSigning: true } : {})
     }
-    await checkoutGit(ctx, root, args, signal, [0],
-      config.signTags && request.annotated ? { allowSigning: true } : {})
   } catch (error: unknown) {
     if (error instanceof GitAddTagError) throw error
     const current = await tagState(ctx, root, ref, signal).catch(() => undefined)
@@ -2215,10 +2261,7 @@ export async function addTag(
       : `实际 Tag 指向 ${current.targetHash.slice(0, 12)}`
     throw addTagFailure('failed', `创建 Tag ${name} 失败（${actual}）：${message}`, error)
   } finally {
-    if (messageDirectory !== undefined) {
-      await unlink(join(messageDirectory, 'message')).catch(() => undefined)
-      await rmdir(messageDirectory).catch(() => undefined)
-    }
+    if (messageDirectory !== undefined) await rm(messageDirectory, { recursive: true, force: true })
   }
 
   const state = await tagState(ctx, root, ref, signal)
@@ -2272,7 +2315,7 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
     checkoutGit(ctx, root, ['remote'], signal),
     checkoutGit(ctx, root, ['config', '--local', '--null', '--get-regexp', '^remote\\..*\\.(url|pushurl)$'], signal, [0, 1]),
     checkoutGit(ctx, root, ['config', '--null', '--type=bool', '--get-regexp', '^git-graph\\.(repository\\.fetchandprune(tags)?|dialog\\.([aA]pply|[pP]op)[Ss]tash\\.reinstateindex|dialog\\.[sS]tash[Uu]ncommitted[Cc]hanges\\.includeuntracked|dialog\\.[cC]herry[Pp]ick\\.(recordorigin|nocommit)|dialog\\.merge\\.(nofastforward|squashcommits|nocommit)|dialog\\.[pP]ull[Bb]ranch\\.(nofastforward|squashcommits)|dialog\\.[fF]etch[rR]emote\\.prune(tags)?|dialog\\.[fF]etch[Ii]nto[Ll]ocal[Bb]ranch\\.forcefetch|[cC]ontext[Mm]enu[Aa]ctions[Vv]isibility\\.(stash\\.(apply|drop|pop|createbranch|copyname|copyhash)|[uU]ncommitted[Cc]hanges\\.stash|[rR]emote[Bb]ranch\\.(fetch|pull|merge)|branch\\.(push|merge)|commit\\.(merge|cherrypick|revert)))$'], signal, [0, 1]),
-    checkoutGit(ctx, root, ['config', '--null', '--includes', '--get-regexp', '^(branch\\..*\\.(pushremote|remote)|remote\\.pushdefault|git-graph\\.dialog\\.general\\.referenceinputspacesubstitution)$'], signal, [0, 1]),
+    checkoutGit(ctx, root, ['config', '--null', '--includes', '--get-regexp', '^(branch\\..*\\.(pushremote|remote)|remote\\.pushdefault|extensions\\.refstorage|git-graph\\.dialog\\.general\\.referenceinputspacesubstitution)$'], signal, [0, 1]),
   ])
   const entries = (output: string) => new Map(output.split('\0').filter(Boolean).map(record => {
     const split = record.indexOf('\n')
@@ -2282,6 +2325,7 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
   const flags = new Map([...entries(preferences.stdout)].map(([key, value]) => [key.toLowerCase(), value === 'true']))
   const remoteNames = names.stdout.split(/\r?\n/u).filter(Boolean)
   const configured = entries(pushConfig.stdout)
+  const stashCanDrop = ['', 'files'].includes(configured.get('extensions.refstorage') ?? '')
   const substitution = configured.get('git-graph.dialog.general.referenceinputspacesubstitution')
   const pushDefaults: { branch: string | null; remote: string }[] = []
   const defaultRemote = [configured.get('remote.pushdefault'), 'origin', remoteNames[0]].find(name => name && remoteNames.includes(name))
@@ -2295,10 +2339,10 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
   return {
     ...active,
     stash: {
-      branchFromStash: flags.get('git-graph.contextmenuactionsvisibility.stash.createbranch') ?? true,
-      popStash: flags.get('git-graph.contextmenuactionsvisibility.stash.pop') ?? true,
+      branchFromStash: stashCanDrop && (flags.get('git-graph.contextmenuactionsvisibility.stash.createbranch') ?? true),
+      popStash: stashCanDrop && (flags.get('git-graph.contextmenuactionsvisibility.stash.pop') ?? true),
       spaceSubstitution: substitution === 'Hyphen' ? '-' : substitution === 'Underscore' ? '_' : null,
-      dropStash: flags.get('git-graph.contextmenuactionsvisibility.stash.drop') ?? true,
+      dropStash: stashCanDrop && (flags.get('git-graph.contextmenuactionsvisibility.stash.drop') ?? true),
       applyStash: flags.get('git-graph.contextmenuactionsvisibility.stash.apply') ?? true,
       copyName: flags.get('git-graph.contextmenuactionsvisibility.stash.copyname') ?? true,
       copyHash: flags.get('git-graph.contextmenuactionsvisibility.stash.copyhash') ?? true,
@@ -2415,7 +2459,7 @@ async function mergeIntoCurrent(ctx: Context, root: string, input: Extract<GitGr
   if (input.noCommit) options.push('--no-commit')
   signal.throwIfAborted()
   const writing = AbortSignal.timeout(120000)
-  await checkoutGit(ctx, root, ['merge', ...options, ...sign, '--', source], writing, [0], { allowSigning: true })
+  await checkoutGit(ctx, root, ['merge', ...options, ...sign, '--', sourceHash + '^{commit}'], writing, [0], { allowSigning: true })
   if (input.squash && !input.noCommit) {
     await checkDestination(writing)
     const kind = local !== null ? 'branch' : remote !== null ? 'remote-tracking branch' : 'commit'
@@ -2480,26 +2524,148 @@ async function pullRemoteBranch(ctx: Context, root: string, input: Extract<GitGr
   }
 }
 
+/** Take the same exclusive lock Git uses before changing a loose ref or reflog. */
+async function lockGitFile(path: string) {
+  const lock = path + '.lock'
+  const handle = await open(lock, 'wx')
+  let published = false
+  return {
+    async prepare(content: Buffer) {
+      await handle.writeFile(content)
+      await handle.sync()
+    },
+    async publish() {
+      await handle.close()
+      await rename(lock, path)
+      published = true
+    },
+    async release() {
+      await handle.close()
+      // After a rename another process can acquire a new lock with the same name.
+      if (!published) await unlink(lock).catch(missingPath)
+    },
+  }
+}
+
+async function stashReflogDirectory(ctx: Context, root: string, signal: AbortSignal): Promise<string> {
+  const format = await checkoutGit(ctx, root, ['config', '--get', 'extensions.refStorage'], signal, [0, 1])
+  if (!['', 'files'].includes(format.stdout.trim())) {
+    throw new GitGraphError('此引用存储格式不支持按确认对象删除 Stash。可在图谱中应用，或在 Git 中管理 Stash。')
+  }
+  return resolveGitCommonDirectory(ctx, root, signal)
+}
+
+/** Match the expected entry while holding refs/stash.lock, then rewrite Git's files-format reflog. */
+async function dropConfirmedStash(ctx: Context, root: string, directory: string,
+  ordinal: number, hash: string, signal: AbortSignal): Promise<void> {
+  const ref = join(directory, 'refs', 'stash')
+  const log = join(directory, 'logs', 'refs', 'stash')
+  const refLock = await lockGitFile(ref)
+  try {
+    const current = await checkoutGit(ctx, root, ['rev-parse', '--verify', '--quiet', 'refs/stash'], signal, [0, 1])
+    const symbolic = await checkoutGit(ctx, root, ['symbolic-ref', '--quiet', 'refs/stash'], signal, [0, 1])
+    if (current.exitCode !== 0 || symbolic.exitCode === 0) throw new GitGraphError('Stash 引用已改变，请刷新')
+    // Decode as bytes, so rewriting a neighbouring entry preserves Git's original metadata.
+    const raw = await readFile(log, { signal })
+    const entries = raw.toString('latin1').split('\n')
+    if (entries.pop() !== '') throw new GitGraphError('Stash reflog 记录不完整')
+    const index = entries.length - 1 - ordinal
+    const object = (entry: string | undefined) => entry?.split(' ', 3)[1]
+    const previousTip = current.stdout.trim()
+    if (object(entries.at(-1)) !== previousTip || object(entries[index]) !== hash) {
+      throw new GitGraphError('Stash 栈已变化，请刷新后重新选择条目')
+    }
+    const removed = entries[index]!
+    const following = entries[index + 1]
+    if (following !== undefined) entries[index + 1] = removed.slice(0, hash.length) + following.slice(hash.length)
+    entries.splice(index, 1)
+    const newTip = object(entries.at(-1))
+    if (newTip !== undefined && !COMMIT_HASH_PATTERN.test(newTip)) throw new GitGraphError('Stash reflog 对象无效')
+    if (newTip === undefined) {
+      // Git may have packed refs/stash. Remove its exact packed entry under the packed-refs lock.
+      const packed = join(directory, 'packed-refs')
+      const packedLock = await lockGitFile(packed)
+      try {
+        const contents = await readFile(packed).catch(missingPath)
+        const lines = contents?.toString('latin1').split('\n') ?? []
+        const packedIndex = lines.findIndex(line => /^[a-f0-9]+ refs\/stash$/u.test(line))
+        if (packedIndex !== -1) {
+          const peeled = lines[packedIndex + 1]?.startsWith('^')
+          lines.splice(packedIndex, peeled ? 2 : 1)
+          await packedLock.prepare(Buffer.from(lines.join('\n'), 'latin1'))
+        }
+        signal.throwIfAborted()
+        // Remove the loose copy while packed-refs is still locked, so pack-refs cannot copy it again.
+        if (packedIndex !== -1) await refLock.prepare(Buffer.from(previousTip + '\n'))
+        await unlink(ref).catch(missingPath)
+        if (packedIndex !== -1) {
+          try { await packedLock.publish() }
+          catch (error) {
+            await refLock.publish()
+            throw error
+          }
+        }
+        await unlink(log)
+      } finally {
+        await packedLock.release()
+      }
+    } else {
+      const logLock = await lockGitFile(log)
+      try {
+        await logLock.prepare(Buffer.from(entries.join('\n') + '\n', 'latin1'))
+        if (newTip !== previousTip) await refLock.prepare(Buffer.from(newTip + '\n'))
+        signal.throwIfAborted()
+        await logLock.publish()
+        if (newTip !== previousTip) {
+          try { await refLock.publish() }
+          catch (error) {
+            // Git still sees the old tip. Restore its original reflog while we own the ref lock.
+            const restore = await lockGitFile(log)
+            try { await restore.prepare(raw); await restore.publish() }
+            finally { await restore.release() }
+            throw error
+          }
+        }
+      } finally {
+        await logLock.release()
+      }
+    }
+  } finally {
+    await refLock.release()
+  }
+}
+
 export async function runRemoteOperation(ctx: Context, root: string, input: GitGraphRemoteAction,
   signal: AbortSignal): Promise<GitGraphRemoteSettings> {
   const current = await readRemoteSettings(ctx, root, signal)
   if (input.action === 'list') return current
   if ('selector' in input) {
+    const ordinal = stashOrdinalFromSelector(input.selector)
+    if (ordinal === null) throw new GitGraphError('Stash 序号无效')
     // Reflog positions can be renumbered while the confirmation is open.
     const selected = await checkoutGit(ctx, root, ['rev-parse', '--verify', '--quiet', input.selector], signal, [0, 1])
     if (selected.stdout.trim() !== input.hash) throw new GitGraphError('Stash 栈已变化，请刷新后重新选择条目')
     signal.throwIfAborted()
     const writing = AbortSignal.timeout(120_000)
-    let args: string[]
-    switch (input.action) {
-      case 'dropStash': args = ['drop', input.selector]; break
-      case 'branchFromStash': args = ['branch', input.branch, input.selector]; break
-      case 'applyStash': args = ['apply', ...(input.reinstateIndex ? ['--index'] : []), input.hash]; break
-      case 'popStash': args = ['pop', ...(input.reinstateIndex ? ['--index'] : []), input.selector]; break
+    const directory = input.action === 'applyStash' ? undefined : await stashReflogDirectory(ctx, root, writing)
+    if (input.action === 'branchFromStash') {
+      const branch = localBranchRefFromName(input.branch)
+      if (branch === null) throw new GitGraphError('本地分支无效')
+      await checkoutGit(ctx, root, ['switch', '--no-guess', '--no-overwrite-ignore', '--no-recurse-submodules',
+        '--no-track', '-c', input.branch, input.hash + '^1'], writing)
     }
-    // Git reports merge conflicts on stdout and keeps the stash on an unsuccessful pop.
-    const result = await checkoutGit(ctx, root, ['stash', ...args], writing, [0, 1])
-    if (result.exitCode !== 0) throw new GitGraphError([result.stderr.trim(), result.stdout.trim()].filter(Boolean).join('\n') || 'Stash 操作失败')
+    if (input.action !== 'dropStash') {
+      const restoreIndex = input.action === 'branchFromStash' || input.reinstateIndex
+      const result = await checkoutGit(ctx, root, ['stash', 'apply', ...(restoreIndex ? ['--index'] : []), input.hash], writing, [0, 1])
+      if (result.exitCode !== 0) throw new GitGraphError([result.stderr.trim(), result.stdout.trim()].filter(Boolean).join('\n') || 'Stash 操作失败')
+    }
+    if (directory !== undefined) {
+      try { await dropConfirmedStash(ctx, root, directory, ordinal, input.hash, writing) }
+      catch (error) {
+        if (input.action === 'dropStash') throw error
+        throw new GitGraphError('已应用确认的 Stash，删除条目未完成：' + sanitizePushReason(error))
+      }
+    }
     return readRemoteSettings(ctx, root, writing)
   }
   if (input.action === 'pushStash') {
@@ -2581,10 +2747,16 @@ export async function runRemoteOperation(ctx: Context, root: string, input: GitG
     for (const remote of remotes) {
       try {
         if ((await branchByRef(ctx, root, ref, signal))?.hash !== input.expectedLocalHash) throw new GitGraphError('本地分支已改变，请重新确认')
-        // Use an explicit branch destination, including when a tag shares the source name.
-        // Disable mirror mode for this invocation; a normal push must never mirror other refs.
-        await run(['-c', 'remote.' + remote + '.mirror=false', 'push', ...(input.setUpstream ? ['--set-upstream'] : []), '--', remote, ref + ':' + ref], true)
+        // Pin the source object and limit this action to the selected branch.
+        await run(['-c', 'remote.' + remote + '.mirror=false', 'push', '--no-follow-tags', '--', remote, input.expectedLocalHash + ':' + ref], true)
         completed.push(remote)
+        if (input.setUpstream) {
+          // With an object ID as the source, push cannot infer the local branch.
+          if ((await branchByRef(ctx, root, ref, signal))?.hash !== input.expectedLocalHash) {
+            throw new GitGraphError('已推送确认的提交，但本地分支已改变，上游未设置')
+          }
+          await run(['branch', '--set-upstream-to=refs/remotes/' + remote + '/' + input.branch, '--', input.branch])
+        }
       } catch (cause) {
         const previous = completed.length ? '已推送：' + completed.join('、') + '。' : ''
         throw new GitGraphError(previous + '推送 ' + remote + ' 未完成：' + sanitizePushReason(cause))
@@ -2656,7 +2828,10 @@ export async function runRemoteOperation(ctx: Context, root: string, input: GitG
         throw new GitGraphError('无法快进（non-fast-forward），本地分支与远端分支已分叉')
       }
       await ensureAvailable()
-      await run(['update-ref', '--no-deref', '-m', 'fetch ' + input.name + ' ' + input.branch + ':' + input.branch, localRef, next, local.hash])
+      // Let Git's receiver recheck linked-worktree occupancy and the exact old value.
+      const receiver = 'git -c receive.denyCurrentBranch=refuse -c receive.denyNonFastForwards=false receive-pack'
+      await run(['push', '--no-follow-tags', '--no-verify', '--receive-pack=' + receiver,
+        '--force-with-lease=' + localRef + ':' + local.hash, '--', '.', next + ':' + localRef], true)
     } finally {
       // Cancellation must also release this operation's private ref.
       await checkoutGit(ctx, root, ['update-ref', '-d', incoming], AbortSignal.timeout(10000))
@@ -2697,7 +2872,8 @@ export async function deleteTag(ctx: Context, root: string, request: GitGraphDel
   if (request.remote !== null) {
     await configuredTagRemotes(ctx, root, [request.remote], signal)
     // Only proceed to the local compare-and-delete after the remote acknowledges deletion.
-    await checkoutGit(ctx, root, ['push', '--delete', '--', request.remote, tag.ref], signal, [0], { allowTransport: true })
+    await checkoutGit(ctx, root, ['push', '--no-follow-tags',
+      '--force-with-lease=' + tag.ref + ':' + tag.objectHash, '--', request.remote, ':' + tag.ref], signal, [0], { allowTransport: true })
   }
   await checkoutGit(ctx, root, ['update-ref', '--no-deref', '-d', tag.ref, tag.objectHash], signal)
   return { ref: tag.ref }
@@ -2706,15 +2882,9 @@ export async function deleteTag(ctx: Context, root: string, request: GitGraphDel
 export async function archiveTag(ctx: Context, root: string, request: GitGraphArchiveTagRequest,
   signal: AbortSignal): Promise<GitGraphArchiveTagResult> {
   const tag = await confirmedTag(ctx, root, request, signal)
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-tag-archive-'))
-  const file = join(directory, 'archive')
-  try {
-    // Git writes binary output directly, preserving bytes across the text subprocess bridge.
-    await checkoutGit(ctx, root, ['archive', `--format=${request.format}`, '-o', file, tag.objectHash], signal)
-    return { base64: (await readFile(file, { signal })).toString('base64') }
-  } finally {
-    await rm(directory, { recursive: true, force: true })
-  }
+  const result = await runGit(ctx, root, ['archive', `--format=${request.format}`, tag.objectHash], signal, [0],
+    handle => readGitBytes(handle, ARCHIVE_MAX_BYTES))
+  return { base64: result.stdout.toString('base64') }
 }
 
 export async function pushTag(
@@ -2737,7 +2907,7 @@ export async function pushTag(
     }
     const remote = remotes[index]!
     try {
-      await checkoutGit(ctx, root, ['push', '--', remote, name], signal,
+      await checkoutGit(ctx, root, ['push', '--', remote, inspected.objectHash + ':' + inspected.ref], signal,
         [0], { allowTransport: true, graceMs: 100 })
       results.push({ remote, ok: true, reason: null })
     } catch (error: unknown) {
@@ -3205,11 +3375,20 @@ async function firstParentOrEmptyTree(ctx: Context, root: string, hash: string, 
 const INVENTORY_ARGS = ['diff', ...DIFF_OPTIONS, '--diff-filter=AMDRTU', '-z'] as const
 
 async function loadChangeInventory(ctx: Context, root: string, revisions: readonly string[], signal: AbortSignal): Promise<GitGraphFileChange[]> {
-  const [names, numbers] = await Promise.all([
-    runGit(ctx, root, [...INVENTORY_ARGS, '--name-status', ...revisions, '--'], signal),
-    runGit(ctx, root, [...INVENTORY_ARGS, '--numstat', ...revisions, '--'], signal),
-  ])
-  return mergeFileChanges(parseDiffNameStatus(names.stdout), parseDiffNumStat(numbers.stdout))
+  // Both sections use a single Git diff queue, even if an editor changes a file during the read.
+  const { stdout } = await runGit(ctx, root, [...INVENTORY_ARGS, '--raw', '--numstat', ...revisions, '--'], signal)
+  const fields = stdout.split('\u0000')
+  const names: string[] = []
+  let index = 0
+  while (fields[index]?.startsWith(':')) {
+    const record = fields[index++]!
+    const type = / ([AMDRTU]\d*)$/u.exec(record)?.[1]
+    if (type === undefined) throw new GitGraphError('Git diff raw 记录格式不完整')
+    const width = type.startsWith('R') ? 2 : 1
+    names.push(type, ...fields.slice(index, index + width))
+    index += width
+  }
+  return mergeFileChanges(parseDiffNameStatus(names.join('\u0000')), parseDiffNumStat(fields.slice(index).join('\u0000')))
 }
 
 function exactDiffPaths(oldPath: string, path: string): string[] {
@@ -3219,8 +3398,10 @@ function exactDiffPaths(oldPath: string, path: string): string[] {
   return paths.flatMap(file => [`:(literal)${file}`, `:(exclude,literal)${file}/`])
 }
 
-function patchArgs(revisions: readonly string[], oldPath: string, path: string): string[] {
-  return ['--no-literal-pathspecs', 'diff', ...DIFF_OPTIONS, ...PATCH_OPTIONS, ...revisions, '--', ...exactDiffPaths(oldPath, path)]
+function patchArgs(revisions: readonly string[], oldPath: string, path: string, gitlink = false): string[] {
+  // Git considers a gitlink a directory for pathspec matching. Excluding its descendants would also exclude the link.
+  const paths = gitlink ? [...new Set([oldPath, path])].map(file => ':(literal)' + file) : exactDiffPaths(oldPath, path)
+  return ['--no-literal-pathspecs', 'diff', ...DIFF_OPTIONS, ...PATCH_OPTIONS, '--submodule=short', ...revisions, '--', ...paths]
 }
 
 const HUNK_HEAD_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/u
@@ -3246,7 +3427,8 @@ export function parseFileDiff(text: string): GitGraphDiffHunk[] {
   let oldNo = 0
   let newNo = 0
   let lines: GitGraphDiffLine[] | undefined
-  for (const rawLine of text.split(/\r?\n/u)) {
+  // Git separates patch records with LF. A CR before that LF belongs to file content.
+  for (const rawLine of text.split('\n')) {
     if (rawLine.length === 0) continue
     const head = parseHunkHeader(rawLine)
     if (head !== null) {
@@ -3399,14 +3581,20 @@ export async function loadWorkingTreeFile(
     request.baseHash)
   const change = changes.get(request.path) ?? [...changes.values()].find(file => file.oldPath === request.path)
   if (change === undefined) throw new GitGraphError(`文件在工作区不存在或没有变更：${request.path}`)
-  if (change.type !== 'D') {
+  let gitlink = false
+  if (change.type === 'D') {
+    const tree = await runGit(ctx, root, ['ls-tree', '--full-tree', '-z', base, '--', change.oldPath], signal)
+    gitlink = tree.stdout.startsWith('160000 commit ')
+  } else {
     const actual = await lstat(resolve(root, change.newPath)).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
         throw new GitGraphError(`工作区文件缺失，无法读取实际内容：${change.newPath}`)
       }
       throw new GitGraphError(`无法读取工作区文件 ${change.newPath}：${error.code ?? '未知错误'}`)
     })
-    if (!actual.isFile() && !actual.isSymbolicLink()) {
+    gitlink = actual.isDirectory()
+      && (await indexedGitlinks(ctx, root, signal, change.newPath)).includes(change.newPath)
+    if (!actual.isFile() && !actual.isSymbolicLink() && !gitlink) {
       throw new GitGraphError(`工作区路径不是普通文件，未按空文件处理：${change.newPath}`)
     }
   }
@@ -3422,7 +3610,7 @@ export async function loadWorkingTreeFile(
     // or index-only result as the working tree.
     patch = await diffUntracked(ctx, root, change.newPath, base, signal, change.oldPath)
   } else {
-    patch = (await runGit(ctx, root, patchArgs([base], change.oldPath, change.newPath), signal)).stdout
+    patch = (await runGit(ctx, root, patchArgs([base], change.oldPath, change.newPath, gitlink), signal)).stdout
   }
   return {
     hash: WORKTREE_HASH,

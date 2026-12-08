@@ -9,7 +9,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import * as gitOperations from '../src/git.ts'
 import { GitGraphRemoteService } from '../src/remote-service.ts'
-import { runRemoteOperation, addTag, checkoutCommit, deleteTag, GitAddTagError, GitPushTagError, GitRenameBranchError, loadTagConfig, pushTag, renameBranch } from '../src/git.ts'
+import { runRemoteOperation, addTag, archiveTag, checkoutCommit, deleteTag, GitAddTagError, GitOutputLimitError, GitPushTagError, GitRenameBranchError, loadTagConfig, pushTag, renameBranch } from '../src/git.ts'
 
 const workspace = mkdtempSync(join(tmpdir(), 'dsh-graph-tag-rename-'))
 const signal = new AbortController().signal
@@ -32,6 +32,7 @@ describe('Tag write coordination', () => {
     const gate = new Promise<void>(resolve => { release = resolve })
     const root = vi.spyOn(gitOperations, 'resolveCheckoutRoot').mockResolvedValue(workspace)
     const resolveRepo = vi.spyOn(gitOperations, 'resolveRepository').mockResolvedValue(workspace)
+    const common = vi.spyOn(gitOperations, 'resolveGitCommonDirectory').mockResolvedValue(workspace)
     const write = vi.spyOn(gitOperations, 'addTag').mockImplementation(async () => { await gate; return result })
     try {
       const pending = Promise.allSettled([first, second].map(input =>
@@ -47,6 +48,48 @@ describe('Tag write coordination', () => {
     } finally {
       release()
       write.mockRestore()
+      resolveRepo.mockRestore()
+      common.mockRestore()
+      root.mockRestore()
+    }
+  })
+
+  it('keeps a joined write alive after its first caller cancels and excludes a linked worktree', async () => {
+    const host = new GitGraphRemoteService(new Context() as never)
+    const agent = (cwd: string) => ({ session: { header: { cwd } } }) as never
+    const root = vi.spyOn(gitOperations, 'resolveCheckoutRoot').mockImplementation(async (_ctx, cwd) => cwd)
+    const resolveRepo = vi.spyOn(gitOperations, 'resolveRepository').mockImplementation(async (_ctx, cwd) => cwd)
+    const common = vi.spyOn(gitOperations, 'resolveGitCommonDirectory').mockResolvedValue(workspace)
+    let finish!: () => void
+    const gate = new Promise<void>(resolve => { finish = resolve })
+    const result = { ref: 'refs/tags/release', name: 'release', objectHash: create.commitHash,
+      targetHash: create.commitHash, annotated: false }
+    const write = vi.spyOn(gitOperations, 'addTag').mockImplementation(async (_ctx, _root, _input, operation) => {
+      await gate
+      operation.throwIfAborted()
+      return result
+    })
+    const owner = new AbortController()
+    const follower = new AbortController()
+    const request = { repository: null, input: create }
+    try {
+      const first = rejected(host.addTag(agent(workspace), request, owner.signal))
+      const second = host.addTag(agent(workspace), request, signal)
+      const third = rejected(host.addTag(agent(workspace), request, follower.signal))
+      await new Promise<void>(done => setImmediate(done))
+      const busy = await rejected(host.addTag(agent(join(workspace, 'other-worktree')), request, signal))
+      expect(remoteErrorOf(busy)?.code).toBe('gitGraph/checkout-busy')
+      owner.abort()
+      follower.abort()
+      expect(await first).toMatchObject({ name: 'AbortError' })
+      expect(await third).toMatchObject({ name: 'AbortError' })
+      finish()
+      await expect(second).resolves.toEqual(result)
+      expect(write).toHaveBeenCalledTimes(1)
+    } finally {
+      finish()
+      write.mockRestore()
+      common.mockRestore()
       resolveRepo.mockRestore()
       root.mockRestore()
     }
@@ -127,6 +170,92 @@ async function rejected<T>(promise: Promise<T>): Promise<unknown> {
 }
 
 describe('remote configuration and fetch defaults', () => {
+  it('refuses a fetch destination checked out after the preflight check', async () => {
+    const repo = initRepo('fetch-occupancy'), remote = initRepo('fetch-occupancy-upstream')
+    const base = commitFile(remote, 'file', 'old', 'old')
+    git(repo, ['remote', 'add', 'origin', remote])
+    git(repo, ['fetch', 'origin'])
+    git(repo, ['checkout', '-B', 'main', 'origin/main'])
+    git(repo, ['switch', '-c', 'other'])
+    const linked = join(workspace, 'fetch-occupancy-linked')
+    git(repo, ['worktree', 'add', '--detach', linked, base])
+    commitFile(remote, 'file', 'new', 'new')
+    const { ctx } = realSubprocess(spec => {
+      if (spec.argv.includes('push') && spec.argv.some(arg => arg.startsWith('--receive-pack='))) {
+        git(linked, ['switch', 'main'])
+      }
+    })
+    await expect(runRemoteOperation(ctx, repo,
+      { action: 'fetchBranch', name: 'origin', branch: 'main', expectedLocalHash: base, force: false }, signal))
+      .rejects.toThrow(/checked out/u)
+    expect(git(linked, ['rev-parse', 'HEAD'])).toBe(base)
+    expect(git(linked, ['show', ':file'])).toBe('old')
+    expect(git(repo, ['for-each-ref', 'refs/dsh-git-graph/fetch'])).toBe('')
+  })
+
+  it('uses the confirmed commit even if a source branch moves at merge launch', async () => {
+    const repo = initRepo('merge-pin')
+    const base = commitFile(repo, 'file', 'base', 'base')
+    const confirmed = commitFile(repo, 'file', 'confirmed', 'confirmed')
+    const later = commitFile(repo, 'file', 'later', 'later')
+    git(repo, ['reset', '--hard', base])
+    git(repo, ['branch', 'topic', confirmed])
+    const { ctx } = realSubprocess(spec => {
+      if (spec.argv.includes('merge')) git(repo, ['update-ref', 'refs/heads/topic', later, confirmed])
+    })
+    await expect(runRemoteOperation(ctx, repo, { action: 'merge', source: 'refs/heads/topic', sourceHash: confirmed,
+      currentBranch: 'main', expectedHead: base, createNewCommit: false, squash: false, noCommit: false }, signal))
+      .resolves.toMatchObject({ mergeResult: 'merged' })
+    expect(git(repo, ['rev-parse', 'HEAD'])).toBe(confirmed)
+    expect(git(repo, ['rev-parse', 'topic'])).toBe(later)
+  })
+
+  it('refuses a renumbered Stash and can drop an exact older entry or a packed last entry', async () => {
+    const repo = initRepo('stash-confirmed')
+    commitFile(repo, 'file', 'base', 'base')
+    const stash = (value: string) => {
+      writeFileSync(join(repo, 'file'), value)
+      git(repo, ['stash', 'push', '-m', value])
+      return git(repo, ['rev-parse', 'refs/stash'])
+    }
+    const selectorAt = (index: number) => git(repo, ['reflog', 'show', '--format=%gD', 'refs/stash']).split(/\r?\n/u)[index]!
+    const first = stash('first')
+    let second: string | undefined
+    const { ctx } = realSubprocess(spec => {
+      if (spec.argv.includes('--git-common-dir') && second === undefined) second = stash('second')
+    })
+    await expect(runRemoteOperation(ctx, repo, { action: 'dropStash', selector: selectorAt(0), hash: first }, signal))
+      .rejects.toThrow(/Stash 栈已变化/u)
+    expect(git(repo, ['stash', 'list', '--format=%H']).split(/\r?\n/u)).toEqual([second, first])
+    await runRemoteOperation(ctx, repo, { action: 'dropStash', selector: selectorAt(1), hash: first }, signal)
+    expect(git(repo, ['stash', 'list', '--format=%H'])).toBe(second)
+    git(repo, ['pack-refs', '--all'])
+    await runRemoteOperation(ctx, repo, { action: 'dropStash', selector: selectorAt(0), hash: second! }, signal)
+    expect(git(repo, ['stash', 'list'])).toBe('')
+    expect(git(repo, ['for-each-ref', 'refs/stash'])).toBe('')
+  })
+
+  it('pushes only the confirmed branch object and leaves unrelated tags local', async () => {
+    const repo = initRepo('branch-pin')
+    const confirmed = commitFile(repo, 'file', 'confirmed', 'confirmed')
+    const later = commitFile(repo, 'file', 'later', 'later')
+    git(repo, ['branch', 'topic', confirmed])
+    git(repo, ['tag', '-a', 'also-reachable', '-m', 'not selected', confirmed])
+    git(repo, ['config', 'push.followTags', 'true'])
+    const remote = join(workspace, 'branch-pin.git')
+    git(workspace, ['init', '--bare', remote])
+    git(repo, ['remote', 'add', 'origin', remote])
+    const { ctx } = realSubprocess(spec => {
+      if (spec.argv.includes('push')) git(repo, ['update-ref', 'refs/heads/topic', later, confirmed])
+    })
+    await runRemoteOperation(ctx, repo, { action: 'pushBranch', branch: 'topic', expectedLocalHash: confirmed, remotes: ['origin'], setUpstream: false }, signal)
+    expect(git(remote, ['rev-parse', 'refs/heads/topic'])).toBe(confirmed)
+    expect(git(remote, ['tag'])).toBe('')
+    await runRemoteOperation(realSubprocess().ctx, repo,
+      { action: 'pushBranch', branch: 'topic', expectedLocalHash: later, remotes: ['origin'], setUpstream: true }, signal)
+    expect(git(repo, ['rev-parse', '--symbolic-full-name', 'topic@{upstream}'])).toBe('refs/remotes/origin/topic')
+  })
+
   it('preserves an independently moved destination during a forced fetch and cleans the temporary ref', async () => {
     const repo = initRepo('fetch-lease'), remote = initRepo('fetch-lease-upstream')
     const base = commitFile(remote, 'one', 'one', 'base')
@@ -562,8 +691,44 @@ describe('create Tag at an exact commit', () => {
     }, signal)
     expect(replaced).toMatchObject({ name: 'existing', objectHash: head, targetHash: head, annotated: false })
     expect(git(repo, ['rev-parse', 'refs/tags/existing'])).toBe(head)
-    const replacingCall = gitProcess.calls.find(argv => argv.includes('tag') && argv.includes('-f'))
-    expect(replacingCall).toEqual(expect.arrayContaining(['tag', '-f', '--no-sign', '--', 'existing', head]))
+    const replacingCall = gitProcess.calls.find(argv => argv.includes('update-ref'))
+    expect(replacingCall?.slice(-3)).toEqual(['refs/tags/existing', head, oldObject])
+  })
+
+  it('keeps a concurrent Tag update and generates an annotated object with its real name', async () => {
+    const repo = initRepo('tag-cas')
+    const old = commitFile(repo, 'file', 'old', 'old')
+    const next = commitFile(repo, 'file', 'new', 'new')
+    const concurrent = commitFile(repo, 'file', 'concurrent', 'concurrent')
+    const ref = 'refs/tags/release'
+    git(repo, ['tag', 'release', old])
+    const raced = realSubprocess(spec => {
+      if (spec.argv.includes('update-ref') && spec.argv.includes(ref)) git(repo, ['update-ref', ref, concurrent, old])
+    })
+    const overwrite = { commitHash: next, tagName: 'release', annotated: true, message: 'Release message', force: true } as const
+    await expect(addTag(raced.ctx, repo, { ...overwrite, expectedObjectHash: old }, signal))
+      .rejects.toMatchObject({ category: 'tag-moved' })
+    expect(git(repo, ['rev-parse', ref])).toBe(concurrent)
+    const result = await addTag(realSubprocess().ctx, repo, { ...overwrite, expectedObjectHash: concurrent }, signal)
+    expect(result).toMatchObject({ annotated: true, targetHash: next })
+    expect(git(repo, ['cat-file', 'tag', result.objectHash])).toContain('\ntag release\n')
+    expect(git(repo, ['cat-file', 'tag', result.objectHash])).toContain('Release message')
+  })
+
+  it('streams a normal Tag archive and rejects a larger archive at the byte limit', async () => {
+    const repo = initRepo('archive-budget')
+    const small = commitFile(repo, 'file', 'small', 'small')
+    git(repo, ['tag', 'small'])
+    writeFileSync(join(repo, 'large'), Buffer.alloc(8 * 1024 * 1024 + 1))
+    git(repo, ['add', 'large'])
+    git(repo, ['commit', '-qm', 'large'])
+    const large = git(repo, ['rev-parse', 'HEAD'])
+    git(repo, ['tag', 'large'])
+    const { ctx } = realSubprocess()
+    const archive = await archiveTag(ctx, repo, { ref: 'refs/tags/small', objectHash: small, format: 'tar' }, signal)
+    expect(Buffer.from(archive.base64, 'base64').subarray(257, 262).toString()).toBe('ustar')
+    await expect(archiveTag(ctx, repo, { ref: 'refs/tags/large', objectHash: large, format: 'tar' }, signal))
+      .rejects.toBeInstanceOf(GitOutputLimitError)
   })
 
   it('reads only the three repository Tag settings and push default', async () => {
@@ -613,6 +778,13 @@ describe('create Tag at an exact commit', () => {
     expect(git(remote, ['rev-parse', target.ref])).toBe(objectHash)
     rmSync(hook)
     git(repo, ['tag', 'release'])
+    const moved = commitFile(repo, 'file.txt', 'moved', 'moved')
+    git(repo, ['push', 'origin', moved + ':refs/heads/objects'])
+    git(remote, ['update-ref', target.ref, moved])
+    await expect(deleteTag(ctx, repo, { ...target, remote: 'origin' }, signal)).rejects.toThrow()
+    expect(git(repo, ['rev-parse', target.ref])).toBe(objectHash)
+    expect(git(remote, ['rev-parse', target.ref])).toBe(moved)
+    git(remote, ['update-ref', target.ref, objectHash])
     await deleteTag(ctx, repo, { ...target, remote: 'origin' }, signal)
     expect(git(repo, ['tag'])).toBe('')
     expect(git(remote, ['tag'])).toBe('')
@@ -653,6 +825,7 @@ describe('create Tag at an exact commit', () => {
     git(remote, ['init', '--bare', '-q'])
     git(repo, ['remote', 'add', 'origin', remote])
     git(repo, ['tag', 'release', head])
+    git(repo, ['branch', 'release', base])
     git(repo, ['tag', '-a', 'unselected', '-m', 'Reachable annotated tag', base])
     git(repo, ['config', 'push.followTags', 'true'])
     const objectHash = git(repo, ['rev-parse', 'refs/tags/release'])
@@ -665,7 +838,7 @@ describe('create Tag at an exact commit', () => {
     expect(git(remote, ['rev-parse', 'refs/tags/release'])).toBe(objectHash)
     expect(git(remote, ['for-each-ref', '--format=%(refname)'])).toBe('refs/tags/release\nrefs/tags/unselected')
     const pushCall = gitProcess.calls.find(argv => argv.includes('push'))
-    expect(pushCall?.slice(-3)).toEqual(['--', 'origin', 'release'])
+    expect(pushCall?.slice(-3)).toEqual(['--', 'origin', objectHash + ':refs/tags/release'])
     expect(pushCall?.some(argv => argv === '-f' || argv === '--force')).toBe(false)
 
     // Git rejects a configured mirror when an explicit tag refspec is given.

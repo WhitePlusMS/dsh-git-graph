@@ -68,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REBUILD: ${{ inputs.rebuild || startsWith(github.event.head_commit.message, 'rebuild:') }}
         # prepack 使用现有构建脚本生成 lib；标签固定到本次已检查的提交。
-        # 同版本已经发布时 gh 会明确失败，不移动旧标签或覆盖旧附件。
+        # 已存在的 Release 只核对提交和附件，允许后续 npm 步骤重试。
         run: |
           pnpm pack --pack-destination .release
           package_version="$(node --input-type=module -e 'import fs from "node:fs"; console.log(JSON.parse(fs.readFileSync("package.json", "utf8")).version)')"
@@ -77,6 +77,19 @@ jobs:
           # 因此按目录里实际产出的文件取名，不写死。
           packed="$(cd .release && ls *.tgz | head -n 1)"
           test -n "$packed"
+          verify_existing_release() {
+            local tag="$1" attached actual_sha actual_tag
+            shift
+            actual_tag="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" --jq .ref)"
+            test "$actual_tag" = "refs/tags/$tag"
+            actual_sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${tag}" --jq .sha)"
+            test "$actual_sha" = "$GITHUB_SHA"
+            mkdir existing
+            for attached in "$@"; do
+              gh release download "$tag" --pattern "$attached" --dir existing --repo "$GITHUB_REPOSITORY"
+              cmp "$attached" "existing/$attached"
+            done
+          }
           if [ "$REBUILD" = "true" ]; then
             build_id="${GITHUB_SHA:0:12}"
             node --input-type=module -e 'import fs from "node:fs"; const { version } = JSON.parse(fs.readFileSync("package.json", "utf8")); const section = fs.readFileSync("CHANGELOG.md", "utf8").split(/^## /m).find(text => text.startsWith(`${version} rebuild —`)); if (section) fs.writeFileSync(".release/REBUILD_NOTES.md", `## ${section.trim()}\n`);'
@@ -84,6 +97,11 @@ jobs:
             asset="dsh-git-graph-${package_version}-build.${build_id}.tgz"
             mv "$packed" "$asset"
             sha256sum "$asset" > SHA256SUMS.txt
+            tag="v${package_version}-build.${build_id}"
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              verify_existing_release "$tag" "$asset" SHA256SUMS.txt
+              exit 0
+            fi
             notes=(--generate-notes)
             if [ -f REBUILD_NOTES.md ]; then notes=(--notes-file REBUILD_NOTES.md); fi
             gh release create "v${package_version}-build.${build_id}" "$asset" SHA256SUMS.txt --target "$GITHUB_SHA" --title "v${package_version} · build ${build_id}" "${notes[@]}" --prerelease --latest=false --repo "$GITHUB_REPOSITORY"
@@ -98,6 +116,11 @@ jobs:
           cp "$versioned" dsh-git-graph.tgz
           cmp "$versioned" dsh-git-graph.tgz
           sha256sum "$versioned" dsh-git-graph.tgz > SHA256SUMS.txt
+          tag="v${package_version}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            verify_existing_release "$tag" "$versioned" dsh-git-graph.tgz SHA256SUMS.txt
+            exit 0
+          fi
           gh release create "v${package_version}" "$versioned" dsh-git-graph.tgz SHA256SUMS.txt --target "$GITHUB_SHA" --title "v${package_version} · dsh-git-graph" --notes-file RELEASE_NOTES.md --latest --repo "$GITHUB_REPOSITORY"
           # 实际访问市场固定地址，确认 latest 指向本次正式版且下载内容与发布包一致。
           latest_tag="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"

@@ -52,8 +52,9 @@ export declare class GitGraphRemoteService extends TypertRemoteService {
     private readonly hostContext;
     private readonly avatarStore;
     private readonly log;
-    /** One write per real worktree; an identical in-flight request is shared. */
-    private readonly checkouts;
+    /** The common Git directory owns shared refs. A join also requires the same worktree. */
+    private readonly writes;
+    private activeArchives;
     constructor(ctx: Context);
     private target;
     /** Map one add refusal without exposing filesystem internals to the Client. */
@@ -71,6 +72,7 @@ export declare class GitGraphRemoteService extends TypertRemoteService {
     readWorkingTreeFile(agent: Agent, request: GitGraphRepositoryRequest<GitGraphWorkingTreeFileRequest>, signal: AbortSignal): Promise<GitGraphFileDiff>;
     compare(agent: Agent, request: GitGraphRepositoryRequest<GitGraphCompareRequest>, signal: AbortSignal): Promise<GitGraphCompareResult>;
     metadata(agent: Agent, request: GitGraphRepositoryScope, signal: AbortSignal): Promise<GitGraphMetadata>;
+    private write;
     /** Map one write failure without parsing raw paths, stderr or environment. */
     private checkoutFailure;
     /** Map a tracking rejection; partial success stays explicit in its message. */

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GitGraphView } from '../src/client/GitGraphView.tsx'
 import { zh } from '../src/client/locales.ts'
 import { DEFAULT_DISPLAY_SETTINGS } from '../src/client/settings.ts'
+import * as settings from '../src/client/settings.ts'
 import type {
   GitGraphCommit, GitGraphCommitDetails, GitGraphCompareRequest, GitGraphCompareResult,
   GitGraphFileChange, GitGraphFileDiff, GitGraphQuery, GitGraphRepositories, GitGraphSnapshot,
@@ -117,6 +118,7 @@ beforeEach(() => {
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
+  vi.spyOn(settings, 'withFileReviewWrite').mockImplementation(async callback => callback())
   vi.stubGlobal('ResizeObserver', ResizeObserverStub)
   window.localStorage.setItem('dsh-git-graph:s:/repo', JSON.stringify({ ...DEFAULT_DISPLAY_SETTINGS, showAvatars: false }))
 })

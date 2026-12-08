@@ -42,7 +42,7 @@ import type {
   GitGraphTrackingCheckoutRequest,
   GitGraphTrackingCheckoutResult,
 } from './domain.ts'
-import { runRemoteOperation, archiveTag, deleteTag, sanitizePushReason, addRepository, addTag as addTagAtCommit, checkoutCommit as detachAtCommit, checkoutLocalBranch, checkoutRemoteTrackingBranch, createBranch as createBranchAtCommit, GitAddTagError, GitCheckoutError, GitCreateBranchError, GitGraphError, GitObjectMissingError, GitOutputLimitError, GitPushTagError, GitRenameBranchError, GitRepositoryAddError, GitSubmoduleUnavailableError, GitTrackingCheckoutError, loadAvatarAuthors, loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadMetadata, loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, pushTag as pushTagRef, renameBranch as renameLocalBranch, resolveCheckoutRoot, resolveRepository } from './git.ts'
+import { runRemoteOperation, archiveTag, deleteTag, sanitizePushReason, addRepository, addTag as addTagAtCommit, checkoutCommit as detachAtCommit, checkoutLocalBranch, checkoutRemoteTrackingBranch, createBranch as createBranchAtCommit, GitAddTagError, GitCheckoutError, GitCreateBranchError, GitGraphError, GitObjectMissingError, GitOutputLimitError, GitPushTagError, GitRenameBranchError, GitRepositoryAddError, GitSubmoduleUnavailableError, GitTrackingCheckoutError, loadAvatarAuthors, loadCommitDetails, loadCompare, loadFile, loadFileDiff, loadGitGraph, loadMetadata, loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, pushTag as pushTagRef, renameBranch as renameLocalBranch, resolveCheckoutRoot, resolveGitCommonDirectory, resolveRepository } from './git.ts'
 import { AvatarStore } from './avatars.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -104,10 +104,12 @@ function checkoutWorkspaceOf(agent: Agent): string {
   return cwd
 }
 
-interface ActiveCheckout {
-  readonly key: string
-  readonly work: Promise<GitGraphRemoteSettings | GitGraphCommitTarget | GitGraphCheckoutResult | GitGraphTrackingCheckoutResult | GitGraphCreateBranchResult
-    | GitGraphDeleteTagResult | GitGraphAddTagResult | GitGraphPushTagResult | GitGraphRenameBranchResult>
+interface ActiveWrite {
+  readonly root: string
+  readonly key: string | null
+  readonly controller: AbortController
+  readonly work: Promise<unknown>
+  waiters: number
 }
 
 const CHECKOUT_ERROR_CODES = {
@@ -172,8 +174,9 @@ export class GitGraphRemoteService extends TypertRemoteService {
   private readonly hostContext: Context
   private readonly avatarStore = new AvatarStore()
   private readonly log: ReturnType<Context['logger']>
-  /** One write per real worktree; an identical in-flight request is shared. */
-  private readonly checkouts = new Map<string, ActiveCheckout>()
+  /** The common Git directory owns shared refs. A join also requires the same worktree. */
+  private readonly writes = new Map<string, ActiveWrite>()
+  private activeArchives = 0
 
   constructor(ctx: Context) {
     super(ctx, 'gitGraph')
@@ -268,6 +271,43 @@ export class GitGraphRemoteService extends TypertRemoteService {
 
   async metadata(agent: Agent, request: GitGraphRepositoryScope, signal: AbortSignal): Promise<GitGraphMetadata> {
     return this.git(signal, async operation => loadMetadata(this.hostContext, await this.target(agent, request, operation), operation))
+  }
+
+  private async write<T>(root: string, key: string | null, caller: AbortSignal, duration: number,
+    execute: (operation: AbortSignal) => Promise<T>): Promise<T> {
+    const directory = await resolveGitCommonDirectory(this.hostContext, root, caller)
+    caller.throwIfAborted()
+    let active = this.writes.get(directory)
+    if (active !== undefined) {
+      if (key === null || active.key !== key || active.root !== root || active.controller.signal.aborted) {
+        throw new RemoteError('gitGraph/checkout-busy', '该仓库已有另一个写入操作正在进行，请稍后重试', {})
+      }
+    } else {
+      const controller = new AbortController()
+      const operation = AbortSignal.any([controller.signal, AbortSignal.timeout(duration)])
+      const entry: ActiveWrite = {
+        root, key, controller, waiters: 0,
+        work: Promise.resolve().then(() => execute(operation)).finally(() => {
+          if (this.writes.get(directory) === entry) this.writes.delete(directory)
+        }),
+      }
+      this.writes.set(directory, entry)
+      active = entry
+    }
+    active.waiters += 1
+    let cancel!: () => void
+    const cancelled = new Promise<never>((_, reject) => {
+      cancel = () => reject(caller.reason)
+      caller.addEventListener('abort', cancel, { once: true })
+      if (caller.aborted) cancel()
+    })
+    try {
+      return await Promise.race([active.work as Promise<T>, cancelled])
+    } finally {
+      caller.removeEventListener('abort', cancel)
+      active.waiters -= 1
+      if (active.waiters === 0 && this.writes.get(directory) === active) active.controller.abort()
+    }
   }
 
   /** Map one write failure without parsing raw paths, stderr or environment. */
@@ -483,20 +523,11 @@ export class GitGraphRemoteService extends TypertRemoteService {
     this.log.info('checkout requested: %s', key)
     try {
       const root = await this.operationRoot(agent, repository, operation)
-      const active = this.checkouts.get(root)
-      if (active !== undefined) {
-        if (active.key === key) return await active.work as T
-        throw new RemoteError('gitGraph/checkout-busy', '该仓库已有另一个写入操作正在进行，请稍后重试', {})
-      }
-      const work = perform(root, operation)
-      this.checkouts.set(root, { key, work })
-      try {
-        const result = await work
+      return await this.write(root, key, operation, 30_000, async writing => {
+        const result = await perform(root, writing)
         this.log.info('checkout completed: %s', key)
         return result
-      } finally {
-        if (this.checkouts.get(root)?.work === work) this.checkouts.delete(root)
-      }
+      })
     } catch (error) {
       this.checkoutFailure(error, signal, timeout)
     }
@@ -514,32 +545,15 @@ export class GitGraphRemoteService extends TypertRemoteService {
     const input = request.input
     this.log.info('tracking checkout requested: %s -> %s (%s)', input.ref, input.localBranch, input.mode)
     try {
-      const cwd = checkoutWorkspaceOf(agent)
-      const targetPath = await resolveRepository(this.hostContext, cwd, request.repository, operation)
-      const root = await resolveCheckoutRoot(this.hostContext, targetPath, operation)
-      if (request.repository !== null && root !== targetPath) {
-        throw new GitSubmoduleUnavailableError('所选子模块已不可用，请刷新仓库列表')
-      }
+      const root = await this.operationRoot(agent, request.repository, operation)
       const key = `tracking:${input.ref}:${input.mode}:${input.localBranch}:${input.expectedHash}`
-      const active = this.checkouts.get(root)
-      if (active !== undefined) {
-        if (active.key === key) {
-          this.log.debug('tracking checkout duplicate joined: %s', input.ref)
-          return await active.work as GitGraphTrackingCheckoutResult
-        }
-        throw new RemoteError('gitGraph/checkout-busy', '该仓库已有另一个分支检出正在进行，请稍后重试', {})
-      }
-      const work = checkoutRemoteTrackingBranch(this.hostContext, root, input, operation)
-      this.checkouts.set(root, { key, work })
-      try {
-        const result = await work
+      return await this.write(root, key, operation, 30_000, async writing => {
+        const result = await checkoutRemoteTrackingBranch(this.hostContext, root, input, writing)
         this.log.info('tracking checkout result: %s -> %s (%s, upstream=%s)',
           result.ref, result.branch, result.created ? 'created' : result.alreadyCurrent ? 'already-current' : 'selected',
           result.upstream ?? 'none')
         return result
-      } finally {
-        if (this.checkouts.get(root)?.work === work) this.checkouts.delete(root)
-      }
+      })
     } catch (error: unknown) {
       this.trackingCheckoutFailure(error, signal, timeout)
     }
@@ -557,31 +571,14 @@ export class GitGraphRemoteService extends TypertRemoteService {
     this.log.info('create branch requested: %s at %s (checkout=%s)',
       input.branchName, input.commitHash.slice(0, 12), input.checkout)
     try {
-      const cwd = checkoutWorkspaceOf(agent)
-      const targetPath = await resolveRepository(this.hostContext, cwd, request.repository, operation)
-      const root = await resolveCheckoutRoot(this.hostContext, targetPath, operation)
-      if (request.repository !== null && root !== targetPath) {
-        throw new GitSubmoduleUnavailableError('所选子模块已不可用，请刷新仓库列表')
-      }
+      const root = await this.operationRoot(agent, request.repository, operation)
       const key = `create:${input.branchName}:${input.commitHash}:${input.checkout}`
-      const active = this.checkouts.get(root)
-      if (active !== undefined) {
-        if (active.key === key) {
-          this.log.debug('create branch duplicate joined: %s', input.branchName)
-          return await active.work as GitGraphCreateBranchResult
-        }
-        throw new RemoteError('gitGraph/checkout-busy', '该仓库已有另一个分支操作正在进行，请稍后重试', {})
-      }
-      const work = createBranchAtCommit(this.hostContext, root, input, operation)
-      this.checkouts.set(root, { key, work })
-      try {
-        const result = await work
+      return await this.write(root, key, operation, 30_000, async writing => {
+        const result = await createBranchAtCommit(this.hostContext, root, input, writing)
         this.log.info('create branch result: %s at %s (checkedOut=%s)',
           result.ref, result.commitHash, result.checkedOut)
         return result
-      } finally {
-        if (this.checkouts.get(root)?.work === work) this.checkouts.delete(root)
-      }
+      })
     } catch (error: unknown) {
       this.createBranchFailure(error, signal, timeout)
     }
@@ -599,33 +596,16 @@ export class GitGraphRemoteService extends TypertRemoteService {
     this.log.info('add tag requested: %s at %s (annotated=%s)',
       input.tagName, input.commitHash.slice(0, 12), input.annotated)
     try {
-      const cwd = checkoutWorkspaceOf(agent)
-      const targetPath = await resolveRepository(this.hostContext, cwd, request.repository, operation)
-      const root = await resolveCheckoutRoot(this.hostContext, targetPath, operation)
-      if (request.repository !== null && root !== targetPath) {
-        throw new GitSubmoduleUnavailableError('所选子模块已不可用，请刷新仓库列表')
-      }
+      const root = await this.operationRoot(agent, request.repository, operation)
       // Joining a write also shares its result, so both overwrite confirmations must match.
       const force = input.force === true
       const key = JSON.stringify(['tag', input.tagName, input.commitHash, input.annotated, input.message ?? '',
         force, force ? input.expectedObjectHash?.toLowerCase() : null])
-      const active = this.checkouts.get(root)
-      if (active !== undefined) {
-        if (active.key === key) {
-          this.log.debug('add tag duplicate joined: %s', input.tagName)
-          return await active.work as GitGraphAddTagResult
-        }
-        throw new RemoteError('gitGraph/checkout-busy', '该仓库已有另一个写入操作正在进行，请稍后重试', {})
-      }
-      const work = addTagAtCommit(this.hostContext, root, input, operation)
-      this.checkouts.set(root, { key, work })
-      try {
-        const result = await work
+      return await this.write(root, key, operation, 30_000, async writing => {
+        const result = await addTagAtCommit(this.hostContext, root, input, writing)
         this.log.info('add tag result: %s at %s (annotated=%s)', result.ref, result.targetHash, result.annotated)
         return result
-      } finally {
-        if (this.checkouts.get(root)?.work === work) this.checkouts.delete(root)
-      }
+      })
     } catch (error: unknown) {
       this.addTagFailure(error, signal, timeout)
     }
@@ -644,39 +624,42 @@ export class GitGraphRemoteService extends TypertRemoteService {
     const root = await this.operationRoot(agent, request.repository, operation)
     const { input } = request
     if (input.action === 'list') return runRemoteOperation(this.hostContext, root, input, operation)
-    if (this.checkouts.has(root)) throw new RemoteError('gitGraph/checkout-busy', '仓库已有写入操作，请稍后重试', {})
-    this.log.info('remote operation requested: %s', input.action)
-    const work = runRemoteOperation(this.hostContext, root, input, operation)
-    this.checkouts.set(root, { key: 'remote:' + input.action, work })
-    try {
-      return await work
-    } catch (error) {
-      throw new RemoteError('gitGraph/remote-operation-failed', sanitizePushReason(error), {})
-    } finally {
-      this.checkouts.delete(root)
-    }
+    return this.write(root, null, operation, 120_000, async writing => {
+      this.log.info('remote operation requested: %s', input.action)
+      try {
+        return await runRemoteOperation(this.hostContext, root, input, writing)
+      } catch (error) {
+        throw new RemoteError('gitGraph/remote-operation-failed', sanitizePushReason(error), {})
+      }
+    })
   }
 
   async deleteTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphDeleteTagRequest>, signal: AbortSignal): Promise<GitGraphDeleteTagResult> {
     const operation = AbortSignal.any([signal, AbortSignal.timeout(60_000)])
     const root = await this.operationRoot(agent, request.repository, operation)
-    if (this.checkouts.has(root)) throw new RemoteError('gitGraph/checkout-busy', '仓库已有写入操作，请稍后重试', {})
-    this.log.info('delete tag requested: %s', request.input.ref)
-    const work = deleteTag(this.hostContext, root, request.input, operation)
-    this.checkouts.set(root, { key: 'delete-tag', work })
-    try {
-      return await work
-    } catch (error) {
-      throw new RemoteError('gitGraph/delete-tag-failed', sanitizePushReason(error), {})
-    } finally {
-      this.checkouts.delete(root)
-    }
+    return this.write(root, null, operation, 60_000, async writing => {
+      this.log.info('delete tag requested: %s', request.input.ref)
+      try {
+        return await deleteTag(this.hostContext, root, request.input, writing)
+      } catch (error) {
+        throw new RemoteError('gitGraph/delete-tag-failed', sanitizePushReason(error), {})
+      }
+    })
   }
 
   async archiveTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphArchiveTagRequest>, signal: AbortSignal): Promise<GitGraphArchiveTagResult> {
     const operation = AbortSignal.any([signal, AbortSignal.timeout(60_000)])
     const root = await this.operationRoot(agent, request.repository, operation)
-    return archiveTag(this.hostContext, root, request.input, operation)
+    if (this.activeArchives >= 2) throw new RemoteError('gitGraph/output-limit', '已有两个 Tag 归档正在生成，请稍后重试', {})
+    this.activeArchives += 1
+    try {
+      return await archiveTag(this.hostContext, root, request.input, operation)
+    } catch (error) {
+      if (error instanceof GitOutputLimitError) throw new RemoteError('gitGraph/output-limit', error.message, {}, { cause: error })
+      throw error
+    } finally {
+      this.activeArchives -= 1
+    }
   }
 
   async pushTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphPushTagRequest>, signal: AbortSignal): Promise<GitGraphPushTagResult> {
@@ -687,24 +670,12 @@ export class GitGraphRemoteService extends TypertRemoteService {
     try {
       const root = await this.operationRoot(agent, request.repository, operation)
       const key = `push-tag:${input.ref}:${input.objectHash}:${input.remotes.join('\u0000')}`
-      const active = this.checkouts.get(root)
-      if (active !== undefined) {
-        if (active.key === key) {
-          this.log.debug('push tag duplicate joined: %s', input.ref)
-          return await active.work as GitGraphPushTagResult
-        }
-        throw new RemoteError('gitGraph/checkout-busy', '该仓库已有另一个写入操作正在进行，请稍后重试', {})
-      }
-      const work = pushTagRef(this.hostContext, root, input, operation)
-      this.checkouts.set(root, { key, work })
-      try {
-        const result = await work
+      return await this.write(root, key, operation, 60_000, async writing => {
+        const result = await pushTagRef(this.hostContext, root, input, writing)
         this.log.info('push tag result: %s (%s)', result.ref,
           result.remotes.map(remote => `${remote.remote}:${remote.ok ? 'ok' : 'failed'}`).join(','))
         return result
-      } finally {
-        if (this.checkouts.get(root)?.work === work) this.checkouts.delete(root)
-      }
+      })
     } catch (error: unknown) {
       this.pushTagFailure(error, signal, timeout)
     }
@@ -721,31 +692,14 @@ export class GitGraphRemoteService extends TypertRemoteService {
     this.log.info('rename branch requested: %s -> %s at %s',
       input.ref, input.newBranchName, input.expectedHash.slice(0, 12))
     try {
-      const cwd = checkoutWorkspaceOf(agent)
-      const targetPath = await resolveRepository(this.hostContext, cwd, request.repository, operation)
-      const root = await resolveCheckoutRoot(this.hostContext, targetPath, operation)
-      if (request.repository !== null && root !== targetPath) {
-        throw new GitSubmoduleUnavailableError('所选子模块已不可用，请刷新仓库列表')
-      }
+      const root = await this.operationRoot(agent, request.repository, operation)
       const key = `rename:${input.ref}:${input.expectedHash}:${input.newBranchName}`
-      const active = this.checkouts.get(root)
-      if (active !== undefined) {
-        if (active.key === key) {
-          this.log.debug('rename branch duplicate joined: %s', input.ref)
-          return await active.work as GitGraphRenameBranchResult
-        }
-        throw new RemoteError('gitGraph/checkout-busy', '该仓库已有另一个写入操作正在进行，请稍后重试', {})
-      }
-      const work = renameLocalBranch(this.hostContext, root, input, operation)
-      this.checkouts.set(root, { key, work })
-      try {
-        const result = await work
+      return await this.write(root, key, operation, 30_000, async writing => {
+        const result = await renameLocalBranch(this.hostContext, root, input, writing)
         this.log.info('rename branch result: %s -> %s (%s, upstream=%s)',
           result.oldRef, result.ref, result.wasCurrent ? 'current' : 'other', result.upstream ?? 'none')
         return result
-      } finally {
-        if (this.checkouts.get(root)?.work === work) this.checkouts.delete(root)
-      }
+      })
     } catch (error: unknown) {
       this.renameBranchFailure(error, signal, timeout)
     }

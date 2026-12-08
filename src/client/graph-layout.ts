@@ -32,6 +32,7 @@ export interface GraphEdge {
   readonly fromLane: number
   readonly toLane: number
   readonly row: number
+  readonly toRow: number
   readonly colour: number
   /** The parent lies outside the loaded/filtered rows; draw a continuation. */
   readonly missingParent: boolean
@@ -75,10 +76,18 @@ function reservePoint(vertex: VertexState, lane: number, target: number, branch:
 }
 
 function addEdge(branch: BranchState, from: Point, to: Point, missingParent = false): void {
+  const previous = branch.edges.at(-1)
+  if (previous !== undefined && previous.toRow === from.row && previous.fromLane === from.lane
+    && previous.toLane === from.lane && from.lane === to.lane && previous.missingParent === missingParent) {
+    // A straight path crossing many rows only needs one drawable segment.
+    branch.edges[branch.edges.length - 1] = { ...previous, toRow: to.row }
+    return
+  }
   branch.edges.push({
     fromLane: from.lane,
     toLane: to.lane,
     row: from.row,
+    toRow: to.row,
     colour: branch.colour,
     missingParent,
   })
@@ -185,16 +194,11 @@ function determinePath(startAt: number, vertices: VertexState[], branches: Branc
   branchEnds[branch.colour] = row
 }
 
-function createVertices(commits: readonly GitGraphCommit[]): VertexState[] {
-  const lookup = new Map<string, number>()
-  commits.forEach((commit, index) => lookup.set(commit.hash, index))
+function createVertices(commits: readonly GitGraphCommit[], rows: ReadonlyMap<string, number>): VertexState[] {
   return commits.map((commit, id) => ({
     id,
     commit,
-    parents: commit.parents.map(parent => {
-      const row = lookup.get(parent)
-      return row !== undefined && row > id ? row : NULL_VERTEX
-    }),
+    parents: commit.parents.map(parent => rows.get(parent) ?? NULL_VERTEX).filter(row => row === NULL_VERTEX || row > id),
     connections: [],
     branch: undefined,
     lane: 0,
@@ -210,7 +214,8 @@ function createVertices(commits: readonly GitGraphCommit[]): VertexState[] {
  * lanes from shifting diagonally on every following row.
  */
 export function layoutGraph(commits: readonly GitGraphCommit[]): GraphLayout {
-  const vertices = createVertices(commits)
+  const rows = new Map(commits.map((commit, row) => [commit.hash, row]))
+  const vertices = createVertices(commits, rows)
   const branches: BranchState[] = []
   const branchEnds: number[] = []
 
@@ -231,10 +236,19 @@ export function layoutGraph(commits: readonly GitGraphCommit[]): GraphLayout {
     colour: vertex.branch === undefined ? 0 : branches[vertex.branch]?.colour ?? 0,
   }))
   const edges = branches.flatMap(branch => branch.edges)
-  const highestLane = Math.max(
-    0,
-    ...nodes.map(node => node.lane),
-    ...edges.map(edge => Math.max(edge.fromLane, edge.toLane)),
-  )
+  let highestLane = 0
+  for (const node of nodes) {
+    highestLane = Math.max(highestLane, node.lane)
+    for (const parentHash of node.commit.parents) {
+      const parentRow = rows.get(parentHash)
+      const parent = parentRow === undefined ? undefined : nodes[parentRow]
+      if (parent !== undefined && parent.row < node.row) {
+        // Located rows can be added after a parent already visible above them.
+        edges.push({ row: node.row, toRow: parent.row, fromLane: node.lane, toLane: parent.lane,
+          colour: node.colour, missingParent: false })
+      }
+    }
+  }
+  for (const edge of edges) highestLane = Math.max(highestLane, edge.fromLane, edge.toLane)
   return { nodes, edges, laneCount: highestLane + 1 }
 }

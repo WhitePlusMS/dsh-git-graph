@@ -16,7 +16,7 @@
 
 # dsh-git-graph
 
-**Current release: 1.0.1**
+**Current release: 1.0.2**
 
 Open Git Graph in the right sidebar of DeepSeek Harness (DSH) Web to follow a branch, read the patch behind a commit, or pick up a file review where you left off. Once you finish a review, you can merge the whole feature branch into your current branch or cherry-pick just the commits you need. You can work directly with the repository on the DSH Host without sending a chat message or entering a model API key.
 

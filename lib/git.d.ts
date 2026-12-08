@@ -84,11 +84,8 @@ export declare function parseBranches(stdout: string, currentBranch: string | nu
 /**
  * Pin every branch label to the tip recorded in the same snapshot.
  *
- * The log runs against fixed commit ids, so a ref may have moved after the
- * branch listing. Keeping Git's decoration for that ref would then put the
- * branch name on a commit other than the listed tip, or duplicate it. Tags and
- * symbolic remote aliases are not in `branches` and keep their native
- * decoration.
+ * A ref can move after the branch listing. Replace live branch decorations
+ * with the listed tips and captured aliases. Tags and Stash use separate lookups.
  */
 export declare function pinBranchTips(commits: readonly GitGraphCommit[], branches: readonly GitGraphBranch[], head: string | null): GitGraphCommit[];
 /** Load the bounded graph snapshot used by the model result and Client renderer. */
@@ -188,6 +185,8 @@ export declare function addRepository(ctx: Context, cwd: string, path: string, s
 export declare function resolveRepository(ctx: Context, cwd: string, repository: GitGraphRepositoryId, signal: AbortSignal): Promise<string>;
 /** Resolve the real worktree identity used as the Host checkout guard key. */
 export declare function resolveCheckoutRoot(ctx: Context, cwd: string, signal: AbortSignal): Promise<string>;
+/** Linked worktrees have separate HEADs but share refs and repository config. */
+export declare function resolveGitCommonDirectory(ctx: Context, root: string, signal: AbortSignal): Promise<string>;
 /**
  * Switch to an existing local branch in one resolved worktree. The ref is
  * revalidated inside the caller's guard, occupancy is checked before invoking

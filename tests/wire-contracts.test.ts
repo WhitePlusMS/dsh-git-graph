@@ -142,6 +142,11 @@ describe('Host / Client contract parity', () => {
         delete incomplete[key]
         expect(() => read.result.mode === 'strict' && read.result.create().parse(incomplete)).toThrow()
       }
+      const row = { hash, parents: [], author: '', email: '', date: '', committerDate: '', subject: '', refs: [], isHead: true }
+      for (const invalid of [{ ...snapshot, state: 'not-git' }, { ...snapshot, head: other },
+        { ...snapshot, commits: [row, row] }, { ...snapshot, commits: [{ ...row, isHead: false }] }]) {
+        expect(() => read.result.mode === 'strict' && read.result.create().parse(invalid)).toThrow()
+      }
     }
   })
 })

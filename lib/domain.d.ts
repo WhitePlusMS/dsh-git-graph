@@ -93,6 +93,12 @@ export interface GitGraphSnapshot {
     /** Exact-branch read diagnostics; omitted from ordinary and glob-only reads. */
     readonly focus?: GitGraphBranchFocus;
 }
+/** Cross-field rules shared by both graph snapshot decoders. */
+export declare function validGitGraphSnapshot(snapshot: Pick<GitGraphSnapshot, 'state' | 'head' | 'branch' | 'remotes' | 'workingTree' | 'hasMore' | 'searchTruncated'> & {
+    readonly branches: readonly Pick<GitGraphBranch, 'kind' | 'name' | 'hash' | 'isCurrent'>[];
+    readonly commits: readonly Pick<GitGraphCommit, 'hash' | 'isHead'>[];
+    readonly focus?: unknown;
+}): boolean;
 /** How the Host orders the returned commit stream. */
 export type GitGraphSort = 'date' | 'author-date' | 'topological';
 /** The accepted tool input after schema validation and local bounds checks. */
@@ -287,6 +293,8 @@ export declare const MAX_SEARCH_COMMITS = 2000;
 /** Upper bound on exact branch names accepted in one query. */
 export declare const MAX_BRANCH_FILTER = 64;
 export declare const COMMIT_HASH_PATTERN: RegExp;
+/** Git's %gD supplies the full reflog selector when listing refs/stash. */
+export declare function stashOrdinalFromSelector(selector: string): number | null;
 export declare function branchRef(branch: Pick<GitGraphBranch, 'kind' | 'name'>): string;
 /**
  * Return the exact short name for a full local-branch ref, or null when the

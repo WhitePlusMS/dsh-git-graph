@@ -6,7 +6,7 @@ import { IssueContext } from '../src/client/IssueLink.tsx'
 import { MessageText } from '../src/client/RichMessage.tsx'
 import { compileIssueRule, detectIssueRegex, issueMatches, validateIssueRule } from '../src/client/issue-linking.ts'
 
-const url = 'https://tracker.invalid/$1/$2/$1/$20'
+const url = 'https://tracker.invalid/$1'
 const compile = (issue: string) => compileIssueRule({ issue, url })!
 
 describe('upstream issue-linking rules', () => {
@@ -20,11 +20,11 @@ describe('upstream issue-linking rules', () => {
     expect(detectIssueRegex([{ subject: '42. fix' }])).toBe('^(\\d+)\\.(?=\\s|$)')
   })
 
-  it('substitutes repeated, optional and missing groups exactly as JavaScript does upstream', () => {
-    const links = issueMatches('ABC-10; ABC', compile('(ABC)(?:-(\\d+))?'))
+  it('substitutes repeated groups and omits a link when an optional group did not match', () => {
+    const rule = compileIssueRule({ issue: '(ABC)(?:-(\\d+))?', url: 'https://tracker.invalid/$1/$2/$1' })!
+    const links = issueMatches('ABC-10; ABC', rule)
     expect(links.map(link => link.href)).toEqual([
-      'https://tracker.invalid/ABC/10/ABC/$20',
-      'https://tracker.invalid/ABC/undefined/ABC/$20',
+      'https://tracker.invalid/ABC/10/ABC',
     ])
     expect(issueMatches('甲乙', compile('(\\p{L})')).map(link => link.label)).toEqual(['甲', '乙'])
     const ten = compileIssueRule({ issue: '(1)(2)(3)(4)(5)(6)(7)(8)(9)(0)', url: 'https://tracker.invalid/$10/$1' })!
@@ -35,7 +35,8 @@ describe('upstream issue-linking rules', () => {
     expect(issueMatches('aa bb aaa', compile('(a*)')).map(link => link.label)).toEqual(['aa'])
     expect(compileIssueRule({ issue: '([)', url })).toBeNull()
     expect(issueMatches('#1', compileIssueRule({ issue: '#(\\d+)', url: 'javascript:void($1)' })!)).toEqual([])
-    expect(validateIssueRule({ issue: '(?:a)', url })).toBeNull()
+    expect(validateIssueRule({ issue: '(?:a)', url })?.kind).toBe('group')
+    expect(validateIssueRule({ issue: '(a)', url: 'https://tracker.invalid/$2' })?.kind).toBe('url')
     expect(validateIssueRule({ issue: 'foo', url })?.kind).toBe('group')
     expect(validateIssueRule({ issue: '(a)', url: 'https://tracker.invalid/$0' })?.kind).toBe('url')
   })

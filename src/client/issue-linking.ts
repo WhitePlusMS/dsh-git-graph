@@ -61,17 +61,18 @@ export function detectIssueRegex(commits: readonly { subject: string }[]): strin
 }
 
 export function validateIssueRule(rule: IssueRule) {
-  // The upstream form checks for parentheses, then lets the JS engine parse
-  // the expression. It permits extra placeholders and non-capturing groups.
-  if (!rule.issue.includes('(') || !rule.issue.includes(')')) return { kind: 'group' } as const
-  try { new RegExp(rule.issue, 'gu') }
+  let groupCount: number
+  // The empty alternative guarantees a match and the engine reports all numbered groups.
+  try { groupCount = new RegExp(`(?:${rule.issue})|`, 'u').exec('')!.length - 1 }
   catch (error) { return { kind: 'syntax', message: String(error) } as const }
-  if (!/\$[1-9]\d*/u.test(rule.url)) return { kind: 'url' } as const
+  if (groupCount === 0) return { kind: 'group' } as const
+  const placeholders = [...rule.url.matchAll(/\$([1-9]\d*)/gu)]
+  if (placeholders.length === 0 || placeholders.some(([, group]) => Number(group) > groupCount)) return { kind: 'url' } as const
   return null
 }
 
 export function compileIssueRule(rule: IssueRule | null) {
-  if (!rule) return null
+  if (!rule || validateIssueRule(rule) !== null) return null
   try { return { regexp: new RegExp(rule.issue, 'gu'), url: rule.url } }
   catch { return null }
 }
@@ -80,10 +81,11 @@ export type CompiledIssueRule = ReturnType<typeof compileIssueRule>
 
 export function issueMatches(line: string, rule: NonNullable<CompiledIssueRule>) {
   const links: { start: number; end: number; label: string; href: string }[] = []
+  const placeholders = [...rule.url.matchAll(/\$([1-9]\d*)/gu)]
   for (const match of line.matchAll(rule.regexp)) {
     if (!match[0].length) break
-    const href = rule.url.replace(/\$([1-9]\d*)/gu, (placeholder, group: string) =>
-      Number(group) < match.length ? String(match[Number(group)]) : placeholder)
+    if (placeholders.some(([, group]) => match[Number(group)] === undefined)) continue
+    const href = rule.url.replace(/\$([1-9]\d*)/gu, (_, group: string) => match[Number(group)]!)
     // A browser anchor is an execution surface. Only absolute tracker web
     // URLs are actionable; other schemes keep their original visible text.
     if (!URL.canParse(href) || !['https:', 'http:'].includes(new URL(href).protocol)) continue
