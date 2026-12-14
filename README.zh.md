@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://awesome-dsh-plugin.com"><img src="https://awesome-dsh-plugin.com/badge.svg" alt="Listed in Awesome DSH Plugin"></a>
   <a href="https://github.com/WhitePlusMS/dsh-git-graph/releases/latest"><img src="https://img.shields.io/github/v/release/WhitePlusMS/dsh-git-graph?display_name=tag" alt="Latest GitHub Release"></a>
-  <a href="package.json"><img src="https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.1%20%3C0.3.0-blue" alt="支持的 DSH 版本范围"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/DSH-0.3.0--rc.1-blue" alt="支持的 DSH 版本范围"></a>
   <a href="https://github.com/WhitePlusMS/dsh-git-graph/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhitePlusMS/dsh-git-graph/release.yml?branch=master&amp;label=build" alt="Build and test status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/WhitePlusMS/dsh-git-graph" alt="License"></a>
 </p>
@@ -16,7 +16,7 @@
 
 # dsh-git-graph
 
-**当前版本 1.0.2**
+**当前版本 1.0.3** · DSH 0.2 用户请安装 `@whiteplusms/dsh-git-graph@1.0.2`。
 
 在 DeepSeek Harness（DSH）Web 的右侧栏里，你可以沿着分支找提交，点开文件看改了哪几行，也可以接着上次的进度审阅文件。审阅完成后，可以把整个功能分支合入当前分支，也可以只拣选需要的提交。插件直接使用 DSH Host 上的 Git 仓库。打开图谱无需发送对话消息或填写模型 API Key。
 
@@ -26,7 +26,7 @@
 | --- | --- |
 | 插件 | DSH 侧栏名称为 `dsh-git-graph` · [WhitePlusMS/dsh-git-graph](https://github.com/WhitePlusMS/dsh-git-graph) |
 | 安装来源 | npm 包 `@whiteplusms/dsh-git-graph` 或 [GitHub Release 成品包](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) |
-| 运行要求 | DSH `>=0.2.2-rc.1 <0.3.0`、Node.js 24.9+、`dsh` CLI、pnpm，以及 DSH Host 上的 Git |
+| 运行要求 | DSH `0.3.0-rc.1`、Node.js `^24.22.3 \|\| >=26.13.1`、`dsh` CLI、pnpm，以及 DSH Host 上的 Git |
 | Git 操作权限 | 你在侧栏执行的 Git 操作可以修改选中的仓库。模型的 `git_graph` 工具只读，可查询历史、引用和工作区状态。 |
 | 语言与许可 | 中英文界面 · [MIT 许可证与第三方声明](LICENSE) |
 
@@ -48,7 +48,7 @@
 
 ## 安装并打开
 
-需要 DSH `>=0.2.2-rc.1 <0.3.0`、Node.js 24.9 或更高版本、`dsh` 命令和 pnpm。运行 DSH Host 的机器需要安装 Git。用 npm 包安装到 Web profile，然后启动 DSH：
+需要 DSH `0.3.0-rc.1`、Node.js `^24.22.3 || >=26.13.1`、`dsh` 命令和 pnpm。运行 DSH Host 的机器需要安装 Git。用 npm 包安装到 Web profile，然后启动 DSH：
 
 ```sh
 dsh plugin --profile web add @whiteplusms/dsh-git-graph

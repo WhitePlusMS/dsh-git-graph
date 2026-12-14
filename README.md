@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://awesome-dsh-plugin.com"><img src="https://awesome-dsh-plugin.com/badge.svg" alt="Listed in Awesome DSH Plugin"></a>
   <a href="https://github.com/WhitePlusMS/dsh-git-graph/releases/latest"><img src="https://img.shields.io/github/v/release/WhitePlusMS/dsh-git-graph?display_name=tag" alt="Latest GitHub Release"></a>
-  <a href="package.json"><img src="https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.1%20%3C0.3.0-blue" alt="Supported DSH versions"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/DSH-0.3.0--rc.1-blue" alt="Supported DSH versions"></a>
   <a href="https://github.com/WhitePlusMS/dsh-git-graph/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhitePlusMS/dsh-git-graph/release.yml?branch=master&amp;label=build" alt="Build and test status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/WhitePlusMS/dsh-git-graph" alt="License"></a>
 </p>
@@ -16,7 +16,7 @@
 
 # dsh-git-graph
 
-**Current release: 1.0.2**
+**Current release: 1.0.3** · For DSH 0.2, install `@whiteplusms/dsh-git-graph@1.0.2`.
 
 Open Git Graph in the right sidebar of DeepSeek Harness (DSH) Web to follow a branch, read the patch behind a commit, or pick up a file review where you left off. Once you finish a review, you can merge the whole feature branch into your current branch or cherry-pick just the commits you need. You can work directly with the repository on the DSH Host without sending a chat message or entering a model API key.
 
@@ -26,7 +26,7 @@ Open Git Graph in the right sidebar of DeepSeek Harness (DSH) Web to follow a br
 | --- | --- |
 | Plugin | `dsh-git-graph` in the DSH sidebar · [WhitePlusMS/dsh-git-graph](https://github.com/WhitePlusMS/dsh-git-graph) |
 | Install | npm package `@whiteplusms/dsh-git-graph` or the prebuilt [GitHub Release archive](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) |
-| Requires | DSH `>=0.2.2-rc.1 <0.3.0` · Node.js 24.9+ · `dsh` CLI · pnpm · Git on the DSH Host |
+| Requires | DSH `0.3.0-rc.1` · Node.js `^24.22.3 \|\| >=26.13.1` · `dsh` CLI · pnpm · Git on the DSH Host |
 | Git access | The sidebar can change the selected repository when you run a Git action. The model’s `git_graph` tool reads history, references and working-tree status. |
 | Languages and license | English and Chinese UI · [MIT and third-party notices](LICENSE) |
 
@@ -48,7 +48,7 @@ Open Git Graph in the right sidebar of DeepSeek Harness (DSH) Web to follow a br
 
 ## Install and open
 
-You need DSH `>=0.2.2-rc.1 <0.3.0`, Node.js 24.9 or later, the `dsh` CLI, pnpm, and Git on the DSH Host. Install the scoped npm package in the Web profile, then start DSH:
+You need DSH `0.3.0-rc.1`, Node.js `^24.22.3 || >=26.13.1`, the `dsh` CLI, pnpm, and Git on the DSH Host. Install the scoped npm package in the Web profile, then start DSH:
 
 ```sh
 dsh plugin --profile web add @whiteplusms/dsh-git-graph

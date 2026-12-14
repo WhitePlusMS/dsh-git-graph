@@ -2,7 +2,7 @@
 
 [使用说明](../README.zh.md) · [English README](../README.md)
 
-本项目当前版本为 0.7.2，适配 DSH 0.2.2-rc.1 及以上（`engines.dsh: >=0.2.2-rc.1 <0.3.0`），要求 Node.js 24.9 或更高版本。这里记录本地安装、构建、内部数据接口及验收依据。
+版本 1.0.3 对应 DSH 0.3.0-rc.1 和 Cordis 4.2，Node.js 版本要求为 `^24.22.3 || >=26.13.1`。CI 使用 Node.js 24.24.0 与 pnpm 11.22.0。
 
 ## 本地安装与自定义 profile
 
