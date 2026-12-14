@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="README.zh.md">中文说明</a>
+  <a href="https://whiteplusms.github.io/dsh-git-graph/">Git Graph website</a> · <a href="https://whiteplusms.github.io/dsh-git-graph/install/">Installation guide</a> · <a href="README.zh.md">中文说明</a>
 </p>
 
 # dsh-git-graph — A visual Git client for DeepSeek Harness
