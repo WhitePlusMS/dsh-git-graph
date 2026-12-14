@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "dsh-git-graph",
-    "description": "在原生右侧栏查看当前会话的 Git 历史、文件 Diff 与未提交变更。只读操作。"
+    "description": "在 DeepSeek Harness（DSH）Web 右侧栏查看 Git 提交图、比较文件差异、审阅代码。支持切换仓库、管理分支和标签、合并分支、推送和拉取代码，以及用 Stash 保存改动。"
   }
 }

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/readme-header.gif" width="100%" alt="dsh-git-graph — 为 DeepSeek Harness Web 提供 Git Graph">
+  <img src="https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/readme-header.gif" width="100%" alt="WhitePlusMS 的 dsh-git-graph 在 DeepSeek Harness Web 右侧栏显示 Git 提交图">
 </p>
 
 <p align="center">
@@ -14,11 +14,11 @@
   <a href="README.md">English</a>
 </p>
 
-# dsh-git-graph
+# dsh-git-graph — DeepSeek Harness 的 Git 图形化客户端
 
-**当前版本 1.0.3** · DSH 0.2 用户请安装 `@whiteplusms/dsh-git-graph@1.0.2`。
+WhitePlusMS 开发的 **dsh-git-graph** 把 Git 提交图放在 DeepSeek Harness（DSH）Web 的右侧栏。你可以沿分支查看提交历史、比较文件差异、逐个审阅文件，也可以在多个仓库和子模块之间切换。
 
-在 DeepSeek Harness（DSH）Web 的右侧栏里，你可以沿着分支找提交，点开文件看改了哪几行，也可以接着上次的进度审阅文件。审阅完成后，可以把整个功能分支合入当前分支，也可以只拣选需要的提交。插件直接使用 DSH Host 上的 Git 仓库。打开图谱无需发送对话消息或填写模型 API Key。
+在侧栏里，你可以创建和合并分支、拣选或还原提交、拉取和推送代码，用 Stash 保存改动。查看图谱无需发送聊天消息或填写模型 API Key。
 
 **基本信息**
 
@@ -26,7 +26,7 @@
 | --- | --- |
 | 插件 | DSH 侧栏名称为 `dsh-git-graph` · [WhitePlusMS/dsh-git-graph](https://github.com/WhitePlusMS/dsh-git-graph) |
 | 安装来源 | npm 包 `@whiteplusms/dsh-git-graph` 或 [GitHub Release 成品包](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) |
-| 运行要求 | DSH `0.3.0-rc.1`、Node.js `^24.22.3 \|\| >=26.13.1`、`dsh` CLI、pnpm，以及 DSH Host 上的 Git |
+| 运行要求 | [按 DSH 版本选择安装包](#安装并打开) · `dsh` CLI、pnpm 和 Host 上的 Git |
 | Git 操作权限 | 你在侧栏执行的 Git 操作可以修改选中的仓库。模型的 `git_graph` 工具只读，可查询历史、引用和工作区状态。 |
 | 语言与许可 | 中英文界面 · [MIT 许可证与第三方声明](LICENSE) |
 
@@ -34,7 +34,7 @@
   <a href="#功能">功能</a> · <a href="#安装并打开">安装</a> · <a href="#git-操作">Git 操作</a> · <a href="#快捷键">快捷键</a> · <a href="#常见问题">常见问题</a> · <a href="#使用范围">使用范围</a> · <a href="#升级与卸载">升级与卸载</a> · <a href="#更多文档">更多文档</a>
 </p>
 
-![从 DSH 工作区全景点开 time-labels 的提交，再查看 format.ts 中返回值的改动](docs/screenshots/1.0.0/zh/commit-diff.gif)
+![在 DSH 的 Git 提交图中打开 time-labels 分支上的提交，查看 format.ts 返回值的 Diff](docs/screenshots/1.0.0/zh/commit-diff.gif)
 
 ---
 
@@ -48,20 +48,29 @@
 
 ## 安装并打开
 
-需要 DSH `0.3.0-rc.1`、Node.js `^24.22.3 || >=26.13.1`、`dsh` 命令和 pnpm。运行 DSH Host 的机器需要安装 Git。用 npm 包安装到 Web profile，然后启动 DSH：
+先运行 `dsh --version`。安装时请使用带 `@whiteplusms/` 的完整包名，同名的无作用域包属于另一个项目。
+
+| DSH 版本 | 插件版本 | Node.js 要求 |
+| --- | --- | --- |
+| `0.3.0-rc.1` | `1.0.3` 起，含本仓库的 `1.0.4` 源码 | `^24.22.3 \|\| >=26.13.1` |
+| `>=0.2.2-rc.1 <0.3.0`（0.2 系列） | `1.0.2` | `>=24.9.0` |
+
+在 DSH Host 上安装 Git 和 pnpm。使用 DSH `0.3.0-rc.1` 时，运行以下命令安装 [npm 包](https://www.npmjs.com/package/@whiteplusms/dsh-git-graph) 并启动 Web。
 
 ```sh
 dsh plugin --profile web add @whiteplusms/dsh-git-graph
 dsh web
 ```
 
-也可以安装 [GitHub Releases](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) 里的成品包 **dsh-git-graph.tgz**。把下载地址粘贴到 DSH 插件安装页，或在终端执行：
+使用表中 0.2 系列版本时，请固定安装 `dsh plugin --profile web add @whiteplusms/dsh-git-graph@1.0.2`，升级时也要保留版本号。
+
+使用 DSH `0.3.0-rc.1` 时，也可以安装 [GitHub Releases](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) 里的成品包 **dsh-git-graph.tgz**。把下载地址粘贴到 DSH 插件安装页，或在终端执行：
 
 ```sh
 dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
 ```
 
-进入 DSH Web，点 **选择工作区**，打开右侧边栏，在起始页选 **dsh-git-graph**。侧栏入口用短名，npm 安装命令要带上 `@whiteplusms/`。
+进入 DSH Web，点 **选择工作区**，打开右侧栏，在起始页选 **dsh-git-graph**。侧栏入口用短名，npm 安装命令要带上 `@whiteplusms/`。
 
 ## 选择仓库
 
@@ -70,7 +79,7 @@ dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releas
 - 当工作区是多个仓库的上层目录时，设置 **扫描深度**，再点 **扫描仓库**。扫描遇到工作树根目录就停止向下查找。如果工作区本身已在仓库内，其中另行嵌套的独立仓库需要按路径添加。
 - 已知位置时，在 **仓库路径** 中输入相对于工作区的仓库根目录，点 **添加仓库**。图中的两个仓库都叫 `atlas`，看 `api/atlas` 和 `web/atlas` 就能区分。从列表移除只会隐藏该条目，再次扫描也会保留这个选择。重新添加路径即可找回，主仓库可点 **恢复主仓库**。
 
-![仓库下拉中可见扫描深度、扫描仓库，以及同名但路径不同的 api/atlas 和 web/atlas](docs/screenshots/1.0.0/zh/repositories.png)
+![在 Git 仓库切换器中扫描工作区，按路径区分 api/atlas 和 web/atlas](docs/screenshots/1.0.0/zh/repositories.png)
 
 打开 **分支** 下拉，单击某个分支可以只看它的历史，并定位到最新提交。右键菜单的 **聚焦并定位** 也只改变视图，HEAD 和磁盘上的文件保持原样。要切换工作分支，右键另一个本地分支标签，选 **检出分支**，也可以双击图上的该标签。对远端跟踪标签选择 **跟踪分支检出**，会先让你确认创建跟踪分支，或明确选用已有本地分支。
 
@@ -105,7 +114,9 @@ dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releas
 
 **Stash 保存与恢复。** 右键 **未提交变更 → 保存未提交的更改到 Stash…**，可填说明。要一起保存新文件，勾选 **包含未跟踪文件**。恢复前，先单击图中对应的 Stash，在该行下方展开变更文件，再点文件名查看 Diff。核对内容后，右键这条 Stash，**应用 Stash…** 恢复改动并保留记录，**弹出 Stash…** 成功恢复后移除记录。勾选 **恢复索引** 会尝试还原原来的暂存状态。弹出遇到冲突时记录会保留。菜单里也有 **从 Stash 创建分支…** 和 **丢弃 Stash…**。
 
-**Tag 创建、推送与归档。** 右键提交，选 **新建 Tag…**。轻量 Tag 为版本命名，始终不签名。附注 Tag 还保存说明，在侧栏中创建时默认不签名。设置 `gitgraph.signTags=true` 后，侧栏才使用仓库的 Git 签名身份为附注 Tag 签名。关闭该选项时，侧栏显式传入 `--no-sign`，即使设置了 `tag.gpgSign=true` 也不会签名。默认在本地创建。遇到同名 Tag 会另行确认。若指定远端，插件会先创建并回读本地 Tag，再推送。推送失败时本地 Tag 仍然可用。右键 Tag 标签，选 **推送 Tag…** 可再次推送，选 **创建归档…** 可将该版本下载为 ZIP 或 TAR。菜单还可查看附注详情、删除 Tag 或复制名称。
+使用 `reftable` 存储引用的仓库可以应用 Stash 和复制名称或哈希。侧栏不提供弹出、丢弃或从 Stash 创建分支，这些操作需要在 Git 中完成。
+
+**Tag 创建、推送与归档。** 右键提交，选 **新建 Tag…**。轻量 Tag 为版本命名，始终不签名。附注 Tag 还保存说明，在侧栏中创建时默认不签名。设置 `gitgraph.signTags=true` 后，侧栏才使用仓库的 Git 签名身份为附注 Tag 签名。关闭该选项时，侧栏显式传入 `--no-sign`，即使设置了 `tag.gpgSign=true` 也不会签名。默认在本地创建。遇到同名 Tag 会另行确认。若指定远端，插件会先创建并回读本地 Tag，再推送。推送失败时本地 Tag 仍然可用。右键 Tag 标签，选 **推送 Tag…** 可再次推送，选 **创建归档…** 可将该版本下载为 ZIP 或 TAR。每个归档最大 8 MiB，同一 Host 服务最多同时生成两个归档。菜单还可查看附注详情、删除 Tag 或复制名称。
 
 <details>
 <summary>高级选项：Tag 对话框的 Git 配置</summary>
@@ -145,19 +156,59 @@ dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releas
 
 ## 常见问题
 
-**移动本地安装目录后，为什么 DSH 提示 `cannot resolve profile bundle`？**
+### DeepSeek Harness 有类似 VS Code Git Graph 的插件吗？
+
+有。安装 WhitePlusMS 的 `@whiteplusms/dsh-git-graph`，在 DSH Web 右侧栏打开提交图，点击提交即可查看文件变更。[安装步骤](#安装并打开)
+
+### 如何查看 Git 提交历史和分支图？
+
+打开 **分支** 下拉框，点选分支即可查看它的历史。只看历史不会切换工作分支。[选择仓库和分支](#选择仓库)
+
+### 如何比较两个 Git 提交？
+
+先点基准提交，再按住 Ctrl 点击目标提交（macOS 用 Cmd）。点文件名看并排或单列 Diff。[比较与审阅](#比较与审阅)
+
+### 如何切换、创建或合并分支？
+
+双击本地分支标签即可检出。右键提交可创建分支。要合并，先检出接收改动的分支，再右键来源分支，选 **合并到当前分支…**。[Git 操作](#git-操作)
+
+### 可以在 DSH 里 Fetch、Pull 和 Push 吗？
+
+可以。工具栏能获取远端更新，右键远端跟踪分支可拉取，右键本地分支可推送。[远端操作](#git-操作)
+
+### 一个工作区有多个 Git 仓库怎么办？
+
+点工具栏的仓库名，扫描工作区或按路径添加仓库。切换后，图谱和 Git 操作都指向选中的仓库。[管理仓库](#选择仓库)
+
+### 支持 Git 子模块吗？
+
+支持。已初始化的子模块可直接选中。未初始化的子模块需要先初始化，再刷新列表。[切换子模块](#选择仓库)
+
+### 如何用 Stash 保存和恢复改动？
+
+右键 **未提交变更** 保存到 Stash。**应用 Stash…** 会保留记录。使用默认的 `files` 引用存储时，还可以选择 **弹出 Stash…**，成功后移除记录。[Stash 操作](#git-操作)
+
+### 查看 Git 提交图需要模型 API Key 吗？
+
+不需要。侧栏直接使用 DSH Host 上的 Git。
+
+### AI 能通过 Git Graph 修改仓库吗？
+
+本插件提供给模型的 `git_graph` 工具只能查询。你在侧栏执行检出、合并或推送时，可以修改本地仓库或远端。[Git 操作](#git-操作)
+
+### 我该安装哪个版本？
+
+DSH `0.3.0-rc.1` 从插件 1.0.3 开始受支持。请以 [GitHub 正式版](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) 或 `npm view @whiteplusms/dsh-git-graph version` 为准，源码版本可能领先。使用 DSH 0.2 系列时，请核对[兼容范围与安装命令](#安装并打开)。
+
+### 移动本地安装目录后，为什么 DSH 提示 `cannot resolve profile bundle`？
 
 先停止对应的 Web profile，在同一个 profile 中重新安装带作用域的 npm 包或 Release 成品包，再启动 DSH Web，让它加载已安装的插件。[安装命令](#安装并打开)
 
-**模型能改仓库吗？看图需要 API Key 吗？**
-
-模型的 `git_graph` 工具只读。侧栏直接使用 Git，查看图谱无需模型 API Key 或聊天消息。你在侧栏选择 **检出分支** 或 **推送分支…** 等操作时，可以修改本地分支或远端。
-
-**上次的审阅进度去哪了？**
+### 上次的审阅进度去哪了？
 
 用原来的浏览器打开同一仓库、同一提交。如果审阅的是两个提交，要按原来的「基准 → 目标」方向重开比较。粗体文件仍待审。读完最后一个文件，或点击 **结束审阅**，都会清除本次进度。
 
-**点了刷新，为什么还看不到同事刚推送的提交？**
+### 点了刷新，为什么还看不到同事刚推送的提交？
 
 **刷新** 只重读本地仓库。先点 **从所有远端获取** 来更新远端引用。如果还要把改动合入当前分支，再右键远端跟踪分支，选 **拉取到当前分支…**。
 
@@ -174,6 +225,10 @@ dsh plugin --profile web list @whiteplusms/dsh-git-graph
 ```sh
 dsh plugin --profile web remove @whiteplusms/dsh-git-graph
 ```
+
+## 更多文档
+
+[版本说明](CHANGELOG.md) · [术语表](GLOSSARY.md) · [AI 阅读指南](llms.txt) · [开发与打包](docs/DEVELOPMENT.md) · [问题反馈](https://github.com/WhitePlusMS/dsh-git-graph/issues)
 
 ---
 

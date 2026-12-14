@@ -1,7 +1,7 @@
 {
   "name": "@whiteplusms/dsh-git-graph",
-  "version": "1.0.3",
-  "description": "Git Graph sidebar for DeepSeek Harness with explicit local branch checkout, read-only model graph access, direct submodule switching and file diffs",
+  "version": "1.0.4",
+  "description": "Git Graph for DeepSeek Harness (DSH) Web. Explore commit history, compare diffs, review code, manage branches and switch repositories. Fetch, pull, push, merge, cherry-pick and stash from the sidebar.",
   "icon": "./icon.svg",
   "type": "module",
   "main": "./lib/index.js",
@@ -29,7 +29,19 @@
     "commit-graph",
     "diff-viewer",
     "sidebar",
-    "branch-checkout"
+    "branch-checkout",
+    "git-client",
+    "git-gui",
+    "git-visualization",
+    "code-review",
+    "commit-comparison",
+    "branch-management",
+    "git-merge",
+    "cherry-pick",
+    "multi-repository",
+    "git-submodule",
+    "git-stash",
+    "git-tag"
   ],
   "engines": {
     "dsh": "0.3.0-rc.1",

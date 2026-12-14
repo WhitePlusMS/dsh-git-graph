@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "dsh-git-graph",
-    "description": "Browse session Git history, file diffs and working-tree changes in the native sidebar. Read-only."
+    "description": "Explore the Git commit graph, compare diffs and review code in the DeepSeek Harness (DSH) Web sidebar. Switch repositories, manage branches and tags, merge, push, pull and stash changes."
   }
 }

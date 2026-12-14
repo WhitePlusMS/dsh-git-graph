@@ -1,5 +1,7 @@
 # dsh-git-graph v0.7.2 与 VS Code Git Graph v1.30.0 功能差距
 
+> **历史资料**　本文记录以 v0.7.2 为基线的功能对比及后续阶段记录。当前功能、权限和安装方式请参阅[使用说明](../README.zh.md)，各版本变更见[版本记录](../CHANGELOG.md)。
+
 2026-11-28 复核。DSH 插件基线是 [v0.7.2](https://github.com/WhitePlusMS/dsh-git-graph/releases/tag/v0.7.2)，本地 `master` 的后续提交 `77ab93b` 只更新安装文档。参考项目是 [mhutchie 的 VS Code Git Graph v1.30.0](https://github.com/mhutchie/vscode-git-graph/releases/tag/v1.30.0)，扩展 ID 为 `mhutchie.git-graph`。旧版分析见 [v0.6.2 对照和 v0.5.3 历史快照](https://github.com/WhitePlusMS/dsh-git-graph/blob/77ab93b3228befeb7c910aba6b90b41aec4d247c/docs/FEATURE_GAP_VS_VSCODE.md)。
 
 ## 已集成的 Stash 写操作及提交说明工单链接
@@ -144,8 +146,8 @@ DSH 通过 Git 配置承接原版的 `git-graph.dialog.fetchIntoLocalBranch.forc
 ### 后续批次
 
 - 日常查看能力优先做多分支选择、任意提交与工作区比较、Stash 只读 Diff。按使用频率再决定排序筛选记忆、回溯深历史、审阅记录和并排 Diff。 [上游功能][vs-readme]
-- 仓库写入如果继续扩展，优先评估明确目标的 Fetch、从提交建本地分支或打 Tag，再按实际工作流做普通 Push/Pull。Fetch 会更新本地的远端跟踪引用，应与 v0.7.2 的「刷新本地数据」区分。 [Git Fetch 文档][git-fetch] · [项目开发计划](BRANCH_ACTIONS_PLAN.md#阶段-6--其他-git-操作)
-- Merge、Rebase、Cherry-pick、Revert、Reset、Clean、强推及远端删除涉及冲突处理、历史改写或删除后果，单独验收。把它们放进菜单的决定应建立在对应 Git 能力上。 [上游提交菜单][vs-commit] · [项目开发计划](BRANCH_ACTIONS_PLAN.md#阶段-6--其他-git-操作)
+- 仓库写入如果继续扩展，优先评估明确目标的 Fetch、从提交建本地分支或打 Tag，再按实际工作流做普通 Push/Pull。Fetch 会更新本地的远端跟踪引用，应与 v0.7.2 的「刷新本地数据」区分。 [Git Fetch 文档][git-fetch] · [远端管理与推送计划](https://github.com/WhitePlusMS/dsh-git-graph/blob/master/docs/BRANCH_ACTIONS_PLAN.md#阶段-9--远端管理fetch-与普通-push)
+- Merge、Rebase、Cherry-pick、Revert、Reset、Clean、强推及远端删除涉及冲突处理、历史改写或删除后果，单独验收。把它们放进菜单的决定应建立在对应 Git 能力上。 [上游提交菜单][vs-commit] · [合并与冲突处理计划](https://github.com/WhitePlusMS/dsh-git-graph/blob/master/docs/BRANCH_ACTIONS_PLAN.md#阶段-10--合并类操作与冲突状态)
 
 ## 5. 验证范围
 

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/readme-header.gif" width="100%" alt="dsh-git-graph — Git Graph for DeepSeek Harness Web">
+  <img src="https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/readme-header.gif" width="100%" alt="WhitePlusMS dsh-git-graph showing Git history in the DeepSeek Harness Web sidebar">
 </p>
 
 <p align="center">
@@ -14,11 +14,11 @@
   <a href="README.zh.md">中文说明</a>
 </p>
 
-# dsh-git-graph
+# dsh-git-graph — A visual Git client for DeepSeek Harness
 
-**Current release: 1.0.3** · For DSH 0.2, install `@whiteplusms/dsh-git-graph@1.0.2`.
+**dsh-git-graph** by WhitePlusMS brings a Git commit graph to the right sidebar of DeepSeek Harness (DSH) Web. Follow branch history, compare commits, review files one at a time and switch between repositories and submodules.
 
-Open Git Graph in the right sidebar of DeepSeek Harness (DSH) Web to follow a branch, read the patch behind a commit, or pick up a file review where you left off. Once you finish a review, you can merge the whole feature branch into your current branch or cherry-pick just the commits you need. You can work directly with the repository on the DSH Host without sending a chat message or entering a model API key.
+Create or merge branches, cherry-pick or revert commits, pull and push changes, or save work in a stash. Viewing the graph requires no chat message or model API key.
 
 **Quick facts**
 
@@ -26,15 +26,15 @@ Open Git Graph in the right sidebar of DeepSeek Harness (DSH) Web to follow a br
 | --- | --- |
 | Plugin | `dsh-git-graph` in the DSH sidebar · [WhitePlusMS/dsh-git-graph](https://github.com/WhitePlusMS/dsh-git-graph) |
 | Install | npm package `@whiteplusms/dsh-git-graph` or the prebuilt [GitHub Release archive](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) |
-| Requires | DSH `0.3.0-rc.1` · Node.js `^24.22.3 \|\| >=26.13.1` · `dsh` CLI · pnpm · Git on the DSH Host |
-| Git access | The sidebar can change the selected repository when you run a Git action. The model’s `git_graph` tool reads history, references and working-tree status. |
+| Requires | [Check DSH and Node.js compatibility](#install-and-open) · `dsh` CLI · pnpm · Git on the DSH Host |
+| Git access | The sidebar can change the selected repository when you run a Git action. The model’s read-only `git_graph` tool shows history, references and working-tree status. |
 | Languages and license | English and Chinese UI · [MIT and third-party notices](LICENSE) |
 
 <p align="center">
   <a href="#features">Features</a> · <a href="#install-and-open">Install</a> · <a href="#git-operations">Git operations</a> · <a href="#keyboard-controls">Keyboard controls</a> · <a href="#faq">FAQ</a> · <a href="#scope">Scope</a> · <a href="#update-or-uninstall">Update or uninstall</a> · <a href="#documentation">Docs</a>
 </p>
 
-![From the DSH workspace to the time-labels commit and the changed return line in format.ts](docs/screenshots/1.0.0/en/commit-diff.gif)
+![Opening a commit on time-labels in the DSH Git graph and inspecting the return value diff in format.ts](docs/screenshots/1.0.0/en/commit-diff.gif)
 
 ---
 
@@ -48,14 +48,23 @@ Open Git Graph in the right sidebar of DeepSeek Harness (DSH) Web to follow a br
 
 ## Install and open
 
-You need DSH `0.3.0-rc.1`, Node.js `^24.22.3 || >=26.13.1`, the `dsh` CLI, pnpm, and Git on the DSH Host. Install the scoped npm package in the Web profile, then start DSH:
+Run `dsh --version` first. Use the full package name including `@whiteplusms/`. The unscoped npm package belongs to a different project.
+
+| DSH version | Plugin version | Node.js requirement |
+| --- | --- | --- |
+| `0.3.0-rc.1` | From `1.0.3`, including the `1.0.4` source in this repository | `^24.22.3 \|\| >=26.13.1` |
+| `>=0.2.2-rc.1 <0.3.0` (0.2 series) | `1.0.2` | `>=24.9.0` |
+
+Install Git and pnpm on the DSH Host. For DSH `0.3.0-rc.1`, install the [npm package](https://www.npmjs.com/package/@whiteplusms/dsh-git-graph) and start DSH Web.
 
 ```sh
 dsh plugin --profile web add @whiteplusms/dsh-git-graph
 dsh web
 ```
 
-You can also install the prebuilt **dsh-git-graph.tgz** from [GitHub Releases](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest). Paste the download URL into the DSH plugin installer, or pass it to the CLI:
+For the 0.2 series in the table, run `dsh plugin --profile web add @whiteplusms/dsh-git-graph@1.0.2`. Keep the version pin when reinstalling.
+
+For DSH `0.3.0-rc.1`, you can also install the prebuilt **dsh-git-graph.tgz** from [GitHub Releases](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest). Paste the download URL into the DSH plugin installer, or pass it to the CLI:
 
 ```sh
 dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
@@ -70,7 +79,7 @@ The repository name in the toolbar opens **Switch repository**. Choose the main 
 - For a workspace that contains several repositories, set **Scan depth** and click **Scan repositories**. The scan stops when it reaches a worktree root. If the workspace is already inside a repository, add independent repositories nested within it by path.
 - If you know the location, enter its workspace-relative root in **Repository path** and click **Add repository**. In the example, the paths distinguish `api/atlas` from `web/atlas`. Removing an entry hides it from the picker and later scans. Add its path again to restore it, or use **Restore main repository** for the main entry.
 
-![Switch repository showing Scan depth 2, Scan repositories, api/atlas and web/atlas](docs/screenshots/1.0.0/en/repositories.png)
+![Scanning a Git workspace and distinguishing api/atlas from web/atlas in the repository picker](docs/screenshots/1.0.0/en/repositories.png)
 
 Open **Branches** and click a branch to focus its history and locate its tip. **Focus and locate** leaves HEAD and the files on disk in place. To work on another local branch, right-click its label and choose **Check out branch**, or double-click its graph label. For a remote-tracking label, **Check out tracking branch** opens a dialog to create a tracking branch or explicitly use an existing local branch.
 
@@ -105,7 +114,9 @@ The following commands run when **you** choose them in the sidebar. The model-fa
 
 **Stash.** Right-click **Uncommitted changes → Stash uncommitted changes…**. Add a message if helpful and select **Include Untracked** to save new files too. Click the saved stash in the graph to expand its changed files beneath the row. Click a file to read its diff. Once you’ve checked the contents, right-click the stash and choose **Apply Stash…** to restore changes and keep the entry, or **Pop Stash…** to remove it after a successful restore. **Reinstate Index** also attempts to restore what was staged. A conflicted pop keeps the stash. The menu also offers **Create Branch from Stash…** and **Drop Stash…**.
 
-**Tags.** Right-click the commit and select **Create Tag…**. A lightweight tag names the revision and is always unsigned. An annotated tag also stores a message. The sidebar creates annotated tags unsigned by default. Set `gitgraph.signTags=true` to sign them with the repository’s Git signing identity. With signing off, the sidebar passes `--no-sign`, which takes precedence over `tag.gpgSign=true`. Creation defaults to local, with a separate confirmation for an existing name. If you select a remote, the plugin creates and verifies the local tag before pushing. A failed push leaves it available locally. Right-click a tag label for **Push Tag…** or **Create Archive…** to download that revision as ZIP or TAR. The same menu provides details for annotated tags, deletion and name copying.
+In repositories using `reftable` for refs, you can apply a stash or copy its name or hash. Use Git directly to pop or drop a stash or create a branch from it. The sidebar hides those three actions.
+
+**Tags.** Right-click the commit and select **Create Tag…**. A lightweight tag names the revision and is always unsigned. An annotated tag also stores a message. The sidebar creates annotated tags unsigned by default. Set `gitgraph.signTags=true` to sign them with the repository’s Git signing identity. With signing off, the sidebar passes `--no-sign`, which takes precedence over `tag.gpgSign=true`. Creation defaults to local, with a separate confirmation for an existing name. If you select a remote, the plugin creates and verifies the local tag before pushing. A failed push leaves it available locally. Right-click a tag label for **Push Tag…** or **Create Archive…** to download that revision as ZIP or TAR. Each archive is limited to 8 MiB. The Host service can generate up to two archives at a time. The same menu provides details for annotated tags, deletion and name copying.
 
 <details>
 <summary>Advanced options for the Tag dialog</summary>
@@ -145,19 +156,59 @@ With focus inside Git Graph:
 
 ## FAQ
 
-**Why does DSH report `cannot resolve profile bundle` after I moved a local installation?**
+### Is there a plugin like VS Code Git Graph for DeepSeek Harness?
+
+Yes. [Install](#install-and-open) `@whiteplusms/dsh-git-graph` and open the right sidebar in DSH Web. Click a commit to inspect its changes.
+
+### How do I view Git history for a branch?
+
+Select a branch under **Branches** to focus the graph on its history without checking it out. [Choose a repository and branch](#choose-a-repository)
+
+### How do I compare two Git commits?
+
+Click the base, then Ctrl-click the target (Cmd-click on macOS). Open a file for a side-by-side or single-column diff. [Compare and review](#compare-and-review)
+
+### How do I switch, create or merge branches?
+
+Double-click a local branch label to check it out. Right-click a commit to create a branch. To merge, check out the receiving branch, then right-click the source and choose **Merge into current branch…**. [Git operations](#git-operations)
+
+### Can I fetch, pull and push in DSH?
+
+Yes. Fetch from the toolbar, pull from a remote-tracking branch or push from a local branch using its context menu. [Remote actions](#git-operations)
+
+### How do I work with multiple Git repositories?
+
+Click the repository name to scan the workspace or add a path. The graph and Git actions follow the selected repository. [Choose a repository](#choose-a-repository)
+
+### Does Git Graph support Git submodules?
+
+Yes. Select an initialized submodule in the [repository picker](#choose-a-repository). For a disabled submodule, initialize it first and refresh.
+
+### How do I save and restore changes with Git stash?
+
+Right-click **Uncommitted changes** to save a stash. Apply it to keep the entry. With the default `files` ref storage, you can also pop it to remove the entry after a successful restore. [Stash actions](#git-operations)
+
+### Do I need a model API key to view Git history?
+
+No. The sidebar uses Git directly on the DSH Host.
+
+### Can an AI model change my repository through Git Graph?
+
+The plugin’s `git_graph` tool only reads Git data. Actions you run in the sidebar can change the local repository or a remote. [Git operations](#git-operations)
+
+### Which plugin version should I install?
+
+Support for DSH `0.3.0-rc.1` starts with plugin 1.0.3. Check the [latest GitHub release](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) or run `npm view @whiteplusms/dsh-git-graph version`. The source tree may be ahead of published packages. For DSH 0.2, check the [compatibility table and pinned command](#install-and-open).
+
+### Why does DSH report `cannot resolve profile bundle` after I moved a local installation?
 
 Stop that Web profile and reinstall the scoped npm package or the Release archive in the same profile. Restart DSH Web so it loads the installed bundle. [Installation commands](#install-and-open)
 
-**Can the model change my repository? Do I need an API key to use the graph?**
-
-The model’s `git_graph` tool is read-only. The sidebar works directly with Git, without a model API key or chat message. Choosing an action such as **Check out branch** or **Push Branch…** in the sidebar can change the local branch or the remote.
-
-**Where did my file review go?**
+### Where did my file review go?
 
 Reopen the same repository and commit, or the same base → target comparison, in the browser where you started. Pending filenames are bold. Reviewing the last file or selecting **End review** clears that review’s progress.
 
-**Why don’t I see a teammate’s new commits after clicking Refresh?**
+### Why don’t I see a teammate’s new commits after clicking Refresh?
 
 **Refresh** rereads the local repository. Click **Fetch from Remote(s)** to retrieve new remote references. If you also want the changes on your checked-out branch, use **Pull into current branch…** on the remote-tracking branch.
 
@@ -174,6 +225,10 @@ To uninstall, stop that profile, remove the package, then restart DSH Web:
 ```sh
 dsh plugin --profile web remove @whiteplusms/dsh-git-graph
 ```
+
+## Documentation
+
+[Changelog](CHANGELOG.md) · [Glossary](GLOSSARY.md) · [AI reading guide](llms.txt) · [Development and packaging (Chinese)](docs/DEVELOPMENT.md) · [Report an issue](https://github.com/WhitePlusMS/dsh-git-graph/issues)
 
 ---
 

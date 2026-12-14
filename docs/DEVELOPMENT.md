@@ -2,7 +2,7 @@
 
 [使用说明](../README.zh.md) · [English README](../README.md)
 
-版本 1.0.3 对应 DSH 0.3.0-rc.1 和 Cordis 4.2，Node.js 版本要求为 `^24.22.3 || >=26.13.1`。CI 使用 Node.js 24.24.0 与 pnpm 11.22.0。
+当前开发版本对应 DSH 0.3.0-rc.1 和 Cordis 4.2，Node.js 版本要求为 `^24.22.3 || >=26.13.1`。CI 使用 Node.js 24.24.0 与 pnpm 11.22.0。
 
 ## 本地安装与自定义 profile
 
@@ -68,11 +68,11 @@ pnpm run build
 
 源码与 `lib/` 产物需要一起提交，供 GitHub 标签归档安装；不保留旧 DSH API 兼容分支。
 
-组合包行 ID、Host 导出名称、侧栏标题和插件元数据统一使用 `dsh-git-graph`，与 npm 包名一致。修改名称后须重新生成 `lib/`，再打包安装。
+npm 包名、Host 导出名和浏览器模块注册 ID 都是 `@whiteplusms/dsh-git-graph`。侧栏标题和插件列表显示短名 `dsh-git-graph`。修改注册名称后须重新生成 `lib/`，再打包安装。
 
 ## 发布 GitHub Release 成品包
 
-同步 `package.json` 版本、源码、`lib/` 和 `CHANGELOG.md` 后，将以 `release:` 开头的发布提交合入 `master`，例如 `release: publish dsh-git-graph v0.7.2`。也可在 GitHub Actions 网页手动运行 `Package release`。
+同步 `package.json` 版本、源码、`lib/` 和 `CHANGELOG.md` 后，将以 `release:` 开头的发布提交合入 `master`，例如 `release: <版本号>`。也可在 GitHub Actions 网页手动运行 `Package release`。
 
 `.github/workflows/release.yml` 先执行类型检查和测试，通过后运行 `pnpm pack`，成功后以本次提交创建对应版本标签与 Release，附带含 `lib/` 的版本化 `.tgz`、供市场跟随最新版本的固定名 `dsh-git-graph.tgz` 和 `SHA256SUMS.txt`；发布说明取自 `CHANGELOG.md` 的当前版本。普通提交不会发布，已发布版本不会被覆盖。检查 Actions 成功且附件可下载后，再用 README 中的地址安装。该过程不自动完成市场目录收录。
 
@@ -88,14 +88,15 @@ pnpm run build
 ```powershell
 node scripts/build.mjs      # 客户端 bundle 的注册 id 由 package.json 的 name 派生
 npm pack --dry-run          # 确认 cordis.patch.yml、lib/、locale/ 都在包内，且体积远小于 1 MiB
-npm publish --access public # 首次发布；需要先 npm login
 ```
 
 后续版本跟随 Release 一起发：把版本号同步到 `package.json`、`CHANGELOG.md` 与 `lib/`，在 `release.yml` 的 `package` 任务末尾由 CI 执行 `npm publish`（需要在仓库 Secrets 中配置 `NPM_TOKEN`）。npm 上已发布的版本号不可复用，重发前先提升版本号。
 
-如果 GitHub Release 已成功但 npm 步骤失败，可以重跑原提交。工作流先核对现有 Release 的标签提交、两份安装包和 SHA256 清单，确认一致后继续 npm 步骤。
+未配置 `NPM_TOKEN` 时，工作流会跳过 npm 发布。请下载并校验 GitHub Release 的版本化附件，再使用已登录的发布账号执行 `npm publish ./dsh-git-graph-<版本号>.tgz --access public`。用 `npm view @whiteplusms/dsh-git-graph@latest version` 和 `npm pack @whiteplusms/dsh-git-graph@<版本号> --ignore-scripts` 核对版本及下载内容。
 
-## Git 数据与路径处理
+如果已配置令牌且 GitHub Release 已成功，但 npm 步骤失败，可以重跑原提交。工作流先核对现有 Release 的标签提交、两份安装包和 SHA256 清单，确认一致后继续 npm 步骤。
+
+## 同版本重建
 
 同版本重建可以手动运行 `Package release` 并选择 `rebuild`，也可用 `rebuild:` 开头的提交触发。GitHub 预发布标签为 `v<版本>-build.<提交前 12 位>`，包内版本保持原值。按该发布页的明确地址安装并重启 DSH。市场的 `latest/download` 链接继续指向正式版本。
 
@@ -105,7 +106,15 @@ Host 通过固定、不经过 shell 的 subprocess 参数读取 Git 数据，采
 
 `readFileDiff` 接收 `hash`、仓库相对 `path` 及可选 `baseHash`。明确基准时比较两端树，不使用 merge-base；未指定时比较目标与首父提交，根提交比较空树。两端变更列表决定文件状态和重命名前后的路径，即使目标最后一次提交未修改该文件也能读取范围 Diff。`readFile` 只接收 `hash` / `path`，单文件上限为 1 MiB；新增、删除、重命名读取各自存在的一端，空文件、二进制和超限分别展示。
 
-浏览器通过 `repositories` 发现当前会话所在的 Git 仓库和索引中直接记录的 gitlink。声明在 `.gitmodules` 中且尚未初始化的子模块仍会置灰显示。未声明的 gitlink 只有在本地存在同路径的独立 Git 工作树时才会列出。侧栏读请求用 `{ repository, input }` 指定仓库和业务参数，只需要仓库身份的请求用 `{ repository }`。其中 `null` 表示会话所在仓库，字符串是 Host 返回的 gitlink 相对路径。Host 每次读取都核对所选路径仍在当前仓库索引中，并且指向该路径自己的 Git 工作树。文件 `path` 相对于本次选中的仓库。打开侧栏和手动刷新时重新发现，切换仓库时取消旧视图的请求。普通单仓库继续使用顶栏路径显示。
+侧栏通过 `repositories` 获取会话主仓库、子模块及工作区内的其他仓库。未初始化的子模块置灰。刷新或重新打开侧栏时重新发现仓库，切换仓库时取消旧视图的请求。
+
+侧栏读取时传入 `{ repository, input }`，无需业务参数时只传 `{ repository }`。文件 `path` 相对于选中仓库。请直接使用 Host 返回的仓库标识。
+
+| `repository` | Host 如何定位仓库 |
+| --- | --- |
+| `null` | 使用当前会话工作目录。 |
+| `sub:modules/api` | 相对于主仓库根目录，核对索引中的 gitlink 和子模块工作树。 |
+| `ws:services/api` | 相对于会话工作区，核对路径位于工作区内且指向独立的工作树根目录。 |
 
 图快照的 `path` 为 Git 工作树根目录，`branches` 与 `searchTruncated` 为必填字段；显示设置和头像缓存使用这一仓库身份。搜索多取一条判断是否达到 2000 条扫描预算；即使匹配为空，截断仍会明确呈现。文件请求必须使用仓库相对路径；绝对路径和仓库外路径被拒绝。非 Git 目录和无提交仓库有独立空状态；无提交仓库仍可查看暂存文件。
 
@@ -118,10 +127,10 @@ Host 按 Git 共享目录协调侧栏写入。关联 worktree 共享分支和 Ta
 ```text
 git_graph({
   path?: string,          // 仓库目录，默认当前会话工作区
-  max_commits?: number,   // 1..500，默认 100
+  max_commits?: number,   // 1..2000 的整数，默认 100
   all?: boolean,          // 包含所有可达 refs，默认 true
   first_parent?: boolean, // 只跟随首父提交，默认 false
-  glob?: string[],        // 本地 / 远端分支名 glob（OR），最多 64 项
+  glob?: string[],        // 分支名通配符（OR），最多 64 项，有效过滤条件优先于 all
   search?: string,        // Hash、主题、作者、邮箱、引用名、日期；扫描上限 2000
   sort?: string           // date、author-date、topological，默认 date
 })

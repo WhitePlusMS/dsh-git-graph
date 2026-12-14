@@ -1,5 +1,7 @@
 # dsh-git-graph —— 为 DeepSeek Harness Web 打造独立的 Git Graph 会话视图插件
 
+> **历史资料**　本文记录v0.0.2 的社区案例。当前功能、权限和安装方式请参阅[使用说明](../README.zh.md)，各版本变更见[版本记录](../CHANGELOG.md)。
+
 ## 场景/行业
 
 开发者工具 / 插件开发 —— 给 DeepSeek Harness 的 Web 界面补上一个独立的 **Git Graph 视图**（在 Chat、Trajectory 之外新增一个 Tab），交互设计参考开源项目 [vscode-git-graph](https://github.com/mhutchie/vscode-git-graph) 的成熟体验，将其移植为 dsh 插件，属于"插件开发 + 前端会话视图"方向。
