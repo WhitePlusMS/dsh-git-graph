@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://awesome-dsh-plugin.com"><img src="https://awesome-dsh-plugin.com/badge.svg" alt="Listed in Awesome DSH Plugin"></a>
   <a href="https://github.com/WhitePlusMS/dsh-git-graph/releases/latest"><img src="https://img.shields.io/github/v/release/WhitePlusMS/dsh-git-graph?display_name=tag" alt="Latest GitHub Release"></a>
-  <a href="package.json"><img src="https://img.shields.io/badge/DSH-0.3.0--rc.1-blue" alt="支持的 DSH 版本范围"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/DSH-0.2.x%20%7C%200.3.x-blue" alt="支持的 DSH 版本范围"></a>
   <a href="https://github.com/WhitePlusMS/dsh-git-graph/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhitePlusMS/dsh-git-graph/release.yml?branch=master&amp;label=build" alt="Build and test status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/WhitePlusMS/dsh-git-graph" alt="License"></a>
 </p>
@@ -50,21 +50,16 @@ WhitePlusMS 开发的 **dsh-git-graph** 把 Git 提交图放在 DeepSeek Harness
 
 先运行 `dsh --version`。安装时请使用带 `@whiteplusms/` 的完整包名，同名的无作用域包属于另一个项目。
 
-| DSH 版本 | 插件版本 | Node.js 要求 |
-| --- | --- | --- |
-| `0.3.0-rc.1` | `1.0.3` 起，含本仓库的 `1.0.4` 源码 | `^24.22.3 \|\| >=26.13.1` |
-| `>=0.2.2-rc.1 <0.3.0`（0.2 系列） | `1.0.2` | `>=24.9.0` |
-
-在 DSH Host 上安装 Git 和 pnpm。使用 DSH `0.3.0-rc.1` 时，运行以下命令安装 [npm 包](https://www.npmjs.com/package/@whiteplusms/dsh-git-graph) 并启动 Web。
+从 Git Graph `1.0.5` 起，DSH `0.2.0-rc.1` 起的 0.2 系列和 0.3 系列使用同一个插件包。请在 DSH 主机上安装 Git 和 pnpm，先停止正在运行的 Web 服务，再执行下面的命令。
 
 ```sh
 dsh plugin --profile web add @whiteplusms/dsh-git-graph
 dsh web
 ```
 
-使用表中 0.2 系列版本时，请固定安装 `dsh plugin --profile web add @whiteplusms/dsh-git-graph@1.0.2`，升级时也要保留版本号。
+运行 `dsh plugin --profile web list @whiteplusms/dsh-git-graph` 可查看实际安装版本。Git Graph 要求 Node.js ≥24.9.0，同时需要满足 DSH 自身的要求。例如 DSH 0.3.0-rc.1 要求 `^24.22.3 || >=26.13.1`。
 
-使用 DSH `0.3.0-rc.1` 时，也可以安装 [GitHub Releases](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) 里的成品包 **dsh-git-graph.tgz**。把下载地址粘贴到 DSH 插件安装页，或在终端执行：
+若 pnpm 暂缓选用刚发布的版本，可直接安装 [GitHub Releases](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) 里的成品包 **dsh-git-graph.tgz**。把下载地址粘贴到 DSH 插件安装页，或在终端执行：
 
 ```sh
 dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
@@ -198,7 +193,7 @@ dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releas
 
 ### 我该安装哪个版本？
 
-DSH `0.3.0-rc.1` 从插件 1.0.3 开始受支持。请以 [GitHub 正式版](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) 或 `npm view @whiteplusms/dsh-git-graph version` 为准，源码版本可能领先。使用 DSH 0.2 系列时，请核对[兼容范围与安装命令](#安装并打开)。
+Git Graph 1.0.3 和 1.0.4 仅支持 DSH 0.3.0-rc.1。两条 DSH 版本线从 Git Graph 1.0.5 起可[使用同一条安装命令](#安装并打开)。可查看 [GitHub 正式版](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) 或运行 `npm view @whiteplusms/dsh-git-graph version` 核对发布版本。
 
 ### 移动本地安装目录后，为什么 DSH 提示 `cannot resolve profile bundle`？
 

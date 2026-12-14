@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://awesome-dsh-plugin.com"><img src="https://awesome-dsh-plugin.com/badge.svg" alt="Listed in Awesome DSH Plugin"></a>
   <a href="https://github.com/WhitePlusMS/dsh-git-graph/releases/latest"><img src="https://img.shields.io/github/v/release/WhitePlusMS/dsh-git-graph?display_name=tag" alt="Latest GitHub Release"></a>
-  <a href="package.json"><img src="https://img.shields.io/badge/DSH-0.3.0--rc.1-blue" alt="Supported DSH versions"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/DSH-0.2.x%20%7C%200.3.x-blue" alt="Supported DSH versions"></a>
   <a href="https://github.com/WhitePlusMS/dsh-git-graph/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhitePlusMS/dsh-git-graph/release.yml?branch=master&amp;label=build" alt="Build and test status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/WhitePlusMS/dsh-git-graph" alt="License"></a>
 </p>
@@ -50,21 +50,16 @@ Create or merge branches, cherry-pick or revert commits, pull and push changes, 
 
 Run `dsh --version` first. Use the full package name including `@whiteplusms/`. The unscoped npm package belongs to a different project.
 
-| DSH version | Plugin version | Node.js requirement |
-| --- | --- | --- |
-| `0.3.0-rc.1` | From `1.0.3`, including the `1.0.4` source in this repository | `^24.22.3 \|\| >=26.13.1` |
-| `>=0.2.2-rc.1 <0.3.0` (0.2 series) | `1.0.2` | `>=24.9.0` |
-
-Install Git and pnpm on the DSH Host. For DSH `0.3.0-rc.1`, install the [npm package](https://www.npmjs.com/package/@whiteplusms/dsh-git-graph) and start DSH Web.
+Git Graph `1.0.5` supports DSH 0.2 starting at `0.2.0-rc.1` and DSH 0.3 with the same package. Install Git and pnpm on the DSH Host and stop any running Web profile before running these commands.
 
 ```sh
 dsh plugin --profile web add @whiteplusms/dsh-git-graph
 dsh web
 ```
 
-For the 0.2 series in the table, run `dsh plugin --profile web add @whiteplusms/dsh-git-graph@1.0.2`. Keep the version pin when reinstalling.
+Check the installed version with `dsh plugin --profile web list @whiteplusms/dsh-git-graph`. Use Node.js 24.9.0 or later and meet the requirements of your DSH release. For example, DSH 0.3.0-rc.1 requires `^24.22.3 || >=26.13.1`.
 
-For DSH `0.3.0-rc.1`, you can also install the prebuilt **dsh-git-graph.tgz** from [GitHub Releases](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest). Paste the download URL into the DSH plugin installer, or pass it to the CLI:
+If pnpm delays a new release, install the prebuilt **dsh-git-graph.tgz** from [GitHub Releases](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest). Paste the download URL into the DSH plugin installer, or pass it to the CLI:
 
 ```sh
 dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
@@ -198,7 +193,7 @@ The plugin’s `git_graph` tool only reads Git data. Actions you run in the side
 
 ### Which plugin version should I install?
 
-Support for DSH `0.3.0-rc.1` starts with plugin 1.0.3. Check the [latest GitHub release](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) or run `npm view @whiteplusms/dsh-git-graph version`. The source tree may be ahead of published packages. For DSH 0.2, check the [compatibility table and pinned command](#install-and-open).
+Git Graph 1.0.3 and 1.0.4 only support DSH 0.3.0-rc.1. Starting with 1.0.5, [one install command](#install-and-open) covers both supported series. Check the [latest GitHub release](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) or run `npm view @whiteplusms/dsh-git-graph version`.
 
 ### Why does DSH report `cannot resolve profile bundle` after I moved a local installation?
 

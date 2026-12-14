@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.5 — 2026-12-14
+
+- 从 DSH 0.2.0-rc.1 到 0.3 系列共用同一份插件包与安装命令。恢复宿主依赖兼容范围，保留现有 Git 操作和模型只读权限。
+- Git Graph now supports DSH 0.2 starting at 0.2.0-rc.1 and DSH 0.3 in one package. Git operations and read-only model access are unchanged.
+
 ## 1.0.4 — 2026-12-14
 
 - 修正中英文插件简介和侧栏入口。用户可在侧栏执行 Git 操作，模型的 `git_graph` 工具保持只读。
@@ -9,7 +14,7 @@
 
 ## 1.0.3 — 2026-12-14
 
-- 适配 DSH 0.3.0-rc.1 与 Cordis 4.2，同步 Node.js 运行要求。使用 DSH 0.2 系列的用户请保留插件 1.0.2。
+- 适配 DSH 0.3.0-rc.1 与 Cordis 4.2，同步 Node.js 运行要求。该版仅支持 DSH 0.3.0-rc.1。
 
 ## 1.0.2 — 2026-12-08
 

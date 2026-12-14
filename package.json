@@ -1,6 +1,6 @@
 {
   "name": "@whiteplusms/dsh-git-graph",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Git Graph for DeepSeek Harness (DSH) Web. Explore commit history, compare diffs, review code, manage branches and switch repositories. Fetch, pull, push, merge, cherry-pick and stash from the sidebar.",
   "icon": "./icon.svg",
   "type": "module",
@@ -44,8 +44,8 @@
     "git-tag"
   ],
   "engines": {
-    "dsh": "0.3.0-rc.1",
-    "node": "^24.22.3 || >=26.13.1"
+    "dsh": ">=0.2.0-rc.1 <0.4.0-0",
+    "node": ">=24.9.0"
   },
   "exports": {
     ".": {
@@ -96,20 +96,20 @@
     "zod": "^4.4.3"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.2.0",
-    "@deepseek-ai/dsh-agent": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-api-gateway": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-api-remotes": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-client-locale": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-renderer": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-session": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-sidebar-right": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-slots": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-session": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-subprocess": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1",
+    "@deepseek-ai/cordis": "~4.0.4 || ~4.0.5-alpha.1 || ~4.0.6-alpha.1 || ~4.1.0 || ~4.2.0-alpha.1",
+    "@deepseek-ai/dsh-agent": "~0.2.0-rc.1 || ~0.2.1-alpha.1 || ~0.2.2-alpha.2 || ~0.2.3-alpha.1 || ~0.3.0-alpha.1",
+    "@deepseek-ai/dsh-api-gateway": "~0.2.0-rc.1 || ~0.2.1-alpha.1 || ~0.2.2-alpha.2 || ~0.2.3-alpha.1 || ~0.3.0-alpha.1",
+    "@deepseek-ai/dsh-api-remotes": "~0.2.0-rc.1 || ~0.2.1-alpha.1 || ~0.2.2-alpha.2 || ~0.2.3-alpha.1 || ~0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-locale": "~0.2.0-rc.1 || ~0.2.1-alpha.1 || ~0.2.2-alpha.2 || ~0.2.3-alpha.1 || ~0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-renderer": "~0.2.0-rc.1 || ~0.2.1-alpha.1 || ~0.2.2-alpha.2 || ~0.2.3-alpha.1 || ~0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-session": "~0.2.0-rc.1 || ~0.2.1-alpha.1 || ~0.2.2-alpha.2 || ~0.2.3-alpha.1 || ~0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-sidebar-right": "~0.2.0-rc.1 || ~0.2.1-alpha.1 || ~0.2.2-alpha.2 || ~0.2.3-alpha.1 || ~0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-slots": "~0.2.0-rc.1 || ~0.2.1-alpha.1 || ~0.2.2-alpha.2 || ~0.2.3-alpha.1 || ~0.3.0-alpha.1",
+    "@deepseek-ai/dsh-session": "~0.2.0-rc.1 || ~0.2.1-alpha.1 || ~0.2.2-alpha.2 || ~0.2.3-alpha.1 || ~0.3.0-alpha.1",
+    "@deepseek-ai/dsh-subprocess": "~0.2.0-rc.1 || ~0.2.1-alpha.1 || ~0.2.2-alpha.2 || ~0.2.3-alpha.1 || ~0.3.0-alpha.1",
+    "@deepseek-ai/dsh-system-prompt": "~0.2.0-rc.1 || ~0.2.1-alpha.1 || ~0.2.2-alpha.2 || ~0.2.3-alpha.1 || ~0.3.0-alpha.1",
+    "@deepseek-ai/dsh-tools": "~0.2.0-rc.1 || ~0.2.1-alpha.1 || ~0.2.2-alpha.2 || ~0.2.3-alpha.1 || ~0.3.0-alpha.1",
+    "@deepseek-ai/dsh-typert-protocol": "~0.2.0-rc.1 || ~0.2.1-alpha.1 || ~0.2.2-alpha.2 || ~0.2.3-alpha.1 || ~0.3.0-alpha.1",
     "react": "^18.2.0"
   },
   "devDependencies": {
@@ -133,6 +133,7 @@
     "jsdom": "^31.0.1",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
+    "semver": "7.7.3",
     "typescript": "^5.8.0",
     "vitest": "^3.2.0"
   },

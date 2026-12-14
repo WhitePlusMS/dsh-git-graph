@@ -2,7 +2,9 @@
 
 [使用说明](../README.zh.md) · [English README](../README.md)
 
-当前开发版本对应 DSH 0.3.0-rc.1 和 Cordis 4.2，Node.js 版本要求为 `^24.22.3 || >=26.13.1`。CI 使用 Node.js 24.24.0 与 pnpm 11.22.0。
+构建使用 DSH 0.3.0-rc.1 和 Cordis 4.2，CI 使用 Node.js 24.24.0 与 pnpm 11.22.0。运行时从 DSH 0.2.0-rc.1 到 0.3 系列共用一份产物。Node.js 至少 24.9.0，且须符合所用 DSH 要求。
+
+升级 SDK 时只固定开发依赖。旧 DSH 校验 SDK peer，新 DSH 优先校验 `engines.dsh` 并计入预发布版。普通 semver 对不同补丁版本的预发布包需要分别列出范围。修改声明后运行 `node scripts/verify-package.mjs`，并在各目标版本的隔离 Web 配置中验证同一份归档。
 
 ## 本地安装与自定义 profile
 
