@@ -1,3 +1,7 @@
+import {Actions, Manage, Sync, WorkspaceDialog, SpaceSelect, BlameButton, Pictures, type Panel} from './Workspace.tsx'
+import type {SpaceMode} from '../workspace-contract.ts'
+import type { WorkspaceRequest, WorkspaceResult } from '../workspace-contract.ts'
+import { SettingsPanel } from './SettingsPanel.tsx'
 import type { GitGraphStashTarget, GitGraphFetchBranchTarget, GitGraphPullTarget, GitGraphRemoteAction, GitGraphRemoteSettings } from '../domain.ts'
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent as ReactFormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type UIEvent as ReactUIEvent } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
@@ -18,7 +22,7 @@ import { IssueContext } from './IssueLink.tsx'
 import { IssueSettings } from './IssueSettings.tsx'
 import { compileIssueRule, useIssueRules } from './issue-linking.ts'
 import { MessageText, RichMessage } from './RichMessage.tsx'
-import { highlightedLine, syntaxLanguage } from './highlight.tsx'
+import { DiffBody } from './DiffBody.tsx'
 import { css } from './styles.ts'
 import { FetchIcon, RemoteDialog, RemoteFeedback, RemoteSettings, useRemoteSettings, type MergeForm, type ReplayForm, type StashForm } from './RemoteSettings.tsx'
 import { NS, type GitGraphTranslate } from './locales.ts'
@@ -29,6 +33,7 @@ interface GitGraphReaders {
   readonly readCommit: (request: { hash: string; relationsOnly?: boolean }, signal: AbortSignal) => Promise<RemoteResult<GitGraphCommitDetails>>
   readonly readFile: (request: GitGraphFileRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphFileContent>>
   readonly readFileDiff: (request: GitGraphFileDiffRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphFileDiff>>
+  readonly watchRepository?: (signal: AbortSignal) => Promise<RemoteResult<number>>
   readonly readWorkingTree: (signal: AbortSignal) => Promise<RemoteResult<GitGraphWorkingTreeChanges>>
   readonly readWorkingTreeFile: (request: GitGraphWorkingTreeFileRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphFileDiff>>
   readonly compare: (request: GitGraphCompareRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphCompareResult>>
@@ -36,6 +41,7 @@ interface GitGraphReaders {
   readonly checkout: (request: GitGraphCheckoutRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphCheckoutResult>>
   readonly checkoutCommit?: (request: GitGraphCommitTarget, signal: AbortSignal) => Promise<RemoteResult<GitGraphCommitTarget>>
   readonly remoteOperation?: (request: GitGraphRemoteAction, signal: AbortSignal) => Promise<RemoteResult<GitGraphRemoteSettings>>
+  readonly workspace?: (request: WorkspaceRequest, signal: AbortSignal) => Promise<RemoteResult<WorkspaceResult>>
   readonly trackingCheckout?: (request: GitGraphTrackingCheckoutRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphTrackingCheckoutResult>>
   readonly createBranch?: (request: GitGraphCreateBranchRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphCreateBranchResult>>
   readonly addTag?: (request: GitGraphAddTagRequest, signal: AbortSignal) => Promise<RemoteResult<GitGraphAddTagResult>>
@@ -499,9 +505,10 @@ function BranchContextMenu({ menu, canCheckout, canTrack, canRename, onFetchBran
   readonly onClose: (restoreFocus: boolean) => void
 }) {
   const t = useText()
+  const ws=useContext(Actions)
   const root = useRef<HTMLDivElement>(null)
   const firstItem = useRef<HTMLButtonElement>(null)
-  const estimatedHeight = 12 + (3 + (canCheckout ? 1 : 0) + (canTrack ? 1 : 0) + (canRename ? 1 : 0) + (onFetchBranch ? 1 : 0) + (onPushBranch ? 1 : 0) + (onPullBranch ? 1 : 0) + (onMerge ? 1 : 0)) * MENU_ITEM_HEIGHT
+  const estimatedHeight = 12 + (3 + Number(!!ws?.settings?.remotes.length) + Number(!!ws&&menu.branch.kind==='local'&&!menu.branch.isCurrent) + (canCheckout ? 1 : 0) + (canTrack ? 1 : 0) + (canRename ? 1 : 0) + (onFetchBranch ? 1 : 0) + (onPushBranch ? 1 : 0) + (onPullBranch ? 1 : 0) + (onMerge ? 1 : 0)) * MENU_ITEM_HEIGHT
   const [position, setPosition] = useState(() => floatingPoint(
     menu.point.x + 2, menu.point.y + 2, MENU_WIDTH, estimatedHeight))
 
@@ -594,6 +601,8 @@ function BranchContextMenu({ menu, canCheckout, canTrack, canRename, onFetchBran
         data-branch-action="fetch-local" disabled={checkoutPending} onClick={onFetchBranch}>{t('remote.fetchBranch')}</button>}
       {canRename && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
         data-branch-action="rename" disabled={checkoutPending} onClick={onRename}>{t('branch.rename')}</button>}
+      {ws&&menu.branch.kind==='local'&&!menu.branch.isCurrent&&<button role="menuitem" tabIndex={-1} className={css.contextMenuItem} data-branch-action="delete" disabled={checkoutPending} onClick={()=>{onClose(true);ws.open({action:'inspect',branch:menu.branch.name,hash:menu.branch.hash})}}>{t('ws.delete')}…</button>}
+      {!!ws?.settings?.remotes.length&&<button role="menuitem" tabIndex={-1} className={css.contextMenuItem} data-branch-action="pr" onClick={()=>{onClose(true);ws.open({action:'pr',branch:menu.branch.name})}}>{t('ws.pr')}…</button>}
       {onMerge && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
         data-branch-action="merge" disabled={checkoutPending} onClick={onMerge}>{t('remote.merge')}</button>}
       {onPullBranch && <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
@@ -896,11 +905,62 @@ function ReferenceMenu({ menu, label, items, kind, attributes, onClose }: {
 }
 
 /** Commands for a changed-file row; every operation uses this row's exact side. */
-function FileContextMenu({ menu, canOpenExternal, onDiff, onHistory, onCompareWorking, onOpenWorking, onOpenExternal, onCopyRelative, onCopyAbsolute, onClose }: {
+function FileTimeline({ file, read, close, locate }: {
+  readonly file: { path: string; hash: string }
+  readonly read: GitGraphReaders['read']
+  readonly close: () => void
+  readonly locate: (hash: string) => void
+}) {
+  const t = useText()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [limit, setLimit] = useState(50)
+  const [page, setPage] = useState<GitGraphSnapshot>()
+  const [error, setError] = useState<string>()
+  const [loading, setLoading] = useState(true)
+  useLayoutEffect(() => {
+    const el = dialog.current
+    el?.showModal()
+    return () => el?.close()
+  }, [])
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoading(true)
+    void read({ fileHistory: file, maxCommits: limit, all: false }, controller.signal).then(result => {
+      if (controller.signal.aborted) return
+      if (result.ok) setPage(result.value)
+      else setError(result.error.message)
+    }).catch((e: unknown) => {
+      if (!controller.signal.aborted) setError(String(e))
+    }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
+  }, [file, read, limit])
+  return <dialog ref={dialog} className={css.dialog} data-file-timeline aria-label={t('details.timeline')} onCancel={close}>
+    <div className={css.dialogTitle}>{t('details.timeline')}</div>
+    <div className={css.dialogBody}>
+      <code>{file.path} · {shortHash(file.hash)}</code>
+      {page?.commits.map(commit => <button key={commit.hash} type="button" data-timeline-hash={commit.hash}
+        onClick={() => { close(); locate(commit.hash) }}>
+        <strong>{commit.subject || t('common.noSubject')}</strong>
+        <span>{shortHash(commit.hash)} · {commit.author} · {formatDate(commit.date)}</span>
+      </button>)}
+      {loading && <div role="status">{t('details.loading')}</div>}
+      {error && <div role="alert">{error}</div>}
+      {page?.commits.length === 0 && <p>{t('details.historyEmpty')}</p>}
+      {page?.hasMore && (limit < MAX_COMMITS
+        ? <button className={css.linkButton} type="button" disabled={loading} onClick={() => setLimit(Math.min(limit + 50, MAX_COMMITS))}>{t('details.moreHistory')}</button>
+        : <span>{t('history.limit', { limit })}</span>)}
+    </div>
+    <div className={css.dialogActions}><button type="button" className={css.secondaryButton} onClick={close}>{t('common.close')}</button></div>
+  </dialog>
+}
+
+function FileContextMenu({ menu, canOpenExternal, onDiff, onHistory, onVersion, onTimeline, onCompareWorking, onOpenWorking, onOpenExternal, onCopyRelative, onCopyAbsolute, onClose }: {
   readonly menu: FileMenuState
   readonly canOpenExternal: boolean
   readonly onDiff: () => void
+  readonly onVersion:(action:'preview'|'blame')=>void
   readonly onHistory: () => void
+  readonly onTimeline: () => void
   readonly onCompareWorking: () => void
   readonly onOpenWorking: () => void
   readonly onOpenExternal: () => void
@@ -911,7 +971,8 @@ function FileContextMenu({ menu, canOpenExternal, onDiff, onHistory, onCompareWo
   const t = useText()
   const root = useRef<HTMLDivElement>(null)
   const firstItem = useRef<HTMLButtonElement>(null)
-  const itemCount = 6 + Number(canOpenExternal) + Number(menu.review !== undefined)
+  const versions=!!useContext(Actions)&&!!(menu.historyHash||menu.hash||menu.baseHash)
+  const itemCount = 6 + (versions?2:0) + Number(canOpenExternal) + Number(menu.review !== undefined)
   const [position, setPosition] = useState(() => floatingPoint(
     menu.point.x + 2, menu.point.y + 2, MENU_WIDTH + 48, 12 + itemCount * MENU_ITEM_HEIGHT))
 
@@ -974,6 +1035,9 @@ function FileContextMenu({ menu, canOpenExternal, onDiff, onHistory, onCompareWo
         data-file-action="diff" onClick={() => run(onDiff)}>{t('file.menu.diff')}</button>
       <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
         data-file-action="history" onClick={() => run(onHistory)}>{t('file.menu.history')}</button>
+      {versions&&(['blame','preview'] as const).map(action=><button key={action} type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem} data-file-action={action} onClick={()=>run(()=>onVersion(action))}>{t(action==='blame'?'ws.blame':'ws.restore')}</button>)}
+      <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
+        data-file-action="timeline" onClick={() => run(onTimeline)}>{t('details.timeline')}</button>
       <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
         data-file-action="compare-working" onClick={() => run(onCompareWorking)}>{t('file.menu.compareWorking')}</button>
       <button type="button" role="menuitem" tabIndex={-1} className={css.contextMenuItem}
@@ -1725,7 +1789,7 @@ function RefBadges({ refs, commitHash, currentBranch, remotes, combine, checkout
           && trackingActions?.canTrack(branch) === true ? branch : undefined
         const tagHandlers = ref.kind === 'tag' ? tagMenuHandlers(openTagMenu, ref.name, commitHash) : undefined
         return (
-          <span key={`${ref.kind}:${ref.name}`} className={css.ref} data-kind={ref.kind} data-combined={joined.length > 0} title={[ref.name, ...joined.map(remote => remote.name)].join('\n')}>
+          <span key={`${ref.kind}:${ref.name}`} className={css.ref} data-kind={ref.kind} data-current={ref.kind === 'head' && ref.name === currentBranch} data-combined={joined.length > 0} title={[ref.name, ...joined.map(remote => remote.name)].join('\n')}>
             <CopyButton value={ref.name} label={stashTarget ? t('stash.open', { selector: ref.name.replace(/^refs\//u, '') })
               : tagTarget ? t('tag.detailsAria', { name: ref.name })
               : checkoutTarget !== undefined ? t('branch.checkoutLabel', { name: ref.name }) : t('refs.copy', { name: ref.name })} className={css.refCopy}
@@ -1848,7 +1912,7 @@ interface GraphSvgProps {
 function GraphSvg({ layout, workingTreeChanged, selectedHash, metrics, onSelect, rowHeight, palette, onCommitMenu, onCompare }: GraphSvgProps) {
   const t = useText()
   const laneWidth = 16
-  const graphPadding = 16
+  const graphPadding = 20
   const graphWidth = graphDisplayWidth(layout.laneCount)
   const graphHeight = Math.max(rowHeight, metrics.total)
   const colours = palette === 'accessible' ? ['#0072b2', '#d55e00', '#009e73', '#cc79a7', '#e69f00', '#56b4e9'] : ['#0085d9', '#d9008f', '#00a86b', '#d98500', '#7b4bc4', '#e138e8', '#00a7a0', '#dc5b23', '#6f24d6', '#b38b00']
@@ -1909,6 +1973,7 @@ function GraphSvg({ layout, workingTreeChanged, selectedHash, metrics, onSelect,
             key={node.commit.hash}
             className={selected ? css.graphNodeSelected : css.graphNode}
             aria-current={node.commit.isHead}
+            aria-description={node.commit.isHead ? t('graph.head') : undefined}
             role="button"
             tabIndex={selected ? 0 : -1}
             data-commit-node={node.commit.hash}
@@ -1942,7 +2007,8 @@ function GraphSvg({ layout, workingTreeChanged, selectedHash, metrics, onSelect,
             }}
           >
             <circle className={css.graphHitArea} cx={x} cy={y} r={9} />
-            <circle cx={x} cy={y} r={selected ? 5.5 : 4} fill={node.commit.isHead ? 'var(--git-graph-bg)' : colour} stroke={node.commit.isHead ? colour : 'var(--git-graph-bg)'} />
+            {selected && <circle cx={x} cy={y} r={8} fill={colour} opacity={0.16} />}
+            <circle cx={x} cy={y} r={node.commit.isHead ? 6 : 5} fill={colour} stroke="var(--git-graph-bg)" />
           </g>
         )
       })}
@@ -2007,19 +2073,16 @@ function CommitRow({ commit, selected, tabbable, display, findActive, findCurren
         }
       }}>
       <span className={css.commitDescription}>
-        {/* The head dot and avatar stay centred beside the whole two-line body:
-            when the references wrap, the subject drops below them as one block. */}
-        <span className={css.commitLead}>
-          {commit.isHead && <span className={css.headDot} title={t('graph.head')} aria-label={t('graph.head')} />}
-          <Avatar email={commit.email} name={commit.author} avatar={avatar} />
-        </span>
         <span className={css.commitBody}>
           <RefBadges refs={visibleRefs} commitHash={commit.hash} currentBranch={currentBranch} remotes={remotes} combine={display.combineReferences} checkoutOnDoubleClick />
           <span className={findActive ? `${css.subject} ${css.findHighlight}` : css.subject} title={commit.subject}>{commit.subject ? <MessageText text={commit.subject} subject markdown={display.richText} /> : t('common.noSubject')}</span>
         </span>
       </span>
       {display.showDate && <span className={css.commitDate} title={`${t(display.dateSource === 'author' ? 'details.authorDate' : 'details.committerDate')} · ${formatDate(commitDate(commit, display.dateSource))}`}>{formatDateValue(commitDate(commit, display.dateSource), display.dateFormat)}</span>}
-      {display.showAuthor && <span className={css.commitAuthor} title={`${commit.author} <${commit.email}>`}>{commit.author}</span>}
+      {display.showAuthor && <span className={css.commitAuthor} title={`${commit.author} <${commit.email}>`}>
+        <Avatar email={commit.email} name={commit.author} avatar={avatar} />
+        <span>{commit.author}</span>
+      </span>}
       {display.showHash && <span className={`${css.hash} ${css.commitHash}`} title={commit.hash}>{shortHash(commit.hash)}</span>}
     </div>
   )
@@ -2067,7 +2130,7 @@ function pathSegments(path: string): string[] {
  * Group changed file paths into a directory tree (like vscode-git-graph).
  * Directory nodes collect nested folders; leaves carry the file change.
  */
-function buildFileTree(changes: readonly GitGraphFileChange[]): FileTreeNode[] {
+function buildFileTree(changes: readonly GitGraphFileChange[], filesFirst = false): FileTreeNode[] {
   interface Group { readonly children: Map<string, Group>; readonly files: Map<string, GitGraphFileChange> }
   const rootGroup: Group = { children: new Map(), files: new Map() }
   for (const change of changes) {
@@ -2104,10 +2167,12 @@ function buildFileTree(changes: readonly GitGraphFileChange[]): FileTreeNode[] {
     for (const [name, change] of [...group.files].sort(([a], [b]) => a.localeCompare(b))) {
       nodes.push({ kind: 'file', name, change })
     }
-    return nodes
+    return filesFirst ? nodes.sort((a, b) => Number(a.kind === 'folder') - Number(b.kind === 'folder')) : nodes
   }
   return build(rootGroup, '')
 }
+
+const FilePreview = createContext<{ path?: string | undefined; pendingOnly: boolean }>({ pendingOnly: false })
 
 /** A single changed-file row, shared by the tree leaves and the flat list. */
 function FileLeaf({ change, name, onOpenFile, scope, review }: {
@@ -2119,6 +2184,7 @@ function FileLeaf({ change, name, onOpenFile, scope, review }: {
 }) {
   const t = useText()
   const openFileMenu = useContext(FileMenuContext)
+  const { path, pendingOnly } = useContext(FilePreview)
   const textFile = change.additions !== null && change.additions !== undefined && change.deletions !== null && change.deletions !== undefined
   const showStats = textFile
   const reviewAction = review?.active === true ? {
@@ -2126,7 +2192,7 @@ function FileLeaf({ change, name, onOpenFile, scope, review }: {
     mark: (reviewed: boolean) => review.onToggle(change, reviewed),
   } : undefined
   const openDiff = () => {
-    reviewAction?.mark(true)
+    if (!pendingOnly) reviewAction?.mark(true)
     onOpenFile(change)
   }
   const menuScope: FileMenuScope = { ...(scope ?? { origin: 'commit' }), openDiff, review: reviewAction }
@@ -2137,6 +2203,7 @@ function FileLeaf({ change, name, onOpenFile, scope, review }: {
         className={css.fileRecord}
         title={t('file.openDiff', { path: change.newPath })}
         data-graph-file={change.newPath}
+        aria-current={path === change.newPath || undefined}
         data-file-review={reviewAction === undefined ? undefined : reviewAction.reviewed ? 'reviewed' : 'pending'}
         aria-description={reviewAction === undefined ? undefined : t(reviewAction.reviewed ? 'review.reviewed' : 'review.pending')}
         onClick={openDiff}
@@ -2173,14 +2240,13 @@ function FileLeaf({ change, name, onOpenFile, scope, review }: {
   )
 }
 
-function FileTree({ changes, onOpenFile, scope, review }: {
-  readonly changes: readonly GitGraphFileChange[]
+function FileTree({ nodes, onOpenFile, scope, review }: {
+  readonly nodes: readonly FileTreeNode[]
   readonly onOpenFile: (change: GitGraphFileChange) => void
   readonly scope?: FileMenuScope | undefined
   readonly review?: FileReviewState | undefined
 }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
-  const nodes = useMemo(() => buildFileTree(changes), [changes])
   const pendingFolders = useMemo(() => {
     const folders = new Set<string>()
     if (review?.active !== true) return folders
@@ -2264,12 +2330,13 @@ function FileChangesView({ changes, view, onOpenFile, scope, review }: {
   readonly scope?: FileMenuScope | undefined
   readonly review?: FileReviewState | undefined
 }) {
+  const nodes = useMemo(() => view === 'tree' ? buildFileTree(changes) : [], [changes, view])
   return view === 'tree'
-    ? <FileTree changes={changes} onOpenFile={onOpenFile} scope={scope} review={review} />
+    ? <FileTree nodes={nodes} onOpenFile={onOpenFile} scope={scope} review={review} />
     : <FlatFileList changes={changes} onOpenFile={onOpenFile} scope={scope} review={review} />
 }
 
-function FileReviewControls({ review }: { readonly review: FileReviewState }) {
+function FileReviewControls({ review, showStart = false }: { readonly review: FileReviewState; readonly showStart?: boolean }) {
   const t = useText()
   const label = t(review.active ? 'review.end' : 'review.start')
   return (
@@ -2283,6 +2350,7 @@ function FileReviewControls({ review }: { readonly review: FileReviewState }) {
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
           <path d="M7 4h7M7 8h7M7 12h7M2 4l1 1 2-2M2 8l1 1 2-2M2 12l1 1 2-2" />
         </svg>
+        {showStart && !review.active && label}
       </button>
       {review.storageUnavailable && <span className={css.fileReviewHint} role="status">
         {t('review.storageUnavailable')}
@@ -2291,14 +2359,12 @@ function FileReviewControls({ review }: { readonly review: FileReviewState }) {
   )
 }
 
-/** Mount the Git query only after the user opens the inline disclosure. */
+/** Mount the Git query only while the relations tab is open. */
 function CommitRelations({ hash, readCommit }: { readonly hash: string; readonly readCommit: GitGraphReaders['readCommit'] }) {
   const t = useText()
-  const [open, setOpen] = useState(false)
   const [inspection, setInspection] = useState<GitGraphCommitInspection>()
   const [failed, setFailed] = useState(false)
   useEffect(() => {
-    if (!open) return
     const controller = new AbortController()
     setFailed(false)
     setInspection(undefined)
@@ -2308,28 +2374,27 @@ function CommitRelations({ hash, readCommit }: { readonly hash: string; readonly
       else setFailed(true)
     }).catch(() => { if (!controller.signal.aborted) setFailed(true) })
     return () => controller.abort()
-  }, [hash, open, readCommit])
+  }, [hash, readCommit])
   const empty = inspection?.complete ? '—' : t('common.unknown')
-  return <details className={css.message} data-commit-relations onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>{t('reachability.aria')}</summary>
-    {open && (inspection === undefined
+  return inspection === undefined
       ? <div role="status">{t(failed ? 'reachability.unknown' : 'reachability.loading')}</div>
       : <dl className={css.detailsList}>
         <dt>{t('reachability.head')}</dt><dd>{inspection.head ? 'HEAD' : empty}</dd>
         <dt>{t('reachability.branch')}</dt><dd>{inspection.branches.join(', ') || empty}</dd>
         <dt>{t('reachability.tag')}</dt><dd>{inspection.tags.join(', ') || empty}</dd>
         <dt>{t('reachability.stash')}</dt><dd>{inspection.stashes.join(', ') || empty}</dd>
-      </dl>)}
-  </details>
+      </dl>
 }
 
-function CommitDetails({ commit, repository, readCommit, compareActive, onCompare, onOpenFile, onParentJump, onChildJump, children, parentState, childState, currentBranch, remotes, display, avatar, readRevision }: {
+function CommitDetails({ commit, repository, readCommit, compareActive, onCompare, onCollapse, readFile, readFileDiff, onParentJump, onChildJump, children, parentState, childState, currentBranch, remotes, display, avatar, readRevision }: {
   readonly commit: GitGraphCommit | undefined
   readonly repository: string
   readonly readCommit: GitGraphReaders['readCommit']
   readonly compareActive: boolean
   readonly onCompare: () => void
-  readonly onOpenFile: (hash: string, change: GitGraphFileChange) => void
+  readonly onCollapse: () => void
+  readonly readFile: GitGraphReaders['readFile']
+  readonly readFileDiff: GitGraphReaders['readFileDiff']
   readonly onParentJump: (hash: string) => void
   readonly onChildJump: (hash: string) => void
   readonly children: readonly string[]
@@ -2345,9 +2410,12 @@ function CommitDetails({ commit, repository, readCommit, compareActive, onCompar
   const [revision, setRevision] = useState(0)
   const [details, setDetails] = useState<GitGraphCommitDetails>()
   const [detailsError, setDetailsError] = useState<string>()
-  const [view, setView] = useState<FileListKind>('tree')
-  const review = useFileReview(repository, 'commit', commit?.parents[0] ?? '', commit?.hash ?? '',
-    details?.fileChanges ?? [])
+  const [tab, setTab] = useState<'files' | 'info' | 'relations'>('files')
+  const changes = details?.fileChanges
+  const totals = useMemo(() => changes?.reduce((sum, change) => ({
+    added: sum.added + (change.additions ?? 0),
+    removed: sum.removed + (change.deletions ?? 0),
+  }), { added: 0, removed: 0 }), [changes])
 
   useEffect(() => {
     setDetails(undefined)
@@ -2371,97 +2439,281 @@ function CommitDetails({ commit, repository, readCommit, compareActive, onCompar
     ? `${t(`signature.${details.signature.status}`)}${details.signature.signer ? ` · ${details.signature.signer}` : ''}`
     : t('details.unsigned')
 
+  const body = (details?.body ?? commit.body ?? '').trim()
+  const message = body.startsWith(commit.subject + '\n') ? body.slice(commit.subject.length).trim() : body
   return (
-    <aside className={css.detailsPanel} aria-label={t('details.aria')}>
-      <div className={css.detailsHeading}>
+    <aside className={css.detailsPanel} aria-label={t('details.aria')} data-commit-card>
+      <div className="gg-summary">
+        <div className={css.detailsHeading}>
+          {commit.refs.length > 0 && <RefBadges refs={commit.refs} commitHash={commit.hash} currentBranch={currentBranch} remotes={remotes} combine={display.combineReferences} />}
+          <span className="gg-short"><code>{shortHash(commit.hash)}</code><CopyButton value={commit.hash} label={t('common.copyHash')} iconOnly /></span>
+          <span className={css.detailsActions}>
+            <button type="button" className={css.secondaryButton} onClick={onCompare}>
+              {compareActive ? t('compare.close') : t('compare.open')}
+            </button>
+            <button type="button" className={css.iconButton} aria-label={t('details.collapse')} title={t('details.collapse')} onClick={onCollapse}>
+              <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 10 5-5 5 5" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
+            </button>
+          </span>
+        </div>
         <strong>{commit.subject ? <MessageText text={commit.subject} subject markdown={display.richText} /> : t('common.noSubject')}</strong>
-        <span className={css.detailsActions}>
-          <CopyButton value={commit.hash} label={t('common.copyHash')} />
-          <button type="button" className={css.secondaryButton} onClick={onCompare}>
-            {compareActive ? t('compare.close') : t('compare.open')}
-          </button>
-        </span>
+        <div className="gg-byline"><Avatar email={commit.email} name={commit.author} avatar={avatar} />
+          <span title={commit.email}>{commit.author}</span> · {formatDate(commit.date)}
+        </div>
+        {message && message !== commit.subject && <details className={css.message} data-provisional-body={details === undefined || undefined}>
+          <summary>{t('details.message')}</summary><RichMessage text={message} formatted={display.richText} />
+        </details>}
       </div>
-      <dl className={css.detailsList}>
-        <dt>Hash</dt><dd className={css.mono}>{commit.hash}</dd>
-        <dt>{t('details.author')}</dt><dd><Avatar email={commit.email} name={commit.author} avatar={avatar} /> {commit.author} &lt;{commit.email}&gt;</dd>
-        <dt>{t('details.authorDate')}</dt><dd>{formatDate(commit.date)}</dd>
-        <dt>{t('details.committerDate')}</dt><dd>{formatDate(commit.committerDate)}</dd>
-        {details !== undefined && (
-          <>
-            <dt>{t('details.committer')}</dt><dd>{details.committer} &lt;{details.committerEmail}&gt;</dd>
-            <dt>{t('details.signature')}</dt><dd title={signatureText} data-signature-status={details.signature?.status}>{signatureText}</dd>
-            {details.signature !== null && <><dt>{t('details.key')}</dt><dd className={css.mono}>{details.signature.key === null ? t('common.unknown')
-              : <CopyButton value={details.signature.key} label={t('details.copyKey')} className={css.linkButton}>{details.signature.key}</CopyButton>}</dd></>}
-          </>
-        )}
-        <dt>{t('details.parents')}</dt>
-        <dd className={css.parentList}>
-          {commit.parents.length === 0 ? t('details.root') : commit.parents.map(parent => {
-            const state = parentState(parent)
-            return (
-              <span key={parent} className={css.parentRow} data-parent-row={parent} data-parent-state={state}>
-                {state === 'visible'
-                  ? <button type="button" className={`${css.relatedHash} ${css.mono}`} data-parent-jump={parent}
-                    aria-label={t('details.parentJump', { hash: parent })} title={t('details.parentJump', { hash: parent })} onClick={() => onParentJump(parent)}>{parent}</button>
-                  : <code className={`${css.mono} ${css.relatedHash}`} title={parent}>{parent}</code>}
-                <CopyButton value={parent} label={t('details.parentCopy')} iconOnly />
-                {state !== 'visible' && <span className={css.parentState} role="status">{t(state === 'hidden' ? 'details.parentHidden' : 'details.parentUnloaded')}</span>}
-              </span>
-            )
-          })}
-        </dd>
-        {children.length > 0 && <>
-          <dt>{t('details.children')}</dt>
-          <dd className={css.parentList} data-child-list>
-            {children.map(child => {
-              const state = childState(child)
-              return <span key={child} className={css.parentRow} data-child-row={child} data-child-state={state}>
-                {state === 'visible'
-                  ? <button type="button" className={`${css.relatedHash} ${css.mono}`} data-child-jump={child}
-                    aria-label={t('details.childJump', { hash: child })} title={t('details.childJump', { hash: child })} onClick={() => onChildJump(child)}>{child}</button>
-                  : <code className={`${css.mono} ${css.relatedHash}`} title={child}>{child}</code>}
-                <CopyButton value={child} label={t('common.copyHash')} iconOnly />
-                {state !== 'visible' && <span className={css.parentState} role="status">{t(state === 'hidden' ? 'details.childHidden' : 'details.childUnloaded')}</span>}
-              </span>
-            })}
-          </dd>
+      <div hidden={compareActive}>
+        <div className="gg-tabs">
+          <button type="button" data-detail-tab="files" aria-pressed={tab === 'files'} onClick={() => setTab('files')}>{t('file.changedCount', { count: changes?.length ?? 0 })}</button>
+          <button type="button" data-detail-tab="info" aria-pressed={tab === 'info'} onClick={() => setTab('info')}>{t('details.info')}</button>
+          <button type="button" data-detail-tab="relations" aria-pressed={tab === 'relations'} onClick={() => setTab('relations')}>{t('reachability.aria')}</button>
+          {totals && (totals.added > 0 || totals.removed > 0) && <span className="gg-stats">
+            <span className={css.fileAdd}>+{totals.added}</span> <span className={css.fileDel}>−{totals.removed}</span>
+            <i><i style={{ width: (100 * totals.added / (totals.added + totals.removed)) + '%' }} /></i>
+          </span>}
+        </div>
+        {tab === 'info' && <dl className={css.detailsList}>
+          <dt>Hash</dt><dd className={css.mono}>{commit.hash}</dd>
+          <dt>{t('details.author')}</dt><dd><Avatar email={commit.email} name={commit.author} avatar={avatar} /> {commit.author} &lt;{commit.email}&gt;</dd>
+          <dt>{t('details.authorDate')}</dt><dd>{formatDate(commit.date)}</dd>
+          <dt>{t('details.committerDate')}</dt><dd>{formatDate(commit.committerDate)}</dd>
+          {details !== undefined && (
+            <>
+              <dt>{t('details.committer')}</dt><dd>{details.committer} &lt;{details.committerEmail}&gt;</dd>
+              <dt>{t('details.signature')}</dt><dd title={signatureText} data-signature-status={details.signature?.status}>{signatureText}</dd>
+              {details.signature !== null && <><dt>{t('details.key')}</dt><dd className={css.mono}>{details.signature.key === null ? t('common.unknown')
+                : <CopyButton value={details.signature.key} label={t('details.copyKey')} className={css.linkButton}>{details.signature.key}</CopyButton>}</dd></>}
+            </>
+          )}
+        </dl>}
+        {tab === 'relations' && <>
+          <dl className={css.detailsList}>
+            <dt>{t('details.parents')}</dt>
+            <dd className={css.parentList}>
+              {commit.parents.length === 0 ? t('details.root') : commit.parents.map(parent => {
+                const state = parentState(parent)
+                return (
+                  <span key={parent} className={css.parentRow} data-parent-row={parent} data-parent-state={state}>
+                    {state === 'visible'
+                      ? <button type="button" className={`${css.relatedHash} ${css.mono}`} data-parent-jump={parent}
+                        aria-label={t('details.parentJump', { hash: parent })} title={t('details.parentJump', { hash: parent })} onClick={() => onParentJump(parent)}>{parent}</button>
+                      : <code className={`${css.mono} ${css.relatedHash}`} title={parent}>{parent}</code>}
+                    <CopyButton value={parent} label={t('details.parentCopy')} iconOnly />
+                    {state !== 'visible' && <span className={css.parentState} role="status">{t(state === 'hidden' ? 'details.parentHidden' : 'details.parentUnloaded')}</span>}
+                  </span>
+                )
+              })}
+            </dd>
+            {children.length > 0 && <>
+              <dt>{t('details.children')}</dt>
+              <dd className={css.parentList} data-child-list>
+                {children.map(child => {
+                  const state = childState(child)
+                  return <span key={child} className={css.parentRow} data-child-row={child} data-child-state={state}>
+                    {state === 'visible'
+                      ? <button type="button" className={`${css.relatedHash} ${css.mono}`} data-child-jump={child}
+                        aria-label={t('details.childJump', { hash: child })} title={t('details.childJump', { hash: child })} onClick={() => onChildJump(child)}>{child}</button>
+                      : <code className={`${css.mono} ${css.relatedHash}`} title={child}>{child}</code>}
+                    <CopyButton value={child} label={t('common.copyHash')} iconOnly />
+                    {state !== 'visible' && <span className={css.parentState} role="status">{t(state === 'hidden' ? 'details.childHidden' : 'details.childUnloaded')}</span>}
+                  </span>
+                })}
+              </dd>
+            </>}
+          </dl>
+          <div data-commit-relations><CommitRelations key={readRevision} hash={commit.hash} readCommit={readCommit} /></div>
         </>}
-        <dt>{t('details.refs')}</dt><dd><RefBadges refs={commit.refs} commitHash={commit.hash} currentBranch={currentBranch} remotes={remotes} combine={display.combineReferences} /></dd>
-      </dl>
-      <CommitRelations key={readRevision} hash={commit.hash} readCommit={readCommit} />
-      {details === undefined && detailsError === undefined && <div className={css.pending}>{t('details.loading')}</div>}
-      {details === undefined && detailsError === undefined && (commit.body ?? '').length > 0 && (
-        <div className={css.message} data-provisional-body>
-          <RichMessage text={commit.body ?? ''} formatted={display.richText} />
-        </div>
-      )}
-      {detailsError !== undefined && <div className={css.error} role="alert">{t('details.error', { message: detailsError })}<button type="button" className={css.secondaryButton} onClick={() => setRevision(current => current + 1)}>{t('common.retry')}</button></div>}
+        {!details && !detailsError && <div className={css.pending}>{t('details.loading')}</div>}
+        {detailsError !== undefined && <div className={css.error} role="alert">{t('details.error', { message: detailsError })}<button type="button" className={css.secondaryButton} onClick={() => setRevision(current => current + 1)}>{t('common.retry')}</button></div>}
 
-      {details !== undefined && details.body.length > 0 && (
-        <details className={css.message} open={details.body.length < 600 && details.body.split('\n').length <= 8}>
-          <summary>{t('details.message')}</summary><RichMessage text={details.body} formatted={display.richText} />
-        </details>
-      )}
-
-      {details !== undefined && details.fileChanges.length > 0 && (
-        <div className={css.fileChanges}>
-          <div className={css.fileChangesHeaderRow}>
-            <span className={css.fileChangesTitle}>{t('file.changedCount', { count: details.fileChanges.length })}</span>
-            <FileReviewControls review={review} />
-            <ViewToggle view={view} onChange={setView} />
-          </div>
-          <FileChangesView
-            changes={details.fileChanges}
-            view={view}
-            onOpenFile={change => onOpenFile(commit.hash, change)}
-            review={review}
-            scope={{ origin: 'commit', hash: commit.hash, baseHash: commit.parents[0], historyHash: commit.hash, historySide: 'new', compareBaseHash: commit.hash }}
-          />
-        </div>
-      )}
+        {changes && <div hidden={tab !== 'files'}>
+          {changes.length === 0 ? <div className={css.pending}>{t('details.empty')}</div> :
+            <CommitFiles commit={commit} repository={repository} changes={changes} readFile={readFile} readFileDiff={readFileDiff} />}
+        </div>}
+      </div>
     </aside>
   )
+}
+
+function treeFiles(nodes: readonly FileTreeNode[]): GitGraphFileChange[] {
+  return nodes.flatMap(node => node.kind === 'file' ? [node.change] : treeFiles(node.children))
+}
+
+function ReviewHandle({ panel, repository, horizontal = false }: {
+  readonly panel: { readonly current: HTMLDivElement | null }
+  readonly repository: string
+  readonly horizontal?: boolean
+}) {
+  const label = useText()(horizontal ? 'details.resize' : 'details.width')
+  const key = 'dsh-git-graph:review:' + (horizontal ? 'height:' : 'width:') + repository
+  const drag = useRef<{ start: number; size: number }>()
+  const [size, setSize] = useState(0)
+  const min = horizontal ? 240 : 20
+  const max = horizontal ? 1600 : 80
+  const apply = useCallback((value?: number) => {
+    const el = panel.current
+    if (!el) return
+    const actual = value === undefined || !Number.isFinite(value) ? undefined : Math.max(min, Math.min(max, Math.round(value)))
+    if (horizontal) {
+      el.toggleAttribute('data-resized', actual !== undefined)
+      el.style.height = actual === undefined ? '' : actual + 'px'
+    } else {
+      el.style.setProperty('--gg-file-width', actual === undefined ? '' : actual + '%')
+    }
+    return actual
+  }, [horizontal, panel, min, max])
+  const persist = (value?: number) => {
+    const actual = apply(value)
+    try {
+      if (actual === undefined) localStorage.removeItem(key)
+      else localStorage.setItem(key, String(actual))
+    } catch { /* Storage is optional. */ }
+  }
+  useLayoutEffect(() => {
+    const el = panel.current
+    if (!el) return
+    try {
+      const saved = localStorage.getItem(key)
+      if (saved !== null) apply(Number(saved))
+    } catch { /* Use default dimensions. */ }
+    if (typeof ResizeObserver === 'undefined') return
+    const files = el.querySelector<HTMLElement>('.gg-files')
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth) setSize(horizontal ? el.offsetHeight : Math.round(100 * (files?.offsetWidth ?? 0) / el.clientWidth))
+    })
+    observer.observe(el)
+    if (files && !horizontal) observer.observe(files)
+    return () => observer.disconnect()
+  }, [panel, key, apply, horizontal])
+  return <div className={horizontal ? 'gg-height-handle' : 'gg-width-handle'} role="separator" tabIndex={0}
+    aria-orientation={horizontal ? 'horizontal' : 'vertical'} title={label} aria-label={label}
+    aria-valuemin={Math.min(size, min)} aria-valuemax={max} aria-valuenow={size}
+    onPointerDown={event => {
+      if (event.button !== 0 || !panel.current) return
+      event.preventDefault()
+      drag.current = { start: horizontal ? event.clientY : event.clientX, size }
+      event.currentTarget.setPointerCapture(event.pointerId)
+    }}
+    onPointerMove={event => {
+      const d = drag.current
+      if (d && panel.current) apply(d.size + (horizontal ? event.clientY - d.start : (event.clientX - d.start) * 100 / panel.current.clientWidth))
+    }}
+    onLostPointerCapture={() => {
+      const el = panel.current
+      if (drag.current && el) {
+        const value = parseFloat(horizontal ? el.style.height : el.style.getPropertyValue('--gg-file-width'))
+        if (Number.isFinite(value)) persist(value)
+      }
+      drag.current = undefined
+    }}
+    onDoubleClick={() => persist()}
+    onKeyDown={event => {
+      const keys = horizontal ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight']
+      const index = keys.indexOf(event.key)
+      if (index < 0 && event.key !== 'Enter') return
+      event.preventDefault()
+      event.stopPropagation()
+      persist(event.key === 'Enter' ? undefined : size + (index ? 1 : -1) * (horizontal ? 24 : 2))
+    }} />
+}
+
+function CommitFiles({ commit, changes, repository, readFile, readFileDiff }: {
+  readonly commit: GitGraphCommit
+  readonly changes: readonly GitGraphFileChange[]
+  readonly repository: string
+  readonly readFile: GitGraphReaders['readFile']
+  readonly readFileDiff: GitGraphReaders['readFileDiff']
+}) {
+  const t = useText()
+  const [view, setView] = useState<FileListKind>('tree')
+  const [query, setQuery] = useState('')
+  const [onlyPending, setOnlyPending] = useState(false)
+  // Undefined previews the first match in wide panels. Null explicitly closes the preview.
+  const [selected, setSelected] = useState<string | null>()
+  const [wide, setWide] = useState(false)
+  const container = useRef<HTMLDivElement>(null)
+  const review = useFileReview(repository, 'commit', commit.parents[0] ?? '', commit.hash, changes)
+  const pending = review.active && onlyPending
+  const matches = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    return changes.filter(change => (!pending || !review.checked.has(fileChangeReviewKey(change))) &&
+      (change.newPath.toLowerCase().includes(needle) || change.oldPath.toLowerCase().includes(needle)))
+  }, [changes, pending, query, review.checked])
+  const nodes = useMemo(() => view === 'tree' ? buildFileTree(matches, true) : [], [matches, view])
+  const ordered = useMemo(() => view === 'tree' ? treeFiles(nodes) : matches, [nodes, matches, view])
+  const index = ordered.findIndex(change => change.newPath === selected)
+  const current = index >= 0 ? ordered[index] : wide && selected !== null ? ordered[0] : undefined
+
+  useLayoutEffect(() => {
+    const el = container.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth) setWide(el.clientWidth >= 620)
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  useEffect(() => {
+    if (!review.active) setOnlyPending(false)
+  }, [review.active])
+  useEffect(() => {
+    const list = container.current?.querySelector('.gg-paths')
+    const active = list?.querySelector('[aria-current=true]')
+    if (!list || !active || !wide) return
+    const rect = active.getBoundingClientRect()
+    const box = list.getBoundingClientRect()
+    if (rect.top < box.top) list.scrollTop += rect.top - box.top
+    if (rect.bottom > box.bottom) list.scrollTop += rect.bottom - box.bottom
+  }, [current, view, wide])
+  const props = {
+    review,
+    scope: { origin: 'commit', hash: commit.hash, baseHash: commit.parents[0], historyHash: commit.hash, historySide: 'new', compareBaseHash: commit.hash } as const,
+    onOpenFile: (change: GitGraphFileChange) => setSelected(change.newPath),
+  }
+  const position = Math.max(0, index)
+  return <>
+    <div ref={container} className="gg-browser" data-wide={wide} data-previewing={!!current}>
+      <div className="gg-files">
+        <div className="gg-tools">
+          <input type="search" aria-label={t('details.search')} placeholder={t('details.search')} value={query}
+            onChange={event => { setQuery(event.target.value); setSelected(undefined) }} />
+          <ViewToggle view={view} onChange={setView} />
+        </div>
+        <div className="gg-paths">
+          <FilePreview.Provider value={{ path: current?.newPath, pendingOnly: pending }}>
+            {matches.length === 0 ? <div className={css.pending}>{t('details.noMatch')}</div> :
+              view === 'tree' ? <FileTree key={query.trim() ? "search" : "browse"} nodes={nodes} {...props} /> : <FlatFileList changes={matches} {...props} />}
+          </FilePreview.Provider>
+        </div>
+        <div className="gg-progress">
+          <FileReviewControls review={review} showStart />
+          {review.active && <>
+            <progress value={review.count} max={review.total} aria-label={t('review.reviewed')} />
+            <button className={css.linkButton} type="button" aria-pressed={pending}
+              onClick={() => { setOnlyPending(!pending); setSelected(undefined) }}>{t(pending ? 'details.all' : 'details.unread')}</button>
+          </>}
+        </div>
+      </div>
+      {wide && current && <ReviewHandle panel={container} repository={repository} />}
+      {current && <FileViewer key={current.newPath} change={current} hash={commit.hash} baseHash={commit.parents[0]}
+        readFile={readFile} readFileDiff={readFileDiff} onClose={() => setSelected(null)} back={!wide}
+        navigation={<span className="gg-nav">
+          {review.active && <label><input type="checkbox" checked={review.checked.has(fileChangeReviewKey(current))}
+            onChange={event => review.onToggle(current, event.target.checked)} />{t('review.reviewed')}</label>}
+          {[-1, 1].map(step => {
+            const next = ordered[position + step]
+            const title = t(step < 0 ? 'details.prev' : 'details.next')
+            return <button type="button" key={step} className={css.iconButton} aria-label={title} title={title} disabled={!next}
+              onClick={() => next && setSelected(next.newPath)}>
+              <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d={step < 0 ? 'm3 10 5-5 5 5' : 'm3 6 5 5 5-5'} fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
+            </button>
+          })}
+        </span>} />}
+    </div>
+    <ReviewHandle panel={container} repository={repository} horizontal />
+  </>
 }
 
 function DiffStatusBadge({ status }: { readonly status: GitGraphFileDiff['status'] }) {
@@ -2482,63 +2734,6 @@ function useDiffLayout(): { readonly layout: DiffLayout; readonly toggle: () => 
     return () => window.removeEventListener('resize', narrow)
   }, [])
   return { layout, toggle: () => setLayout(current => current === 'unified' ? 'split' : 'unified') }
-}
-
-function DiffLineRow({ line, path, side = 'both' }: {
-  readonly line: GitGraphFileDiff['hunks'][number]['lines'][number]
-  readonly path?: string | undefined
-  readonly side?: 'both' | 'old' | 'new'
-}) {
-  return (
-    <div className={`${css.diffLine} ${line.type === 'added' ? css.diffAdded : line.type === 'removed' ? css.diffRemoved : css.diffContext}`} data-diff-type={line.type}>
-      {side !== 'new' && <span className={css.diffLineNo}>{line.oldLine ?? ''}</span>}
-      {side !== 'old' && <span className={css.diffLineNo}>{line.newLine ?? ''}</span>}
-      <span className={css.diffMarker}>{line.type === 'added' ? '+' : line.type === 'removed' ? '−' : ' '}</span>
-      <span className={css.diffContent}>{highlightedLine(path ?? '', line.content)}</span>
-    </div>
-  )
-}
-
-function DiffBody({ diff, path, layout }: { readonly diff: GitGraphFileDiff; readonly path?: string; readonly layout: DiffLayout }) {
-  const t = useText()
-  const language = syntaxLanguage(path ?? diff.path)
-  if (layout === 'split') {
-    return (
-      <div className={css.diffViewer} data-diff-viewer data-diff-layout="split" data-syntax-language={language}>
-        <div className={css.diffSplit}>
-          {(['old', 'new'] as const).map(side => <div key={side} className={css.diffPane} data-diff-side={side}>
-            <div className={css.diffHeader} aria-hidden="true">
-              <span className={css.diffLineNo}>{side === 'old' ? t('diff.old') : t('diff.new')}</span>
-              {side === 'old' ? <span className={css.diffLineNo} /> : <span className={css.diffLineNo} />}
-              <span className={css.diffMarker} />
-              <span>{t('diff.content')}</span>
-            </div>
-            {diff.hunks.map((hunk, hunkIndex) => <Fragment key={hunkIndex}>
-              <div className={css.hunkHeader}>{hunk.header}</div>
-              {hunk.lines.filter(line => side === 'old' ? line.type !== 'added' : line.type !== 'removed')
-                .map((line, index) => <DiffLineRow key={index} line={line} path={path} side={side === 'old' ? 'old' : 'new'} />)}
-            </Fragment>)}
-          </div>)}
-        </div>
-      </div>
-    )
-  }
-  return (
-    <div className={css.diffViewer} data-diff-viewer data-diff-layout="unified" data-syntax-language={language}>
-      <div className={css.diffHeader} aria-hidden="true">
-        <span className={css.diffLineNo}>{t('diff.old')}</span>
-        <span className={css.diffLineNo}>{t('diff.new')}</span>
-        <span className={css.diffMarker} />
-        <span>{t('diff.content')}</span>
-      </div>
-      <div className={css.diffBody}>
-        {diff.hunks.map((hunk, hunkIndex) => <Fragment key={hunkIndex}>
-          <div className={css.hunkHeader}>{hunk.header}</div>
-          {hunk.lines.map((line, index) => <DiffLineRow key={index} line={line} path={path} />)}
-        </Fragment>)}
-      </div>
-    </div>
-  )
 }
 
 /** Read the whole Git blob on demand; switching versions discards late replies. */
@@ -2580,6 +2775,7 @@ export function FileSource({ hash, path, readFile }: {
     <div className={css.fileViewerToolbar}>
       <span className={`${css.fileViewerMeta} ${css.mono}`}>{t('source.version', { hash: shortHash(hash), path })}</span>
       {content !== undefined && <span className={css.fileViewerMeta}>{t('source.size', { size: content.size.toLocaleString() })}</span>}
+      {content?.kind==='text' && !!content.text && <BlameButton hash={hash} path={path}/>}
       {content?.kind === 'text' && content.text !== null && <CopyButton value={content.text} label={t('source.copy')} hint={t('source.copy')} />}
     </div>
     {error !== undefined && <div className={css.error} role="alert">{t('source.error', { message: error })}<button type="button" className={css.secondaryButton} onClick={() => setRevision(current => current + 1)}>{t('common.retry')}</button></div>}
@@ -2651,7 +2847,9 @@ function WorktreeSource({ path, readFile, onClose }: {
 }
 
 /** One historical viewer shared by a commit's changes and any selected pair. */
-function FileViewer({ hash, baseHash, change, readFileDiff, readFile, onClose }: {
+function FileViewer({ hash, baseHash, change, readFileDiff, readFile, onClose, navigation, back }: {
+  readonly navigation?: ReactNode
+  readonly back?: boolean
   readonly hash: string
   readonly baseHash: string | undefined
   readonly change: GitGraphFileChange
@@ -2666,14 +2864,15 @@ function FileViewer({ hash, baseHash, change, readFileDiff, readFile, onClose }:
   const [mode, setMode] = useState<'diff' | 'source'>('diff')
   const [side, setSide] = useState<'base' | 'target'>('target')
   const diffLayout = useDiffLayout()
+  const [whitespace,setWhitespace]=useState<SpaceMode>()
+  const [contextLines, setContextLines] = useState(3)
   const path = change.newPath
 
   useEffect(() => {
     let cancelled = false
     const controller = new AbortController()
-    setDiff(undefined)
     setError(undefined)
-    void readFileDiff({ hash, path, ...(baseHash === undefined ? {} : { baseHash }) }, controller.signal).then(result => {
+    void readFileDiff({ ...(whitespace?{whitespace}:{}), ...(contextLines === 3 ? {} : { contextLines }), hash, path, ...(baseHash === undefined ? {} : { baseHash }) }, controller.signal).then(result => {
       if (cancelled) return
       if (result.ok) setDiff(result.value)
       else setError(result.error.message)
@@ -2681,7 +2880,7 @@ function FileViewer({ hash, baseHash, change, readFileDiff, readFile, onClose }:
       if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause))
     })
     return () => { cancelled = true; controller.abort() }
-  }, [hash, baseHash, path, readFileDiff, revision])
+  }, [hash, baseHash, path, readFileDiff, revision, contextLines,whitespace])
 
   const hasChange = diff !== undefined && (diff.additions > 0 || diff.deletions > 0)
   const binaryLike = diff?.binary === true
@@ -2703,10 +2902,11 @@ function FileViewer({ hash, baseHash, change, readFileDiff, readFile, onClose }:
         <span className={css.fileViewerMeta}>
           {mode === 'diff' && diff !== undefined && !diff.binary && `+${diff.additions} −${diff.deletions}`}
         </span>
-        <CopyButton value={mode === 'source' ? sourcePath : path} label={t('common.copyPath')} />
-        <button type="button" className={css.secondaryButton} onClick={onClose}>{t('common.close')}</button>
+        <CopyButton value={mode === 'source' ? sourcePath : path} label={t('common.copyPath')} iconOnly={!!navigation} />
+        <button type="button" className={css.secondaryButton} onClick={onClose}>{t(back ? 'details.back' : 'common.close')}</button>
       </div>
       <div className={css.fileViewerToolbar}>
+        {navigation}
         <span className={css.viewToggle} role="group" aria-label={t('file.contentMode')}>
           <button type="button" aria-pressed={mode === 'diff'} className={mode === 'diff' ? `${css.viewToggleBtn} ${css.viewToggleActive}` : css.viewToggleBtn} onClick={() => setMode('diff')}>{t('file.diffMode')}</button>
           <button type="button" aria-pressed={mode === 'source'} className={mode === 'source' ? `${css.viewToggleBtn} ${css.viewToggleActive}` : css.viewToggleBtn} onClick={() => setMode('source')}>{t('source.mode')}</button>
@@ -2715,6 +2915,7 @@ function FileViewer({ hash, baseHash, change, readFileDiff, readFile, onClose }:
           <button type="button" aria-pressed={sourceSide === 'base'} disabled={!baseExists} title={!baseExists ? t('source.absent') : baseHash} className={sourceSide === 'base' ? `${css.viewToggleBtn} ${css.viewToggleActive}` : css.viewToggleBtn} onClick={() => setSide('base')}>{t('source.old')}</button>
           <button type="button" aria-pressed={sourceSide === 'target'} disabled={!targetExists} title={!targetExists ? t('source.absent') : hash} className={sourceSide === 'target' ? `${css.viewToggleBtn} ${css.viewToggleActive}` : css.viewToggleBtn} onClick={() => setSide('target')}>{t('source.new')}</button>
         </span>}
+        {mode==='diff'&&<SpaceSelect value={whitespace} set={setWhitespace}/>}
         {mode === 'diff' && <button type="button" className={css.secondaryButton} data-diff-layout-toggle
           aria-pressed={diffLayout.layout === 'split'} aria-label={t('diff.layout')} title={t('diff.layout')}
           onClick={diffLayout.toggle}>{diffLayout.layout === 'split' ? t('diff.unified') : t('diff.split')}</button>}
@@ -2724,12 +2925,12 @@ function FileViewer({ hash, baseHash, change, readFileDiff, readFile, onClose }:
       {mode === 'diff' && error !== undefined && <div className={css.error} role="alert">{t('diff.error', { message: error })}<button type="button" className={css.secondaryButton} onClick={() => setRevision(current => current + 1)}>{t('common.retry')}</button></div>}
       {mode === 'diff' && diff === undefined && error === undefined && <div className={css.pending}>{t('diff.loading')}</div>}
       {mode === 'diff' && diff !== undefined && !hasChange && binaryLike && (
-        <div className={css.pending}>{t('diff.binary')}</div>
+        <Pictures path={path} oldPath={diff.oldPath} base={diff.status==="A"?undefined:baseHash} hash={diff.status==="D"?undefined:hash} fallback={<div className={css.pending}>{t('diff.binary')}</div>}/>
       )}
       {mode === 'diff' && diff !== undefined && !hasChange && !binaryLike && (
         <div className={css.pending}>{t('diff.noChanges')}</div>
       )}
-      {mode === 'diff' && diff !== undefined && hasChange && <DiffBody diff={diff} path={path} layout={diffLayout.layout} />}
+      {mode === 'diff' && diff !== undefined && hasChange && <DiffBody t={t} context={contextLines} expand={setContextLines} diff={diff} path={path} layout={diffLayout.layout} />}
     </div>
   )
 }
@@ -2752,6 +2953,7 @@ function WorkingTreeChangesPanel({ changes, error, commits, headHash, onCompareB
       <div className={css.workingTreeHeader}>
         <span className={css.fileViewerTitle}>{t('worktree.title')}{changes !== undefined ? ` (${changes.changes.length})` : ''}</span>
         <ViewToggle view={view} onChange={setView} />
+        <Manage/>
         <select className={css.select} value={baseline} aria-label={t('worktree.baseline')} data-worktree-baseline-select
           onChange={event => setBaseline(event.target.value)}>
           <option value="">{t('worktree.chooseBaseline')}</option>
@@ -2776,7 +2978,8 @@ function WorkingTreeChangesPanel({ changes, error, commits, headHash, onCompareB
   )
 }
 
-function WorkingTreeFileViewer({ path, readWorkingTreeFile, onClose }: {
+function WorkingTreeFileViewer({ path, baseHash, readWorkingTreeFile, onClose }: {
+  readonly baseHash:string|undefined
   readonly path: string
   readonly readWorkingTreeFile: GitGraphReaders['readWorkingTreeFile']
   readonly onClose: () => void
@@ -2786,13 +2989,14 @@ function WorkingTreeFileViewer({ path, readWorkingTreeFile, onClose }: {
   const [error, setError] = useState<string>()
   const [revision, setRevision] = useState(0)
   const diffLayout = useDiffLayout()
+  const [whitespace,setWhitespace]=useState<SpaceMode>()
+  const [contextLines, setContextLines] = useState(3)
 
   useEffect(() => {
     let cancelled = false
     const controller = new AbortController()
-    setDiff(undefined)
     setError(undefined)
-    void readWorkingTreeFile({ path }, controller.signal).then(result => {
+    void readWorkingTreeFile({ ...(whitespace?{whitespace}:{}), ...(contextLines === 3 ? {} : { contextLines }), path }, controller.signal).then(result => {
       if (cancelled) return
       if (result.ok) setDiff(result.value)
       else setError(result.error.message)
@@ -2800,7 +3004,7 @@ function WorkingTreeFileViewer({ path, readWorkingTreeFile, onClose }: {
       if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause))
     })
     return () => { cancelled = true; controller.abort() }
-  }, [path, readWorkingTreeFile, revision])
+  }, [path, readWorkingTreeFile, revision, contextLines,whitespace])
 
   const hasChange = diff !== undefined && (diff.additions > 0 || diff.deletions > 0)
   const binaryLike = diff?.binary === true
@@ -2816,6 +3020,7 @@ function WorkingTreeFileViewer({ path, readWorkingTreeFile, onClose }: {
           {diff !== undefined && !diff.binary && `${t('worktree.label')} · +${diff.additions} −${diff.deletions}`}
         </span>
         <CopyButton value={path} label={t('common.copyPath')} />
+        <SpaceSelect value={whitespace} set={setWhitespace}/>
         {diff !== undefined && !diff.binary && hasChange && <button type="button" className={css.secondaryButton} data-diff-layout-toggle
           aria-pressed={diffLayout.layout === 'split'} aria-label={t('diff.layout')} title={t('diff.layout')}
           onClick={diffLayout.toggle}>{diffLayout.layout === 'split' ? t('diff.unified') : t('diff.split')}</button>}
@@ -2824,12 +3029,12 @@ function WorkingTreeFileViewer({ path, readWorkingTreeFile, onClose }: {
       {error !== undefined && <div className={css.error} role="alert">{t('worktree.diffError', { message: error })}<button type="button" className={css.secondaryButton} onClick={() => setRevision(current => current + 1)}>{t('common.retry')}</button></div>}
       {diff === undefined && error === undefined && <div className={css.pending}>{t('worktree.diffLoading')}</div>}
       {diff !== undefined && !hasChange && binaryLike && (
-        <div className={css.pending}>{t('diff.binary')}</div>
+        <Pictures path={path} oldPath={diff.oldPath} base={diff.status==="A"?undefined:baseHash} hash={diff.status==="D"?undefined:'WORKTREE'} fallback={<div className={css.pending}>{t('diff.binary')}</div>}/>
       )}
       {diff !== undefined && !hasChange && !binaryLike && (
         <div className={css.pending}>{t('worktree.noChanges')}</div>
       )}
-      {diff !== undefined && hasChange && <DiffBody diff={diff} path={path} layout={diffLayout.layout} />}
+      {diff !== undefined && hasChange && <DiffBody t={t} context={contextLines} expand={setContextLines} diff={diff} path={path} layout={diffLayout.layout} />}
     </div>
   )
 }
@@ -2846,14 +3051,15 @@ function WorktreeCompareFileViewer({ baseHash, change, readWorkingTreeFile, onCl
   const [error, setError] = useState<string>()
   const [revision, setRevision] = useState(0)
   const diffLayout = useDiffLayout()
+  const [whitespace,setWhitespace]=useState<SpaceMode>()
+  const [contextLines, setContextLines] = useState(3)
   const path = change.newPath
 
   useEffect(() => {
     let cancelled = false
     const controller = new AbortController()
-    setDiff(undefined)
     setError(undefined)
-    void readWorkingTreeFile({ path, baseHash, oldPath: change.oldPath }, controller.signal).then(result => {
+    void readWorkingTreeFile({ ...(whitespace?{whitespace}:{}), ...(contextLines === 3 ? {} : { contextLines }), path, baseHash, oldPath: change.oldPath }, controller.signal).then(result => {
       if (cancelled) return
       if (result.ok) setDiff(result.value)
       else setError(result.error.message)
@@ -2861,7 +3067,7 @@ function WorktreeCompareFileViewer({ baseHash, change, readWorkingTreeFile, onCl
       if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause))
     })
     return () => { cancelled = true; controller.abort() }
-  }, [baseHash, change.oldPath, path, readWorkingTreeFile, revision])
+  }, [baseHash, change.oldPath, path, readWorkingTreeFile, revision, contextLines,whitespace])
 
   const hasChange = diff !== undefined && (diff.additions > 0 || diff.deletions > 0)
   return (
@@ -2873,6 +3079,7 @@ function WorktreeCompareFileViewer({ baseHash, change, readWorkingTreeFile, onCl
         </span>
         <span className={css.fileViewerMeta}>{t('worktree.compareBase')} · {shortHash(baseHash)}</span>
         <CopyButton value={path} label={t('common.copyPath')} />
+        <SpaceSelect value={whitespace} set={setWhitespace}/>
         {diff !== undefined && !diff.binary && hasChange && <button type="button" className={css.secondaryButton} data-diff-layout-toggle
           aria-pressed={diffLayout.layout === 'split'} aria-label={t('diff.layout')} title={t('diff.layout')}
           onClick={diffLayout.toggle}>{diffLayout.layout === 'split' ? t('diff.unified') : t('diff.split')}</button>}
@@ -2880,9 +3087,9 @@ function WorktreeCompareFileViewer({ baseHash, change, readWorkingTreeFile, onCl
       </div>
       {error !== undefined && <div className={css.error} role="alert">{t('worktree.diffError', { message: error })}<button type="button" className={css.secondaryButton} onClick={() => setRevision(current => current + 1)}>{t('common.retry')}</button></div>}
       {diff === undefined && error === undefined && <div className={css.pending}>{t('worktree.diffLoading')}</div>}
-      {diff !== undefined && !hasChange && diff.binary && <div className={css.pending}>{t('diff.binary')}</div>}
+      {diff !== undefined && !hasChange && diff.binary && <Pictures path={path} oldPath={diff.oldPath} base={diff.status==="A"?undefined:baseHash} hash={diff.status==="D"?undefined:'WORKTREE'} fallback={<div className={css.pending}>{t('diff.binary')}</div>}/>}
       {diff !== undefined && !hasChange && !diff.binary && <div className={css.pending}>{t('worktree.noChanges')}</div>}
-      {diff !== undefined && hasChange && <DiffBody diff={diff} path={path} layout={diffLayout.layout} />}
+      {diff !== undefined && hasChange && <DiffBody t={t} context={contextLines} expand={setContextLines} diff={diff} path={path} layout={diffLayout.layout} />}
     </div>
   )
 }
@@ -3053,7 +3260,7 @@ function Avatar({ email, name, avatar }: { readonly email: string; readonly name
   const [failed, setFailed] = useState(false)
   useEffect(() => setFailed(false), [avatar?.image])
   // The deterministic initials remain visible while loading and after failure.
-  const palette = ['#0085d9', '#d9008f', '#00a86b', '#d98500', '#7b4bc4', '#d9a800', '#008a7a']
+  const palette = ['#2563c7', '#8a4fbb', '#087967', '#995b24', '#5b55c5', '#4559b4', '#13738a']
   let seed = 0
   for (const char of email) seed = (seed * 31 + char.charCodeAt(0)) >>> 0
   const colour = palette[seed % palette.length]
@@ -3066,7 +3273,7 @@ function Avatar({ email, name, avatar }: { readonly email: string; readonly name
   const title = image !== undefined
     ? t('avatar.source', { provider })
     : missing ? t('avatar.missing', { email, name }) : name
-  return <span className={css.avatar} style={{ background: colour }} aria-hidden="true" title={title}
+  return <span className={css.avatar} style={{ color: `color-mix(in srgb, ${colour} 72%, var(--git-graph-text))` }} aria-hidden="true" title={title}
     data-avatar-provider={image === undefined ? 'initials' : avatar?.provider}>
     {image === undefined ? initial : <img src={image} alt="" loading="lazy" onError={() => setFailed(true)} />}
   </span>
@@ -3340,189 +3547,6 @@ function ColumnResizer({ column, width, onChange }: {
     onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); event.stopPropagation(); onChange(column, actualWidth + (event.key === 'ArrowRight' ? 10 : -10)) } }} />
 }
 
-/**
- * Settings are grouped by the question they answer, not by the order the fields
- * happen to exist: one section per decision keeps a flat run of fifteen
- * controls from reading as a wall.
- */
-function SettingsSection({ title, className = '', children }: {
-  readonly title: string
-  readonly className?: string
-  readonly children: ReactNode
-}) {
-  return (
-    <div className={`${css.settingsSection} ${className}`.trim()} role="group" aria-label={title}>
-      <span className={css.settingsSectionTitle}>{title}</span>
-      {children}
-    </div>
-  )
-}
-
-/** One labelled select: the caption keeps a shared width, the control fills the rest. */
-function SettingsSelect<T extends string>({ label, value, options, onChange }: {
-  readonly label: string
-  readonly value: T
-  readonly options: ReadonlyArray<readonly [T, string]>
-  readonly onChange: (value: T) => void
-}) {
-  return (
-    <label className={css.settingsField}>
-      <span className={css.settingsLabel}>{label}</span>
-      <select className={`${css.select} ${css.settingsControl}`} value={value} onChange={event => onChange(event.target.value as T)}>
-        {options.map(([optionValue, optionLabel]) => <option key={optionValue} value={optionValue}>{optionLabel}</option>)}
-      </select>
-    </label>
-  )
-}
-
-function SettingsToggle({ label, checked, onChange }: {
-  readonly label: string
-  readonly checked: boolean
-  readonly onChange: (checked: boolean) => void
-}) {
-  return (
-    <label className={css.settingsCheck}>
-      <input type="checkbox" checked={checked} onChange={event => onChange(event.target.checked)} />
-      <span>{label}</span>
-    </label>
-  )
-}
-
-function SettingsPanel({ settings, onChange, diagnostics, hiddenHashes = [], onUnhide }: {
-  readonly settings: GitGraphDisplaySettings
-  readonly onChange: (next: GitGraphDisplaySettings) => void
-  /** Which bundle is running and what geometry it measured; `undefined` hides it. */
-  readonly diagnostics?: string
-  readonly hiddenHashes?: readonly string[]
-  readonly onUnhide?: (hash?: string) => void
-}) {
-  const t = useText()
-  return (
-    <div className={css.settingsPanel} data-settings-panel>
-      <SettingsSection title={t('settings.groupRefs')}>
-        <SettingsToggle label={t('settings.combineReferences')} checked={settings.combineReferences}
-          onChange={combineReferences => onChange({ ...settings, combineReferences })} />
-      </SettingsSection>
-      <SettingsSection title={t('history.group')}>
-        <label className={css.settingsField}>
-          <span className={css.settingsLabel}>{t('history.initial')}</span>
-          <input className={`${css.search} ${css.settingsControl}`} type="number" min={1} max={MAX_COMMITS}
-            value={settings.historyInitial} data-history-initial aria-label={t('history.initial')}
-            onChange={event => {
-              const value = Number.parseInt(event.target.value, 10)
-              if (Number.isSafeInteger(value) && value >= 1 && value <= MAX_COMMITS) {
-                onChange({ ...settings, historyInitial: value })
-              }
-            }} />
-        </label>
-        <label className={css.settingsField}>
-          <span className={css.settingsLabel}>{t('history.increment')}</span>
-          <input className={`${css.search} ${css.settingsControl}`} type="number" min={1} max={500}
-            value={settings.historyIncrement} data-history-increment aria-label={t('history.increment')}
-            onChange={event => {
-              const value = Number.parseInt(event.target.value, 10)
-              if (Number.isSafeInteger(value) && value >= 1 && value <= 500) {
-                onChange({ ...settings, historyIncrement: value })
-              }
-            }} />
-        </label>
-        <div className={css.settingsToggles}>
-          <label className={css.settingsCheck}>
-            <input type="checkbox" checked={settings.historyAuto} data-history-auto
-              onChange={event => onChange({ ...settings, historyAuto: event.target.checked })} />
-            <span>{t('history.auto')}</span>
-          </label>
-          <label className={css.settingsCheck}>
-            <input type="checkbox" checked={settings.historyReflog} data-history-reflog
-              onChange={event => onChange({ ...settings, historyReflog: event.target.checked })} />
-            <span>{t('history.reflog')}</span>
-          </label>
-          <label className={css.settingsCheck}>
-            <input type="checkbox" checked={settings.showTags} data-history-show-tags
-              onChange={event => onChange({ ...settings, showTags: event.target.checked })} />
-            <span>{t('history.showTags')}</span>
-          </label>
-          <label className={css.settingsCheck}>
-            <input type="checkbox" checked={settings.showBranches} data-history-show-branches
-              onChange={event => onChange({ ...settings, showBranches: event.target.checked })} />
-            <span>{t('history.showBranches')}</span>
-          </label>
-          <label className={css.settingsCheck}>
-            <input type="checkbox" checked={settings.showStashes} data-history-show-stashes
-              onChange={event => onChange({ ...settings, showStashes: event.target.checked })} />
-            <span>{t('history.showStashes')}</span>
-          </label>
-        </div>
-      </SettingsSection>
-      <SettingsSection title={t('settings.groupVisibility')}>
-        <div className={css.settingsToggles}>
-          <label className={css.settingsCheck}><input type="checkbox" checked={settings.dimNonHeadAncestors}
-            onChange={event => onChange({ ...settings, dimNonHeadAncestors: event.target.checked })} /><span>{t('settings.dimNonHead')}</span></label>
-        </div>
-        {hiddenHashes.length > 0 && <div className={css.settingsToggles} data-hidden-objects>
-          <span className={css.settingsNote}>{t('settings.hiddenCount', { count: hiddenHashes.length })}</span>
-          {hiddenHashes.map(hash => <button key={hash} type="button" className={css.secondaryButton} data-unhide-hash={hash}
-            title={hash} onClick={() => onUnhide?.(hash)}>{t('settings.unhide', { hash: shortHash(hash) })}</button>)}
-          <button type="button" className={css.secondaryButton} data-unhide-all onClick={() => onUnhide?.()}>{t('settings.unhideAll')}</button>
-        </div>}
-      </SettingsSection>
-      <SettingsSection title={t('settings.groupMenu')}>
-        <div className={css.settingsToggles}>
-          <label className={css.settingsCheck}><input type="checkbox" checked={settings.menuCopyHash}
-            onChange={event => onChange({ ...settings, menuCopyHash: event.target.checked })} /><span>{t('settings.menuCopyHash')}</span></label>
-          <label className={css.settingsCheck}><input type="checkbox" checked={settings.menuCopySubject}
-            onChange={event => onChange({ ...settings, menuCopySubject: event.target.checked })} /><span>{t('settings.menuCopySubject')}</span></label>
-          <label className={css.settingsCheck}><input type="checkbox" checked={settings.menuCompare}
-            onChange={event => onChange({ ...settings, menuCompare: event.target.checked })} /><span>{t('settings.menuCompare')}</span></label>
-          <label className={css.settingsCheck}><input type="checkbox" checked={settings.menuCompareWorktree}
-            onChange={event => onChange({ ...settings, menuCompareWorktree: event.target.checked })} /><span>{t('settings.menuCompareWorktree')}</span></label>
-          <label className={css.settingsCheck}><input type="checkbox" checked={settings.menuHide} data-graph-menu-hide
-            onChange={event => onChange({ ...settings, menuHide: event.target.checked })} /><span>{t('settings.menuHide')}</span></label>
-        </div>
-      </SettingsSection>
-      <SettingsSection title={t('settings.groupDate')}>
-        <SettingsSelect label={t('settings.dateSource')} value={settings.dateSource}
-          options={[['author', t('details.authorDate')], ['committer', t('details.committerDate')]] as const}
-          onChange={dateSource => onChange({ ...settings, dateSource })} />
-        <SettingsSelect label={t('settings.dateFormat')} value={settings.dateFormat}
-          options={[['short', t('settings.short')], ['full', t('settings.full')], ['local', t('settings.local')]] as const}
-          onChange={dateFormat => onChange({ ...settings, dateFormat })} />
-      </SettingsSection>
-      <SettingsSection title={t('settings.groupAuthor')}>
-        <SettingsToggle label={t('settings.showAvatars')} checked={settings.onlineAvatarsEnabled}
-          onChange={onlineAvatarsEnabled => onChange({ ...settings, onlineAvatarsEnabled })} />
-        <SettingsSelect label={t('settings.avatarSource')} value={settings.avatarSource}
-          options={[['auto', t('settings.avatarAuto')], ['gravatar', t('settings.avatarGravatar')]] as const}
-          onChange={avatarSource => onChange({ ...settings, avatarSource })} />
-      </SettingsSection>
-      <SettingsSection title={t('settings.groupColumns')}>
-        <div className={css.settingsToggles}>
-          <SettingsToggle label={t('settings.showDate')} checked={settings.showDate}
-            onChange={showDate => onChange({ ...settings, showDate })} />
-          <SettingsToggle label={t('settings.showAuthor')} checked={settings.showAuthor}
-            onChange={showAuthor => onChange({ ...settings, showAuthor })} />
-          <SettingsToggle label={t('settings.showHash')} checked={settings.showHash}
-            onChange={showHash => onChange({ ...settings, showHash })} />
-          <SettingsToggle label={t('settings.richText')} checked={settings.richText}
-            onChange={richText => onChange({ ...settings, richText })} />
-        </div>
-      </SettingsSection>
-      <SettingsSection title={t('settings.groupGraph')} className={css.settingsWide}>
-        <div className={css.settingsInline}>
-          <SettingsSelect label={t('settings.graphStyle')} value={settings.graphStyle}
-            options={[['full', t('settings.full')], ['compact', t('settings.compact')]] as const}
-            onChange={graphStyle => onChange({ ...settings, graphStyle })} />
-          <SettingsSelect label={t('settings.palette')} value={settings.palette}
-            options={[['classic', t('settings.classic')], ['accessible', t('settings.accessible')]] as const}
-            onChange={palette => onChange({ ...settings, palette })} />
-        </div>
-      </SettingsSection>
-      <p className={css.settingsNote}>{t('settings.avatarHint')}</p>
-      {diagnostics !== undefined && <p className={`${css.settingsNote} ${css.mono}`} data-build-id>{diagnostics}</p>}
-    </div>
-  )
-}
-
 /* ------------------------------------------------------------------ *
  * Chrome: icons, one sheet shell, and the panels that replace the old
  * inline control wall. Sheets cover the graph instead of pushing it down.
@@ -3596,21 +3620,14 @@ function SlidersGlyph() {
   )
 }
 
-/**
- * A surface that hangs under the bar it belongs to.
- *
- * Nothing in this panel takes the graph over: a menu chooses one row, and the
- * settings form is a live preview — the list behind it is what the options act
- * on. `tall` only raises the height limit for the form.
- */
-function Dropdown({ label, tall = false, repository = false, children }: {
+function Dropdown({ label, repository = false, filter = false, children }: {
+  readonly filter?: boolean
   readonly label: string
-  readonly tall?: boolean
   readonly children: ReactNode
   readonly repository?: boolean
 }) {
   return (
-    <div className={`${css.dropdown}${tall ? ` ${css.dropdownTall}` : ''}${repository ? ` ${css.repositoryDropdown}` : ''}`} role="dialog" aria-label={label} data-git-graph-dropdown>
+    <div className={`${css.dropdown}${repository ? ` ${css.repositoryDropdown}` : ''}`} role="dialog" aria-label={label} data-git-graph-dropdown data-filter-menu={filter || undefined}>
       {children}
     </div>
   )
@@ -3860,8 +3877,10 @@ function BranchMenu({ branches, focused, selectedRefs, presets, fallback, onSele
   )
 }
 
-/** Ref type, ordering and the raw glob live together, away from the graph. */
-function FilterMenu({ refFilter, startup, includeAll, firstParent, branchGlob, onRefFilter, onStartup, onIncludeAll, onFirstParent, onBranchGlob, onSavePreset, onReset, onClose }: {
+function FilterMenu({ selectedRefs, presets, onApplyPreset, refFilter, startup, includeAll, firstParent, branchGlob, onRefFilter, onStartup, onIncludeAll, onFirstParent, onBranchGlob, onSavePreset, onReset, onClose }: {
+  readonly selectedRefs: readonly string[]
+  readonly presets: readonly GitGraphBranchPreset[]
+  readonly onApplyPreset: (preset: GitGraphBranchPreset) => void
   readonly refFilter: RefFilter
   readonly startup: BranchStartup
   readonly includeAll: boolean
@@ -3877,6 +3896,7 @@ function FilterMenu({ refFilter, startup, includeAll, firstParent, branchGlob, o
   readonly onClose: () => void
 }) {
   const t = useText()
+  const restricted = selectedRefs.length > 0 || !!branchGlob.trim()
   const [presetName, setPresetName] = useState('')
   const [presetFeedback, setPresetFeedback] = useState<string>()
   const savePreset = () => {
@@ -3889,51 +3909,59 @@ function FilterMenu({ refFilter, startup, includeAll, firstParent, branchGlob, o
     setPresetName('')
   }
   return (
-    <Dropdown label={t('filter.title')}>
+    <Dropdown label={t('filter.title')} filter>
+      <div className="gg-filter-head">
+        <strong>{t('filter.title')}</strong>
+        <button type="button" onClick={() => { onReset(); setPresetName(''); setPresetFeedback(undefined) }}>{t('filter.reset')}</button>
+        <button type="button" onClick={onClose} aria-label={t('common.close')} title={t('common.close')}>×</button>
+      </div>
       <div className={css.dropdownBody}>
-        <div className={css.sheetGroup}>
-          <label className={css.sheetField}>
-            <span className={css.sheetLabel}>{t('toolbar.refFilter')}</span>
-            <select className={`${css.select} ${css.sheetControl}`} value={refFilter} onChange={event => onRefFilter(event.target.value as RefFilter)}>
-              <option value="all">{t('toolbar.allRefs')}</option>
-              <option value="head">{t('toolbar.localBranches')}</option>
-              <option value="remote">{t('toolbar.remoteBranches')}</option>
-              <option value="tag">{t('metadata.tags')}</option>
-            </select>
+        <div>
+          <div className="gg-filter-label">{t('toolbar.refFilter')}</div>
+          <div className="gg-filter-kinds" role="group" aria-label={t('toolbar.refFilter')}>
+            {([['all','toolbar.allRefs'],['head','toolbar.localBranches'],['remote','toolbar.remoteBranches'],['tag','metadata.tags']] as const).map(([value,key]) =>
+              <button type="button" key={value} aria-pressed={refFilter === value} onClick={() => { if (refFilter !== value) onRefFilter(value) }}>{t(key)}</button>)}
+          </div>
+        </div>
+        <div>
+          <div className="gg-filter-label">{t('toolbar.branch')}
+            {presets.length > 0 && <select aria-label={t('branch.presets')} value="" onChange={event => {
+              const preset = presets.find(item => item.name === event.target.value)
+              if (preset) onApplyPreset(preset)
+            }}>
+              <option value="">{t('branch.presets')}</option>
+              {presets.map(item => <option key={item.name} value={item.name}>{item.name}</option>)}
+            </select>}
+          </div>
+          <input type="text" value={branchGlob} className={css.search}
+            onChange={event => { onBranchGlob(event.target.value); setPresetFeedback(undefined) }}
+            placeholder={t('toolbar.branchPlaceholder')} aria-label={t('toolbar.branch')} />
+          {!!branchGlob.trim() && <div className="gg-preset">
+            <input className={css.search} type="text" value={presetName} data-branch-preset-name
+              onChange={event => { setPresetName(event.target.value); setPresetFeedback(undefined) }}
+              onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && presetName.trim()) { event.preventDefault(); savePreset() } }}
+              placeholder={t('filter.presetName')} aria-label={t('filter.presetName')} />
+            <button type="button" disabled={!presetName.trim()} data-save-branch-preset onClick={savePreset}>{t('filter.savePreset')}</button>
+          </div>}
+          {presetFeedback && <div role="status">{presetFeedback}</div>}
+        </div>
+        <div className="gg-history">
+          <label>{t('filter.scope')}
+            {restricted ? <span title={branchGlob || selectedRefs.join(', ')}>{branchGlob.trim() ? t('filter.matching') : t('filter.selected', { count: selectedRefs.length })}</span> :
+              <select value={includeAll ? 'all' : 'head'} onChange={event => onIncludeAll(event.target.value === 'all')}>
+                <option value="all">{t('toolbar.includeAll')}</option>
+                <option value="head">{t('filter.head')}</option>
+              </select>}
           </label>
-          <label className={css.sheetField}>
-            <span className={css.sheetLabel}>{t('filter.startup')}</span>
-            <select className={`${css.select} ${css.sheetControl}`} value={startup} aria-label={t('filter.startup')}
-              data-branch-startup onChange={event => onStartup(event.target.value as BranchStartup)}>
+          <label>{t('toolbar.firstParent')}<input type="checkbox" checked={firstParent} onChange={event => onFirstParent(event.target.checked)} /></label>
+          <label>{t('filter.startup')}
+            <select value={startup} data-branch-startup onChange={event => onStartup(event.target.value as BranchStartup)}>
               <option value="all">{t('filter.startupAll')}</option>
               <option value="current">{t('filter.startupCurrent')}</option>
               <option value="selected">{t('filter.startupSelected')}</option>
             </select>
           </label>
         </div>
-        <div className={css.sheetGroup}>
-          <label className={css.sheetField}>
-            <span className={css.sheetLabel}>{t('filter.advanced')}</span>
-            <input className={`${css.search} ${css.sheetControl}`} type="text" value={branchGlob}
-              onChange={event => onBranchGlob(event.target.value)} placeholder={t('toolbar.branchPlaceholder')} aria-label={t('toolbar.branch')} />
-          </label>
-          <div className={css.presetRow}>
-            <input className={`${css.search} ${css.sheetControl}`} type="text" value={presetName}
-              onChange={event => setPresetName(event.target.value)} placeholder={t('filter.presetName')}
-              aria-label={t('filter.presetName')} data-branch-preset-name />
-            <button type="button" className={css.secondaryButton} data-save-branch-preset onClick={savePreset}>{t('filter.savePreset')}</button>
-          </div>
-          {presetFeedback !== undefined && <p className={css.sheetNote} role="status">{presetFeedback}</p>}
-        </div>
-        <div className={css.sheetGroup}>
-          <label className={css.check}><input type="checkbox" checked={includeAll} onChange={event => onIncludeAll(event.target.checked)} />{t('toolbar.includeAll')}</label>
-          <label className={css.check}><input type="checkbox" checked={firstParent} onChange={event => onFirstParent(event.target.checked)} />{t('toolbar.firstParent')}</label>
-        </div>
-        <p className={css.sheetNote}>{t('filter.hint')}</p>
-      </div>
-      <div className={css.sheetFooter}>
-        <button type="button" className={css.secondaryButton} onClick={onReset}>{t('filter.reset')}</button>
-        <button type="button" className={css.secondaryButton} onClick={onClose}>{t('common.close')}</button>
       </div>
     </Dropdown>
   )
@@ -4236,7 +4264,7 @@ interface RepositoryControls {
   readonly openWorkspacePath?: ((path: string, signal: AbortSignal) => Promise<RemoteResult<unknown>>) | undefined
 }
 
-function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorkingTree, readWorkingTreeFile, compare, metadata, avatars: readAvatars, checkout, checkoutCommit, remoteOperation, trackingCheckout, createBranch, addTag, deleteTag, archiveTag, pushTag, renameBranch,
+function GitGraphContent({ workspace: workspaceRpc, watchRepository, read, readCommit, readFile, readFileDiff, readWorkingTree, readWorkingTreeFile, compare, metadata, avatars: readAvatars, checkout, checkoutCommit, remoteOperation, trackingCheckout, createBranch, addTag, deleteTag, archiveTag, pushTag, renameBranch,
   canOpenWorkspacePath, openWorkspacePath,
   repository, unselected = false, autoSelectFirst = true, repositories, ignored = [], scanDepth = 0, scanning = false,
   addError, addPending = false, listingError, refreshRepositories, repositoryFocus = 0, onDepth, onScan, onClearAddError,
@@ -4270,12 +4298,12 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const [sort, setSort] = useState<'date' | 'author-date' | 'topological'>('date')
   const [loading, setLoading] = useState(!unselected)
   const [error, setError] = useState<string>()
-  const [viewingFile, setViewingFile] = useState<{ hash: string; change: GitGraphFileChange; baseHash?: string }>()
   const [comparison, setComparison] = useState<ComparisonState>()
   const [showWorkingTree, setShowWorkingTree] = useState(false)
   const [workingTreeChanges, setWorkingTreeChanges] = useState<GitGraphWorkingTreeChanges>()
   const [workingTreeError, setWorkingTreeError] = useState<string>()
   const [workingTreeFile, setWorkingTreeFile] = useState<string>()
+  const [externalRevision, setExternalRevision] = useState(0)
   const [readRevision, setReadRevision] = useState(0)
   const [checkoutPending, setCheckoutPending] = useState<string>()
   const [commitConfirmation, setCommitConfirmation] = useState<{ menu: CommitMenuState; path: string }>()
@@ -4290,6 +4318,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const [fileMenu, setFileMenu] = useState<FileMenuState>()
   const [worktreeCompareBase, setWorktreeCompareBase] = useState<string>()
   const [worktreeCompareFile, setWorktreeCompareFile] = useState<GitGraphFileChange>()
+  const [timeline, setTimeline] = useState<{ hash: string; path: string }>()
   const [fileSourceView, setFileSourceView] = useState<{ readonly hash: string; readonly path: string }>()
   const [worktreeCurrent, setWorktreeCurrent] = useState<string>()
   const [hiddenHashes, setHiddenHashes] = useState<readonly string[]>([])
@@ -4604,7 +4633,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           const tip = next.commits.find(commit => commit.hash === focus.tip)
           return tip !== undefined && refMatches(tip, current) ? current : 'all'
         })
-        setViewingFile(undefined)
         setComparison(undefined)
         if (!sameSelection) setSelectedRefs([focus.ref])
         setStartup('selected')
@@ -4664,7 +4692,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       skipQuery.current = undefined
     }
     void load(request)
-  }, [load, createRequest, maxCommits, selectedRefs, branchGlob, readRevision, unselected])
+  }, [load, createRequest, maxCommits, selectedRefs, branchGlob, readRevision, externalRevision, unselected])
 
   useEffect(() => {
     mounted.current = true
@@ -4711,7 +4739,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       if (!cancelled) setWorkingTreeError(cause instanceof Error ? cause.message : String(cause))
     })
     return () => { cancelled = true; controller.abort() }
-  }, [showWorkingTree, readWorkingTree, readRevision])
+  }, [showWorkingTree, readWorkingTree, readRevision, externalRevision])
 
   // Desktop availability is a real Session Remote answer. A failed/refused
   // answer keeps the always-available internal viewer and hides the external
@@ -4743,7 +4771,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       if (result.ok) setGraphMetadata(result.value)
     }).catch(() => { /* metadata failure is surfaced by the metadata strip */ })
     return () => { cancelled = true; controller.abort() }
-  }, [metadata, readRevision, unselected])
+  }, [metadata, readRevision, externalRevision, unselected])
 
   const allCommits = useMemo(() => {
     if (snapshot === undefined) return []
@@ -4795,7 +4823,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     const baseHash = selectedHash
     autoSelected.current = false
     invalidateLocate()
-    setViewingFile(undefined)
     setShowWorkingTree(false)
     setWorkingTreeFile(undefined)
     setWorktreeCompareBase(undefined)
@@ -4809,7 +4836,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     autoSelected.current = false
     invalidateLocate()
     setComparison(undefined)
-    setViewingFile(undefined)
     setShowWorkingTree(false)
     setWorkingTreeFile(undefined)
     setFileSourceView(undefined)
@@ -4893,7 +4919,9 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setCopyNotice({ state, name, point })
   }
 
-  const runFileMenuAction = (action: 'diff' | 'history' | 'compare-working' | 'open-working' | 'open-external' | 'copy-relative' | 'copy-absolute') => {
+  const [panel,setPanel]=useState<Panel>()
+  useEffect(()=>setPanel(undefined),[snapshot?.path])
+  const runFileMenuAction = (action: 'preview' | 'blame' | 'diff' | 'history' | 'timeline' | 'compare-working' | 'open-working' | 'open-external' | 'copy-relative' | 'copy-absolute') => {
     const target = fileMenu
     if (target === undefined || snapshot === undefined) return
     const change = target.change
@@ -4918,7 +4946,14 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       setWorktreeCompareFile(undefined)
       return
     }
-    if (action === 'history') {
+    if (action === 'timeline') {
+      const working = target.origin === 'worktree' || target.origin === 'worktree-compare'
+      const hash = working ? snapshot.head : target.hash ?? target.historyHash
+      if (hash) setTimeline({ hash, path: working || change.type === 'D' ? change.oldPath : path })
+      else setNavigationHint(t('details.historyEmpty'))
+      return
+    }
+    if (action === 'history'||action==='preview'||action==='blame') {
       const deleted = change.type === 'D' && target.baseHash !== undefined
       const hash = deleted ? target.baseHash : target.historyHash ?? target.hash ?? target.baseHash
       const historyPath = deleted
@@ -4930,6 +4965,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
               ? change.newPath
               : target.baseHash !== undefined && change.type !== 'D' ? change.oldPath : change.newPath)
       if (hash !== undefined) {
+        if(action!=='history'){setPanel({action,hash,path:historyPath});return}
         target.review?.mark(true)
         setFileSourceView({ hash, path: historyPath })
         setWorktreeCurrent(undefined)
@@ -4980,7 +5016,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       if (controller.signal.aborted || sequence !== locationSequence.current) return
       setComparison(undefined)
       setShowWorkingTree(false)
-      setViewingFile(undefined)
       setWorktreeCompareBase(undefined)
       setSheet(undefined)
       setHiddenHashes(current => current.filter(item => item !== hash))
@@ -5037,11 +5072,11 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         return
       }
       autoSelected.current = false
+      setComparison(undefined)
       setSelectedHash(undefined)
       return
     }
     autoSelected.current = false
-    if (viewingFile !== undefined) setViewingFile(undefined)
     setComparison(undefined)
     setShowWorkingTree(false)
     setWorkingTreeFile(undefined)
@@ -5049,7 +5084,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   }
   const toggleWorkingTree = () => {
     invalidateLocate()
-    setViewingFile(undefined)
     setComparison(undefined)
     setSelectedHash(undefined)
     setShowWorkingTree(current => !current)
@@ -5057,7 +5091,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const jumpToParent = (hash: string) => {
     autoSelected.current = false
     invalidateLocate()
-    setViewingFile(undefined)
     setComparison(undefined)
     setShowWorkingTree(false)
     setWorkingTreeFile(undefined)
@@ -5116,7 +5149,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setBranchGlob('')
     setRefFilter('all')
     setMaxCommits(display.historyInitial)
-    setViewingFile(undefined)
     setComparison(undefined)
     setShowWorkingTree(false)
     setBranchMenu(undefined)
@@ -5141,12 +5173,12 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       return
     }
     cancelGraphRead()
-    setSelectedRefs(current => current.includes(ref) ? current.filter(item => item !== ref) : [...current, ref])
-    setStartup('selected')
+    const next = selectedRefs.includes(ref) ? selectedRefs.filter(item => item !== ref) : [...selectedRefs, ref]
+    setSelectedRefs(next)
+    setStartup(next.length ? 'selected' : 'all')
     setFocusedBranch(undefined)
     setBranchGlob('')
     setMaxCommits(display.historyInitial)
-    setViewingFile(undefined)
     setComparison(undefined)
   }
   const applyPreset = (preset: GitGraphBranchPreset) => {
@@ -5157,7 +5189,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     setStartup('selected')
     setBranchGlob(preset.glob)
     setMaxCommits(display.historyInitial)
-    setViewingFile(undefined)
     setComparison(undefined)
     setSheet(undefined)
   }
@@ -6110,9 +6141,9 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   // The badge counts only the filters that live in the filter sheet; branch
   // focus has its own visible line, so counting it twice would mislead.
   const activeFilterCount = (refFilter === 'all' ? 0 : 1)
-    + (includeAll ? 0 : 1)
+    + (includeAll || selectedRefs.length || branchGlob.trim() ? 0 : 1)
     + (firstParent ? 1 : 0)
-    + (branchGlob.trim().length === 0 ? 0 : 1)
+    + (branchGlob.trim() || selectedRefs.length ? 1 : 0)
 
   const rowHeight = graphRowHeight(display)
   const workingTreeChanged = snapshot?.workingTree.changed === true
@@ -6195,7 +6226,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     return () => { cancelAnimationFrame(frameId); observer.disconnect() }
     // The inline panels are dependencies on purpose: opening a file diff or a
     // comparison changes row heights without changing the row count.
-  }, [layout, workingTreeChanged, rowHeight, selectedHash, showWorkingTree, display, viewingFile, comparison?.targetHash, workingTreeFile])
+  }, [layout, workingTreeChanged, rowHeight, selectedHash, showWorkingTree, display, comparison?.targetHash, workingTreeFile])
 
   const loadMore = useCallback(() => {
     cancelGraphRead()
@@ -6241,9 +6272,8 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         : saved.selectedRefs.filter(ref => available.has(ref))
     setSelectedRefs(current => current.length === 0 && refs.length === 0 ? current : refs)
     setFocusedBranch(refs.length === 1 && saved.startup !== 'selected' ? refs[0] : undefined)
-    setStartup(refs.length === 0 && saved.startup === 'selected' && saved.branchGlob.length > 0
-      ? 'selected' : saved.startup)
-    setBranchGlob(saved.startup === 'all' ? '' : saved.branchGlob)
+    setStartup(saved.startup === 'selected' && !refs.length && !saved.branchGlob ? 'all' : saved.startup)
+    setBranchGlob(saved.startup === 'selected' ? saved.branchGlob : '')
     setRefFilter(saved.refFilter)
     setSort(saved.sort)
     setIncludeAll(saved.includeAll)
@@ -6263,6 +6293,10 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
 
   useEffect(() => {
     if (snapshot === undefined || preferencesRepo !== snapshot.path) return
+    if (startup === 'selected' && !selectedRefs.length && !branchGlob.trim()) {
+      setStartup('all')
+      return
+    }
     saveBranchPreferences(snapshot.path, {
       selectedRefs, startup, refFilter, sort, includeAll, firstParent,
       branchGlob, presets,
@@ -6273,7 +6307,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   useLayoutEffect(() => {
     if (selectedHash === undefined) return
     setShowWorkingTree(false)
-    setViewingFile(undefined)
     setComparison(current => current?.targetHash === selectedHash ? current : undefined)
     setWorkingTreeFile(undefined)
     setNavigationHint(undefined)
@@ -6377,7 +6410,11 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         || tagPushDialog !== undefined || renameDialog !== undefined) return
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
         event.preventDefault()
-        if (event.shiftKey) {
+        const diff = event.target instanceof Element ? event.target.closest('.dsh-git-graph-file-viewer')?.querySelector<HTMLInputElement>('[data-diff-search]') : null
+        if (!event.shiftKey && diff) {
+          diff.focus()
+          diff.select()
+        } else if (event.shiftKey) {
           section.querySelector<HTMLButtonElement>('[data-settings-trigger]')?.click()
         } else {
           setFindOpen(true)
@@ -6424,7 +6461,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   // exempt, as is a branch context menu: right-clicking a row and then choosing
   // one of its commands must not close the row's list on mousedown first.
   useEffect(() => {
-    if (sheet === undefined) return undefined
+    if (sheet === undefined || sheet === 'settings') return undefined
     const onPointerDown = (event: MouseEvent) => {
       const target = event.target
       if (target instanceof Element && target.closest('[data-git-graph-dropdown], [data-git-graph-dropdown-trigger], [data-git-graph-context-menu], [aria-haspopup="dialog"]') !== null) return
@@ -6440,7 +6477,10 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const resizeColumn = (column: CommitColumn, width: number) => setDisplay(current => ({ ...current,
     fitDescription: column === 'description' ? false : current.fitDescription,
     columnWidths: { ...current.columnWidths, [column]: clampColumnWidth(column, width) } }))
-  const columnStyle: CSSProperties & { '--git-graph-columns': string; '--git-graph-row-min': string; '--git-graph-row-height': string; '--git-graph-svg-width': string } = {
+  const columnStyle: CSSProperties & Record<'--gg-date' | '--gg-author' | '--gg-hash', string> & { '--git-graph-columns': string; '--git-graph-row-min': string; '--git-graph-row-height': string; '--git-graph-svg-width': string } = {
+    '--gg-date': display.columnWidths.date + 'px',
+    '--gg-author': display.columnWidths.author + 'px',
+    '--gg-hash': display.columnWidths.hash + 'px',
     '--git-graph-columns': columns.map(column => column === 'description' && display.fitDescription ? `minmax(${display.columnWidths[column]}px, 1fr)` : `${display.columnWidths[column]}px`).join(' '),
     '--git-graph-row-min': `${rowMin}px`,
     '--git-graph-row-height': `${rowHeight}px`,
@@ -6490,7 +6530,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       commits={visibleCommits} headHash={snapshot?.head}
       onCompareBase={hash => { setShowWorkingTree(false); compareWithWorkingTree(hash) }}
       onClose={() => setShowWorkingTree(false)} onOpenFile={path => setWorkingTreeFile(path)} />
-    {workingTreeFile !== undefined && <WorkingTreeFileViewer key={`${workingTreeFile}:${readRevision}`} path={workingTreeFile} readWorkingTreeFile={readWorkingTreeFile} onClose={() => setWorkingTreeFile(undefined)} />}
+    {workingTreeFile !== undefined && <WorkingTreeFileViewer baseHash={snapshot?.head??undefined} key={`${workingTreeFile}:${readRevision}:${externalRevision}`} path={workingTreeFile} readWorkingTreeFile={readWorkingTreeFile} onClose={() => setWorkingTreeFile(undefined)} />}
   </> : selectedCommit === undefined || snapshot === undefined ? null : <>
     {selectedStash ? <StashDetailsPanel key={selectedCommit.hash} hash={selectedCommit.hash} metadata={metadata} readCommit={readCommit}
       compare={compare} readFileDiff={readFileDiff} readFile={readFile} readRevision={readRevision}
@@ -6505,9 +6545,11 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       onCompare={() => comparison?.targetHash === selectedCommit.hash ? closeComparison() : setComparison({ targetHash: selectedCommit.hash, returnHash: selectedCommit.hash })}
       onParentJump={jumpToParent} parentState={parentState}
       onChildJump={jumpToParent} children={selectedChildren} childState={parentState}
-      onOpenFile={(hash, change) => setViewingFile({ hash, change })} />}
-    {viewingFile !== undefined && viewingFile.hash === selectedCommit.hash && <FileViewer key={`${viewingFile.hash}:${viewingFile.change.newPath}:${readRevision}`}
-      hash={viewingFile.hash} baseHash={viewingFile.baseHash ?? selectedCommit.parents[0]} change={viewingFile.change} readFileDiff={readFileDiff} readFile={readFile} onClose={() => setViewingFile(undefined)} />}
+      readFile={readFile} readFileDiff={readFileDiff} onCollapse={() => {
+        autoSelected.current = false
+        selectCommit(selectedCommit.hash)
+        revealGraphRow(panelRef.current, selectedCommit.hash)?.focus({ preventScroll: true })
+      }} />}
     {comparison?.targetHash === selectedCommit.hash && <ComparePanel key={`${comparison.baseHash ?? 'auto'}:${selectedCommit.hash}:${readRevision}`}
       readRevision={readRevision} repository={snapshot.path} targetHash={selectedCommit.hash}
       initialBaseHash={comparison.baseHash} commits={snapshot.commits} compare={compare}
@@ -6545,6 +6587,39 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   const menuRepositories: GitGraphRepositories = repositories !== undefined && Array.isArray(repositories.repositories)
     ? repositories : { workspace: '', main: null, repositories: [] }
   const writePending = remoteControls.pending || checkoutPending !== undefined || trackingPending || createPending || tagPending || tagPushPending || renamePending
+  const autoBusy = useRef(false)
+  autoBusy.current = !!panel || writePending || loading || sheet === 'settings'
+  const watchPath = snapshot && snapshot.state !== 'not-git' && !unselected ? snapshot.path : undefined
+  useEffect(() => {
+    if (!watchPath || !watchRepository) return
+    const controller = new AbortController()
+    const { signal } = controller
+    let timer: ReturnType<typeof setTimeout>
+    let revision: number | undefined
+    async function poll() {
+      if (signal.aborted || !watchRepository) return
+      if (document.hidden || autoBusy.current) {
+        timer = setTimeout(poll, 1500)
+        return
+      }
+      try {
+        const result = await watchRepository(signal)
+        if (signal.aborted) return
+        if (!result.ok) throw new Error(result.error.message)
+        if (revision !== undefined && revision !== result.value && !autoBusy.current) setExternalRevision(n => n + 1)
+        if (!autoBusy.current) revision = result.value
+        timer = setTimeout(poll, 1500)
+      } catch {
+        if (signal.aborted) return
+        timer = setTimeout(() => {
+          if (!autoBusy.current && !document.hidden) setExternalRevision(n => n + 1)
+          void poll()
+        }, 30000)
+      }
+    }
+    void poll()
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [watchPath, watchRepository])
   // A later Git operation supersedes the previous result, including its recorded HEAD.
   useEffect(() => {
     if (!writePending) return
@@ -6642,6 +6717,16 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
   }
 
   return (
+    <Actions.Provider value={workspaceRpc && snapshot && snapshot.state!=='not-git'?{
+      t,snapshot,settings:remoteControls.settings,open:setPanel,refresh,busy:writePending,
+      jump:hash=>{setPanel(undefined);locateExactHash(hash)},
+      run:async (q,signal=new AbortController().signal)=>{
+        const result=await workspaceRpc(q,signal)
+        if(!result.ok)throw Error(result.error.message)
+        return result.value
+      }
+    }:undefined}>
+    {panel&&workspaceRpc&&snapshot&&snapshot.state!=='not-git'&&<WorkspaceDialog key={panel.action} panel={panel} close={()=>setPanel(undefined)}/>}
     <IssueContext.Provider value={issueContext}>
     <BranchMenuContext.Provider value={openBranchMenu}>
     <BranchCheckoutContext.Provider value={checkoutActions}>
@@ -6661,7 +6746,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
       >
       {/* One line of orientation: which branch, whether the tree is dirty, where
           we are, and the two actions that are not about narrowing the graph. */}
-      <header className={css.header}>
+      <header className={css.header} data-preview={sheet === 'settings' || undefined}>
         <div className={css.headerMain}>
           <button type="button" ref={repositoryTrigger} className={`${css.branchButton} ${css.repositoryButton}`}
             data-git-graph-dropdown-trigger data-repository-trigger
@@ -6669,7 +6754,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
             aria-expanded={sheet === 'repository'} aria-haspopup="dialog"
             aria-label={unselected ? t('repository.switch') : t('repository.current', { name: repositoryLabel })}
             title={repositoryTooltip}>
-            <RepositoryGlyph kind={selectedRepository?.kind ?? 'main'} /><span className={css.branchName}>{repositoryLabel}</span><ChevronGlyph />
+            <BranchGlyph /><span className={css.branchName}>{repositoryLabel}</span><ChevronGlyph />
           </button>
           {snapshot !== undefined && snapshot.state !== 'not-git' && (
             <button type="button" ref={branchTrigger} className={css.branchButton} data-detached={snapshot.branch === null}
@@ -6677,7 +6762,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
               onClick={event => { sheetTrigger.current = event.currentTarget; setSheet(sheet === 'branch' ? undefined : 'branch') }}
               aria-expanded={sheet === 'branch'} aria-haspopup="dialog"
               title={t('branch.title')} aria-label={`${t('branch.aria')}: ${branchLabel}`}>
-              <BranchGlyph />
               <span className={css.branchName}>{branchLabel}</span>
               <ChevronGlyph />
             </button>)}
@@ -6686,6 +6770,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           )}
         </div>
         <div className={css.toolbarActions} role="toolbar" aria-label={t('toolbar.aria')}>
+          <Sync revision={readRevision+externalRevision}/><Manage/>
           {remoteOperation && snapshot !== undefined && snapshot.state !== 'not-git' && <button type="button" className={css.iconButton}
             data-fetch-all title={t(remoteControls.settings?.fetchAndPrune ? 'remote.fetchAllPrune' : 'remote.fetchAll')}
             disabled={writePending} onClick={() => void remoteControls.run('fetchAll')}><FetchIcon /></button>}
@@ -6698,7 +6783,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           <button type="button" className={css.iconButton} data-git-graph-dropdown-trigger data-settings-trigger
             onClick={event => { sheetTrigger.current = event.currentTarget; setSheet(current => current === 'settings' ? undefined : 'settings') }}
             aria-pressed={sheet === 'settings'} aria-expanded={sheet === 'settings'} aria-haspopup="dialog"
-            title={t('toolbar.settings')} aria-label={t('toolbar.settings')}><SlidersGlyph /></button>
+            title={t('toolbar.settings')} aria-label={t('toolbar.settings')}><SlidersGlyph />{sheet === 'settings' && <span>{t('toolbar.settings')}</span>}</button>
           <button type="button" className={css.iconButton} data-loading={loading} onClick={refreshAll} disabled={loading} title={t('toolbar.refresh')} aria-label={t('toolbar.refresh')}><RefreshGlyph /></button>
         </div>
         {/* Menus are absolutely positioned children of the bar, so they hang
@@ -6722,9 +6807,15 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
             onSelect={selectBranch} onToggle={toggleBranchFilter} onShowAll={clearBranchFocus} onApplyPreset={applyPreset} />
         )}
         {sheet === 'filter' && (
-          <FilterMenu refFilter={refFilter} startup={startup} includeAll={includeAll} firstParent={firstParent} branchGlob={branchGlob}
-            onRefFilter={value => { cancelGraphRead(); setRefFilter(value) }}
+          <FilterMenu selectedRefs={selectedRefs} presets={presets} onApplyPreset={applyPreset} refFilter={refFilter} startup={startup} includeAll={includeAll} firstParent={firstParent} branchGlob={branchGlob}
+            onRefFilter={value => { invalidateLocate(); setRefFilter(value) }}
             onStartup={value => {
+              if (value === 'selected') {
+                // A named selection needs actual refs. Reuse the branch picker.
+                sheetTrigger.current = branchTrigger.current ?? undefined
+                setSheet('branch')
+                return
+              }
               cancelGraphRead()
               setStartup(value)
               if (value === 'all') {
@@ -6742,28 +6833,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
             onSavePreset={savePreset}
             onReset={() => { cancelGraphRead(); setRefFilter('all'); setStartup('all'); setSelectedRefs([]); setFocusedBranch(undefined); setIncludeAll(true); setFirstParent(false); setBranchGlob(''); setMaxCommits(display.historyInitial) }}
             onClose={() => setSheet(undefined)} />
-        )}
-        {sheet === 'settings' && (
-          <Dropdown label={t('toolbar.settings')} tall>
-            <div className={css.sheetHeader}>
-              <span className={css.sheetTitle}>{t('toolbar.settings')}</span>
-              <button type="button" className={css.iconButton} onClick={() => setSheet(undefined)} title={t('common.close')} aria-label={t('common.close')}><CloseGlyph /></button>
-            </div>
-            <div className={css.dropdownBody}>
-              {remoteOperation && <RemoteSettings controls={remoteControls} t={t} hidden={display.hiddenRemotes} onToggle={name =>
-                setDisplay(current => ({ ...current, hiddenRemotes: current.hiddenRemotes.includes(name)
-                  ? current.hiddenRemotes.filter(item => item !== name) : [...current.hiddenRemotes, name] }))} />}
-              {snapshot && snapshot.state !== 'not-git' && <IssueSettings key={snapshot.path} rules={issueRules} commits={snapshot.commits} t={t} />}
-              <SettingsPanel settings={display} onChange={changeDisplaySettings}
-                hiddenHashes={hiddenHashes}
-                onUnhide={hash => setHiddenHashes(current => hash === undefined ? [] : current.filter(item => item !== hash))}
-                diagnostics={`build ${BUILD_ID} · ${measuredOk ? '已测量' : '等距回退'} · ${measureLog.current} · 节点 ${layout.nodes.length}`} />
-            </div>
-            <div className={css.sheetFooter}>
-              <button type="button" className={css.secondaryButton} onClick={() => changeDisplaySettings(DEFAULT_DISPLAY_SETTINGS)}>{t('settings.reset')}</button>
-              <button type="button" className={css.secondaryButton} onClick={() => setSheet(undefined)}>{t('settings.close')}</button>
-            </div>
-          </Dropdown>
         )}
       </header>
 
@@ -6806,7 +6875,7 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
 
       {/* Everything below the chrome. Every secondary surface is anchored to
           the bar above, so nothing here takes the graph over. */}
-      <div className={css.body}>
+      <div className={css.body} data-fit-description={display.fitDescription || undefined} data-settings-preview={sheet === 'settings' || undefined}>
         {listingError !== undefined && <div className={css.error} role="status">{t('repository.error', { message: listingError })}
           <button type="button" className={css.secondaryButton} onClick={refreshRepositories}>{t('common.retry')}</button></div>}
         {error !== undefined && !(remoteControls.pullResult && pullRefreshFailed) && <div className={css.error} role="alert">{t('error.graph', { message: error })}<button type="button" className={css.secondaryButton} onClick={() => void refresh()} disabled={loading}>{t('common.retry')}</button></div>}
@@ -6816,7 +6885,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
           settings={remoteControls.settings} t={t} close={() => setMergeDialog(undefined)} submit={async action => {
             if (await remoteControls.run(action) && action.action === 'cherryPick' && action.noCommit) {
               invalidateLocate()
-              setViewingFile(undefined)
               setSelectedHash(undefined)
               setWorkingTreeFile(undefined)
               setComparison(undefined)
@@ -7012,15 +7080,29 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
         {snapshot !== undefined && snapshot.state !== 'not-git' && <MetadataStrip readMetadata={metadata} readRevision={readRevision}
           showTags={display.showTags} showStashes={display.showStashes} onOpenTag={openTagDetail} onOpenStash={openStashDetail} />}
       </div>
+      {sheet === 'settings' && (
+        <SettingsPanel t={t} settings={display} repository={repositoryLabel} onChange={changeDisplaySettings}
+          onClose={() => { setSheet(undefined); sheetTrigger.current?.focus({ preventScroll: true }) }}
+          remote={remoteOperation && <RemoteSettings controls={remoteControls} t={t} hidden={display.hiddenRemotes} onToggle={name =>
+            setDisplay(current => ({ ...current, hiddenRemotes: current.hiddenRemotes.includes(name)
+              ? current.hiddenRemotes.filter(item => item !== name) : [...current.hiddenRemotes, name] }))} />}
+          issue={snapshot && snapshot.state !== 'not-git' && <IssueSettings key={snapshot.path} rules={issueRules} commits={snapshot.commits} t={t} />}
+          hiddenHashes={hiddenHashes}
+          onUnhide={hash => setHiddenHashes(current => hash === undefined ? [] : current.filter(item => item !== hash))}
+          diagnostics={`build ${BUILD_ID} · ${measuredOk ? '已测量' : '等距回退'} · ${measureLog.current} · 节点 ${layout.nodes.length}`} />
+      )}
       {sheet === 'columns' && columnMenuPoint !== undefined && <ColumnContextMenu point={columnMenuPoint} display={display} sort={sort}
         onDisplay={key => setDisplay(current => ({ ...current, [key]: !current[key] }))}
         onSort={value => { cancelGraphRead(); setSort(value); setMaxCommits(display.historyInitial) }}
         onClose={() => { setSheet(undefined); sheetTrigger.current?.focus({ preventScroll: true }) }} />}
+      {timeline && <FileTimeline file={timeline} read={read} close={() => setTimeline(undefined)} locate={hash => locateExactHash(hash)} />}
       {fileMenu !== undefined && (
         <FileContextMenu menu={fileMenu} onClose={closeFileMenu}
           canOpenExternal={externalOpen === 'available' && fileMenu.change.type !== 'D'}
           onDiff={() => runFileMenuAction('diff')}
+          onVersion={runFileMenuAction}
           onHistory={() => runFileMenuAction('history')}
+          onTimeline={() => runFileMenuAction('timeline')}
           onCompareWorking={() => runFileMenuAction('compare-working')}
           onOpenWorking={() => runFileMenuAction('open-working')}
           onOpenExternal={() => runFileMenuAction('open-external')}
@@ -7179,6 +7261,6 @@ function GitGraphContent({ read, readCommit, readFile, readFileDiff, readWorking
     </TrackingCheckoutContext.Provider>
     </BranchCheckoutContext.Provider>
     </BranchMenuContext.Provider>
-    </IssueContext.Provider>
+    </IssueContext.Provider></Actions.Provider>
   )
 }

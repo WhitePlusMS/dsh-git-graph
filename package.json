@@ -1,6 +1,6 @@
 {
   "name": "@whiteplusms/dsh-git-graph",
-  "version": "1.0.5",
+  "version": "1.2.0",
   "description": "Git Graph for DeepSeek Harness (DSH) Web. Explore commit history, compare diffs, review code, manage branches and switch repositories. Fetch, pull, push, merge, cherry-pick and stash from the sidebar.",
   "icon": "./icon.svg",
   "type": "module",

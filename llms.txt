@@ -2,13 +2,13 @@
 
 > A Git client in the right sidebar of DeepSeek Harness (DSH) Web. The npm package is `@whiteplusms/dsh-git-graph`. The unscoped package belongs to another project.
 
-Users can inspect history, compare commits, review files, switch repositories and work with submodules. Sidebar actions such as checkout, merge, cherry-pick, revert, push and pull can change a repository. Viewing history requires neither a chat message nor a model API key.
+Users can inspect history, compare commits, review files, switch repositories and work with submodules. Sidebar actions such as stage, commit, amend, file restore, local branch deletion, checkout, merge, cherry-pick, revert, push and pull can change a repository. Viewing history requires neither a chat message nor a model API key.
 
 The plugin exposes one read-only model tool, `git_graph`. It reads commits, references, HEAD and working-tree status. It cannot perform sidebar writes. Its optional inputs are `path`, `max_commits` (1–2000, default 100), `all`, `first_parent`, `glob`, `search` and `sort`.
 
 ## Installation and versions
 
-- [Installation guide](https://github.com/WhitePlusMS/dsh-git-graph#install-and-open) — Git Graph 1.0.5 supports DSH 0.2 from 0.2.0-rc.1 and DSH 0.3. Install with `dsh plugin --profile web add @whiteplusms/dsh-git-graph`. Meet the Node.js requirements of both DSH and the plugin.
+- [Installation guide](https://github.com/WhitePlusMS/dsh-git-graph#install-and-open) — Git Graph 1.2.0 supports DSH 0.2 from 0.2.0-rc.1 and DSH 0.3. Install with `dsh plugin --profile web add @whiteplusms/dsh-git-graph`. Meet the Node.js requirements of both DSH and the plugin.
 - [npm package](https://www.npmjs.com/package/@whiteplusms/dsh-git-graph) — Use the published version for npm installation. The source tree can contain unreleased changes.
 - [GitHub releases](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) — Published archive and checksums.
 

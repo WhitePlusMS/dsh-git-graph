@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.0 — 2026-12-14
+
+- 重排工具栏、设置和提交详情，支持拖动详情高度、浏览文件历史、展开差异上下文和自动刷新。筛选支持分支规则与预设，修复快速切换引用类型时显示旧结果的问题。
+- 新增上游领先和落后计数、空白差异选项、逐行追溯和图片对比。
+- 可预览并恢复单个历史文件到工作区、撤销恢复、删除本地分支，以及打开 PR 或 MR 创建页。
+- 新增暂存、取消暂存、提交和修改上次提交。写操作由用户在侧栏发起，模型工具保持只读。
+
+- The redesigned sidebar adds resizable commit details, file history, expandable diff context and automatic refresh. Filters support branch presets and keep pending results when switching reference types.
+- Inspect upstream counts, ignore whitespace, trace line authors and compare images.
+- Preview and restore a historical file without changing the index, undo a restore, delete a local branch or open a PR or MR creation page.
+- Stage, unstage, commit and amend in the sidebar. The model tool remains read-only.
+
 ## 1.0.5 — 2026-12-14
 
 - 从 DSH 0.2.0-rc.1 到 0.3 系列共用同一份插件包与安装命令。恢复宿主依赖兼容范围，保留现有 Git 操作和模型只读权限。

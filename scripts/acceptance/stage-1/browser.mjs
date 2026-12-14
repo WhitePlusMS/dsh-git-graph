@@ -258,7 +258,7 @@ export async function runBrowser({url,fixture,output,baseline=false,selectedCase
         await graph.getByRole('button',{name:'查找',exact:true}).click()
         await graph.getByRole('button',{name:'显示全部分支',exact:true}).click()
         await row(graph,remoteTip).waitFor()
-        const toggleFilters = graph.locator('button[title="筛选与排序"]')
+        const toggleFilters = graph.locator('button[title="筛选提交"]')
         await toggleFilters.click()
         const glob = graph.getByRole('textbox',{name:'分支过滤',exact:true})
         await glob.fill('feat*')

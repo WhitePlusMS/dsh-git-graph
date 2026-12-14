@@ -1,3 +1,4 @@
+import { workspaceInput, workspaceResult, parseSpace } from './workspace-contract.ts'
 import type { GitGraphRemoteAction, GitGraphRemoteSettings, GitGraphRemoteConfig } from './domain.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { InvocationDescriptor, TypertSchema } from '@deepseek-ai/dsh-typert-protocol'
@@ -89,8 +90,13 @@ function parseCommit(value: unknown, path: string): GitGraphCommit {
 
 function parseInput(value: unknown): GitGraphQuery {
   const object = objectAt(value, '$')
-  rejectUnknown(object, ['maxCommits', 'all', 'firstParent', 'glob', 'branches', 'hiddenRemotes', 'locate', 'search', 'reflog', 'sort', 'headAncestry'], '$')
-  const result: { maxCommits?: number; all?: boolean; firstParent?: boolean; glob?: string[]; branches?: string[]; hiddenRemotes?: string[]; locate?: true; search?: string; reflog?: boolean; headAncestry?: boolean; sort?: GitGraphSort } = {}
+  rejectUnknown(object, ['fileHistory', 'maxCommits', 'all', 'firstParent', 'glob', 'branches', 'hiddenRemotes', 'locate', 'search', 'reflog', 'sort', 'headAncestry'], '$')
+  const result: { fileHistory?: { path: string; hash: string }; maxCommits?: number; all?: boolean; firstParent?: boolean; glob?: string[]; branches?: string[]; hiddenRemotes?: string[]; locate?: true; search?: string; reflog?: boolean; headAncestry?: boolean; sort?: GitGraphSort } = {}
+  if (object.fileHistory !== undefined) {
+    const file = objectAt(object.fileHistory, '$.fileHistory')
+    rejectUnknown(file, ['path', 'hash'], '$.fileHistory')
+    result.fileHistory = { path: stringAt(file.path, '$.fileHistory.path'), hash: hashStringAt(file.hash, '$.fileHistory.hash') }
+  }
   if (Object.hasOwn(object, 'maxCommits')) result.maxCommits = integerAt(object.maxCommits, '$.maxCommits', 1, MAX_COMMITS)
   if (Object.hasOwn(object, 'all')) result.all = booleanAt(object.all, '$.all')
   if (Object.hasOwn(object, 'firstParent')) result.firstParent = booleanAt(object.firstParent, '$.firstParent')
@@ -272,8 +278,10 @@ function parseFileRequest(value: unknown): import('./domain.ts').GitGraphFileReq
 /** File diffs accept an explicit base; blob reads remain hash/path-only. */
 function parseFileDiffRequest(value: unknown): import('./domain.ts').GitGraphFileDiffRequest {
   const object = objectAt(value, '$')
-  rejectUnknown(object, ['hash', 'path', 'baseHash'], '$')
+  rejectUnknown(object, ['hash', 'path', 'baseHash', 'contextLines','whitespace'], '$')
   return {
+    ...(object.whitespace === undefined ? {} : {whitespace:parseSpace(object.whitespace)}),
+    ...(object.contextLines === undefined ? {} : { contextLines: integerAt(object.contextLines, '$.contextLines', 3, 500) }),
     hash: hashStringAt(object.hash, '$.hash'),
     path: stringAt(object.path, '$.path'),
     ...(object.baseHash === undefined ? {} : { baseHash: hashStringAt(object.baseHash, '$.baseHash') }),
@@ -354,8 +362,10 @@ function parseWorkingTreeChanges(value: unknown): import('./domain.ts').GitGraph
 
 function parseWorkingTreeFileRequest(value: unknown): import('./domain.ts').GitGraphWorkingTreeFileRequest {
   const object = objectAt(value, '$')
-  rejectUnknown(object, ['path', 'baseHash', 'oldPath'], '$')
+  rejectUnknown(object, ['path', 'baseHash', 'oldPath', 'contextLines','whitespace'], '$')
   return {
+    ...(object.whitespace === undefined ? {} : {whitespace:parseSpace(object.whitespace)}),
+    ...(object.contextLines === undefined ? {} : { contextLines: integerAt(object.contextLines, '$.contextLines', 3, 500) }),
     path: stringAt(object.path, '$.path'),
     ...(object.baseHash === undefined ? {} : { baseHash: hashStringAt(object.baseHash, '$.baseHash') }),
     ...(object.oldPath === undefined ? {} : { oldPath: stringAt(object.oldPath, '$.oldPath') }),
@@ -1112,6 +1122,11 @@ export const gitGraphFileDiffInvocation = createGitGraphInvocation({
   schemas: { input: repositoryRequestSchema(gitGraphFileDiffRequestSchema), result: gitGraphFileDiffSchema, sessionId: sessionIdSchema },
 })
 
+export const gitGraphWatchInvocation = createGitGraphInvocation({
+  method: 'watchRepository', inputSymbol: 'GitGraphRepositoryScope', resultSymbol: 'number',
+  schemas: { input: repositoryScopeSchema, result: { parse: (value: unknown) => integerAt(value, '$', 1, Number.MAX_SAFE_INTEGER) }, sessionId: sessionIdSchema },
+})
+
 export const gitGraphWorkingTreeInvocation = createGitGraphInvocation({
   method: 'readWorkingTree', inputSymbol: 'GitGraphRepositoryScope', resultSymbol: 'GitGraphWorkingTreeChanges',
   schemas: { input: repositoryScopeSchema, result: gitGraphWorkingTreeChangesSchema, sessionId: sessionIdSchema },
@@ -1140,6 +1155,11 @@ export const gitGraphCheckoutInvocation = createGitGraphInvocation({
   method: 'checkout', inputSymbol: 'GitGraphCheckoutRequest', resultSymbol: 'GitGraphCheckoutResult',
   schemas: { input: repositoryRequestSchema(gitGraphCheckoutRequestSchema), result: gitGraphCheckoutResultSchema, sessionId: sessionIdSchema },
 })
+export const gitGraphWorkspaceInvocation = createGitGraphInvocation({
+  method:'workspace', inputSymbol:'WorkspaceRequest', resultSymbol:'WorkspaceResult',
+  schemas:{input:repositoryRequestSchema(workspaceInput),result:workspaceResult,sessionId:sessionIdSchema},
+})
+
 export const gitGraphRemoteOperationInvocation = createGitGraphInvocation({
   method: 'remoteOperation', inputSymbol: 'GitGraphRemoteAction', resultSymbol: 'GitGraphRemoteSettings',
   schemas: { input: repositoryRequestSchema(remoteActionSchema), result: remoteSettingsSchema, sessionId: sessionIdSchema },
@@ -1194,11 +1214,13 @@ export const gitGraphDescriptors = [
   gitGraphReadCommitInvocation,
   gitGraphFileInvocation,
   gitGraphFileDiffInvocation,
+  gitGraphWatchInvocation,
   gitGraphWorkingTreeInvocation,
   gitGraphWorkingTreeFileInvocation,
   gitGraphCompareInvocation,
   gitGraphMetadataInvocation,
   gitGraphCheckoutInvocation,
+  gitGraphWorkspaceInvocation,
   gitGraphRemoteOperationInvocation,
   gitGraphCheckoutCommitInvocation,
   gitGraphTrackingCheckoutInvocation,

@@ -5,7 +5,9 @@ import { join } from 'node:path'
 // Keep actions reachable at both ends of the settings scroll area, even in a short pane.
 async function checkSettingsFooter(page, graph, output) {
   const dialog = graph.getByRole('dialog', { name: '设置', exact: true })
-  const body = dialog.locator('.dsh-git-graph-dropdown-body')
+  await graph.locator('[data-settings-tab="graph"]').click()
+  const body = dialog.locator('.gg-page')
+  await body.locator('summary').click()
   const close = dialog.getByRole('button', { name: '关闭设置', exact: true })
   const reset = dialog.getByRole('button', { name: '恢复默认显示', exact: true })
   const viewport = page.viewportSize()
@@ -23,16 +25,16 @@ async function checkSettingsFooter(page, graph, output) {
         }, atBottom)
         const after = await close.boundingBox()
         assert.ok(after && Math.abs(after.y - position.y) < 1 && bounds.bottom <= after.y, 'scrollable content ends above the fixed actions')
-        if (atBottom) assert.ok(bounds.scroll > 0 && bounds.lastTop >= bounds.top && bounds.lastBottom <= bounds.bottom + 1, 'last setting is fully visible')
+        if (atBottom) assert.ok((size.height > 570 || bounds.scroll > 0) && bounds.lastTop >= bounds.top && bounds.lastBottom <= bounds.bottom + 1, 'last setting is fully visible')
         await close.click({ trial: true })
         await reset.click({ trial: true })
       }
     }
     await page.screenshot({ path: join(output, 'settings-footer.png') })
-    const palette = dialog.locator('select').filter({ has: page.locator('option[value="classic"]') })
-    await palette.selectOption('accessible')
+    await dialog.locator('[data-option="accessible"]').click()
     await reset.click()
-    assert.equal(await palette.inputValue(), 'classic')
+    await dialog.locator('dialog[open]').getByRole('button', { name: '恢复默认显示' }).click()
+    assert.equal(await dialog.locator('[data-option="classic"]').getAttribute('aria-pressed'), 'true')
     await close.click()
     await dialog.waitFor({ state: 'hidden' })
   } finally {
@@ -72,7 +74,8 @@ export async function checkRemoteOperations({ page, graph, frontend, frontendPat
   await select(graph, frontend, frontendPath)
   const panel = graph.locator('[data-remote-settings]')
   const settings = async () => {
-    if (!await panel.isVisible()) await graph.locator('[data-settings-trigger]').click()
+    if (!await graph.locator('[data-settings-panel]').isVisible()) await graph.locator('[data-settings-trigger]').click()
+    await graph.locator('[data-settings-tab="remote"]').click()
     await panel.waitFor()
   }
   const dialog = graph.locator('[data-remote-dialog]')
@@ -135,7 +138,7 @@ export async function checkRemoteOperations({ page, graph, frontend, frontendPat
     assert.deepEqual(await dialog.getByRole('button').allTextContents(), ['确认获取', '取消'])
     assert.equal(await dialog.locator('b i').textContent(), 'origin')
     assert.equal(await dialog.locator('.remote-info[title]').count(), 2)
-    assert.equal(await row('origin').locator('td[title]').getAttribute('title'), 'Fetch URL: ' + alpha)
+    assert.equal(await row('origin').locator('td[title^="Fetch URL:"]').getAttribute('title'), 'Fetch URL: ' + alpha)
     const nameFits = await row('origin').locator('.remote-name').evaluate(name =>
       name.scrollWidth === name.clientWidth && getComputedStyle(name).whiteSpace === 'nowrap')
     assert.ok(nameFits, 'short remote names remain visible on one line next to long URLs')

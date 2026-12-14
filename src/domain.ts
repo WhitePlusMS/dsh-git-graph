@@ -132,6 +132,7 @@ export type GitGraphSort = 'date' | 'author-date' | 'topological'
 /** The accepted tool input after schema validation and local bounds checks. */
 export interface GitGraphInput {
   readonly path?: string
+  readonly fileHistory?: { readonly path: string; readonly hash: string }
   readonly maxCommits?: number
   readonly all?: boolean
   readonly firstParent?: boolean
@@ -812,6 +813,8 @@ export interface GitGraphFileDiff {
 
 /** Request body for `gitGraph/readFileDiff`. */
 export interface GitGraphFileDiffRequest {
+  readonly whitespace?: import('./workspace-contract.ts').SpaceMode
+  readonly contextLines?: number
   readonly hash: string
   readonly path: string
   /** Explicit comparison base; omitted for the target commit's own changes. */
@@ -825,6 +828,8 @@ export interface GitGraphWorkingTreeChanges {
 
 /** Request body for `gitGraph/readWorkingTreeFile`: diff one file vs the working tree. */
 export interface GitGraphWorkingTreeFileRequest {
+  readonly whitespace?: import('./workspace-contract.ts').SpaceMode
+  readonly contextLines?: number
   readonly path: string
   /** Optional historical baseline; omitted keeps the HEAD/empty-tree behavior. */
   readonly baseHash?: string

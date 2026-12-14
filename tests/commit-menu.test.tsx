@@ -138,7 +138,35 @@ function click(target: Element, init: MouseEventInit = {}): void {
 }
 
 describe('commit actions and parent navigation', () => {
-  it('requires explicit consent for avatars and an open disclosure for relation reads', async () => {
+  it('resets only the active settings page and retains the preview selection', async () => {
+    const view = harness()
+    act(() => { root.render(<GitGraphView {...view.props()} />) })
+    await settle()
+    const press = (selector: string) => click(required(host.querySelector(selector)))
+    const initial = selected()
+    const commit = required(host.querySelector('[data-commit-hash]'))
+    expect(commit.querySelector('.dsh-git-graph-commit-author [data-avatar-provider]')).toBeTruthy()
+    expect(commit.querySelector('.dsh-git-graph-commit-description [data-avatar-provider]')).toBeNull()
+    press('[data-settings-trigger]')
+    expect(host.querySelector('[data-settings-preview]')).toBeTruthy()
+    press('[data-option="compact"]')
+    press('[data-history-show-tags]')
+    press('[data-settings-tab="menu"]')
+    press('[data-graph-menu-hide]')
+    press('[data-reset-page]')
+    expect(required(host.querySelector<HTMLInputElement>('[data-graph-menu-hide]')).checked).toBe(true)
+    press('[data-settings-tab="graph"]')
+    expect(required(host.querySelector('[data-option="compact"]')).getAttribute('aria-pressed')).toBe('true')
+    expect(required(host.querySelector<HTMLInputElement>('[data-history-show-tags]')).checked).toBe(false)
+    press('[data-reset-page]')
+    expect(required(host.querySelector('[data-option="full"]')).getAttribute('aria-pressed')).toBe('true')
+    press('[data-settings-trigger]')
+    await settle()
+    expect(host.querySelector('[data-settings-preview]')).toBeNull()
+    expect(selected()).toBe(initial)
+  })
+
+  it('requires explicit consent for avatars and the relations tab for relation reads', async () => {
     window.localStorage.setItem('dsh-git-graph:s:/repo', JSON.stringify({ showAvatars: true }))
     const props = harness().props()
     const original = props.forRepository(null)
@@ -152,11 +180,11 @@ describe('commit actions and parent navigation', () => {
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 500)) })
     expect(readCommit.mock.calls.some(([input]) => input.relationsOnly)).toBe(false)
     expect(avatars).not.toHaveBeenCalled()
-    const details = required(host.querySelector<HTMLDetailsElement>('[data-commit-relations]'))
-    act(() => { details.open = true; details.dispatchEvent(new Event('toggle')) })
+    click(required(host.querySelector('[data-detail-tab="relations"]')))
     await settle()
     expect(readCommit.mock.calls.filter(([input]) => input.relationsOnly)).toHaveLength(1)
     click(required(host.querySelector('[data-settings-trigger]')))
+    click(required(host.querySelector('[data-settings-tab="list"]')))
     const label = [...host.querySelectorAll('label')].find(el => el.textContent === translate('settings.showAvatars'))
     click(required(label?.querySelector('input') ?? null))
     await settle()
@@ -221,6 +249,8 @@ describe('commit actions and parent navigation', () => {
       await settle()
     }
     for (const parent of [P1, P2]) {
+      click(required(host.querySelector('[data-detail-tab="relations"]')))
+      await settle()
       const jump = required(host.querySelector<HTMLButtonElement>(`[data-parent-jump="${parent}"]`))
       act(() => { jump.click() })
       await settle()
@@ -230,6 +260,8 @@ describe('commit actions and parent navigation', () => {
       await settle()
     }
     click(row(BASE))
+    await settle()
+    click(required(host.querySelector('[data-detail-tab="relations"]')))
     await settle()
     expect(host.querySelector('[data-parent-jump]')).toBeNull()
     expect(host.querySelector(`[data-parent-row="${P1}"]`)).toBeNull()

@@ -282,6 +282,59 @@ function branchRow(name: string): HTMLButtonElement {
   return required(host.querySelector<HTMLButtonElement>(`button[title="${translate('branch.jump', { name })}"]`))
 }
 
+describe('commit filters', () => {
+  it('keeps the pending branch query when the user switches the visible ref type', async () => {
+    const props = harness(SNAPSHOT).props()
+    let release: (() => void) | undefined
+    const waiting = new Promise<void>(resolve => { release = resolve })
+    let pending: AbortSignal | undefined
+    renderView({ ...props, forRepository: repository => {
+      const readers = props.forRepository(repository)
+      return { ...readers, read: async (query, signal) => {
+        if (query.glob?.includes('feat*')) {
+          pending = signal
+          await waiting
+          return ok({ ...SNAPSHOT, commits: [COMMITS[1]!] })
+        }
+        return readers.read(query, signal)
+      } }
+    } })
+    await settle()
+    act(() => required(host.querySelector<HTMLButtonElement>('.dsh-git-graph-filter-button')).click())
+    const field = required(host.querySelector<HTMLInputElement>('[data-filter-menu] input[type=text]'))
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, 'feat*')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await settle()
+    act(() => required(host.querySelectorAll<HTMLButtonElement>('.gg-filter-kinds button').item(2)).click())
+    expect(pending?.aborted).toBe(false)
+    release?.()
+    await settle()
+    expect(host.querySelectorAll('[role=button][data-commit-hash]')).toHaveLength(1)
+    expect(host.querySelector('[data-commit-hash]')?.getAttribute('data-commit-hash')).toBe(HASH_FEATURE)
+  })
+
+  it('opens the branch picker and clears the startup choice after the last branch is unchecked', async () => {
+    renderView(harness(SNAPSHOT).props())
+    await settle()
+    const filter = required(host.querySelector<HTMLButtonElement>('.dsh-git-graph-filter-button'))
+    act(() => filter.click())
+    const startup = () => required(host.querySelector<HTMLSelectElement>('[data-branch-startup]'))
+    act(() => {
+      startup().value = 'selected'
+      startup().dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    const toggle = () => required(host.querySelector<HTMLInputElement>('[data-filter-ref="refs/heads/main"]')).click()
+    act(toggle)
+    await settle()
+    act(toggle)
+    await settle()
+    act(() => filter.click())
+    expect(startup().value).toBe('all')
+  })
+})
+
 describe('branch checkout actions', () => {
   it('offers checkout only for exact non-current local branches on every menu surface', async () => {
     const view = harness(SNAPSHOT)

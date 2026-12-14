@@ -15,7 +15,8 @@ export async function checkIssueLinking({ page, openGraph, tracker, output, reco
   const title = 'Resolve ABC-123 and ABC-456'
   const primary = row(title)
   const selectSettings = async () => {
-    if (!await settings.isVisible()) await graph.locator('[data-settings-trigger]').click()
+    if (!await graph.locator('[data-settings-panel]').isVisible()) await graph.locator('[data-settings-trigger]').click()
+    await graph.locator('[data-settings-tab="issue"]').click()
     await settings.waitFor()
   }
   const closeSettings = async () => { await button(graph, '关闭设置').click() }

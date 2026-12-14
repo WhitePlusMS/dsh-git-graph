@@ -34,10 +34,12 @@ const cases: ReadonlyArray<{ method: string; request: unknown; result: unknown }
   { method: 'readCommit', request: { hash }, result: { hash, parents: [], author: 'A', authorEmail: 'a@example.com', committer: 'A', committerEmail: 'a@example.com', timestamps: { authorDate: '', committerDate: '' }, signature: null, body: '', fileChanges: [change] } },
   { method: 'readFile', request: { hash, path: 'file' }, result: { hash, path: 'file', kind: 'text', text: '中文\n', size: 7, truncated: false } },
   { method: 'readFileDiff', request: { hash, path: 'file', baseHash: other }, result: diff },
+  { method: 'watchRepository', request: {}, result: 1 },
   { method: 'readWorkingTree', request: {}, result: { changes: [change] } },
   { method: 'readWorkingTreeFile', request: { path: 'file' }, result: diff },
   { method: 'compare', request: { baseHash: other, targetHash: hash }, result: { baseHash: other, targetHash: hash, changes: [change] } },
   { method: 'metadata', request: {}, result: { tags: [], stashes: [], config: { dialogAddTagPushToRemote: false, dialogAddTagType: 'annotated', signTags: false, pushDefault: null } } },
+  { method: 'workspace', request: {action:'status'}, result:{action:'status',undos:[],changes:[],head:'',branch:'',token:hash,message:''} },
   { method: 'remoteOperation', request: { action: 'fetch', name: null, prune: true, pruneTags: false },
     result: { remotes: [{ name: 'origin', url: 'example.git', pushUrl: null }], fetchAndPrune: false, fetchAndPruneTags: false, pushDefaults: [], stash: { spaceSubstitution: null, dropStash: true, popStash: true, branchFromStash: true, applyStash: true, copyName: true, copyHash: true, applyIndex: false, popIndex: false, save: true, includeUntracked: true }, replay: { cherryPick: true, revert: true, recordOrigin: false, noCommit: false }, merge: { noFastForward: false, squash: false, noCommit: false, local: true, remote: true, commit: true }, pullNoFastForward: false, pullSquash: false, showPullBranch: true, showPushBranch: true, forceFetch: false, showFetchIntoLocalBranch: true, prune: false, pruneTags: false } },
   { method: 'checkoutCommit', request: { hash }, result: { hash } },
@@ -67,7 +69,7 @@ describe('Host / Client contract parity', () => {
         const request = invocation.parameters.find(parameter => parameter.wire === 'request')?.codec
         if (request?.mode !== 'strict' || invocation.result.mode !== 'strict') throw new Error('Strict codecs required')
         const repository = 'sub:packages/子模块 lib'
-        const scoped = sample.method === 'readWorkingTree' || sample.method === 'metadata'
+        const scoped = sample.method === 'watchRepository' || sample.method === 'readWorkingTree' || sample.method === 'metadata'
         const bare = sample.method === 'repositories' || sample.method === 'addRepository'
         const payload = bare ? sample.request : scoped ? { repository } : { repository, input: sample.request }
         expect(request.create().parse(payload)).toEqual(payload)

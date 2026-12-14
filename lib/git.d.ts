@@ -1,6 +1,7 @@
 import type { GitGraphRemoteAction, GitGraphRemoteSettings } from './domain.js';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
+import type { SubprocessHandle } from '@deepseek-ai/dsh-subprocess';
 import type { GitGraphAddTagRequest, GitGraphAddTagResult, GitGraphBranch, GitGraphCommitTarget, GitGraphCheckoutRequest, GitGraphCheckoutResult, GitGraphCommit, GitGraphCommitDetails, GitGraphCommitInspection, GitGraphCompareRequest, GitGraphCompareResult, GitGraphCreateBranchRequest, GitGraphCreateBranchResult, GitGraphDiffHunk, GitGraphFileChange, GitGraphFileContent, GitGraphFileDiff, GitGraphFileDiffRequest, GitGraphFileRequest, GitGraphInput, GitGraphMetadata, GitGraphDeleteTagRequest, GitGraphArchiveTagRequest, GitGraphPushTagRequest, GitGraphDeleteTagResult, GitGraphArchiveTagResult, GitGraphPushTagResult, GitGraphRepositories, GitGraphRenameBranchRequest, GitGraphRenameBranchResult, GitGraphRepositoriesRequest, GitGraphRepository, GitGraphRepositoryId, GitGraphSignature, GitGraphSnapshot, GitGraphStash, GitGraphTag, GitGraphTagConfig, GitGraphTrackingCheckoutRequest, GitGraphTrackingCheckoutResult, GitGraphWorkingTree, GitGraphWorkingTreeChanges, GitGraphWorkingTreeFileRequest } from './domain.js';
 import type { AvatarAuthor } from './avatars.js';
 /** Minimal execution identity shared by the tool and the independent view. */
@@ -71,6 +72,28 @@ export declare class GitTrackingCheckoutError extends GitGraphError {
     readonly category: GitTrackingCheckoutFailure;
     constructor(category: GitTrackingCheckoutFailure, message: string, options?: ErrorOptions);
 }
+interface GitCommandResult<T = string> {
+    readonly exitCode: number | null;
+    readonly signal: NodeJS.Signals | null;
+    readonly stdout: T;
+    readonly stderr: string;
+}
+interface GitRunOptions {
+    /** Stash push generates its own pathspecs when cleaning untracked files. */
+    readonly nativePathspecs?: boolean;
+    /** Explicit signing-capable operations use the user's Git signing configuration. */
+    readonly allowSigning?: boolean;
+    /** Build an annotated tag in isolated refs while storing its object in the real repository. */
+    readonly objectDirectory?: string;
+    /** Fetch and remote prune also support Git’s native HTTP and git transports. */
+    readonly fetchTransport?: boolean;
+    readonly allowTransport?: boolean;
+    /** Local transport may leave a helper holding a pipe after the ref is updated. */
+    readonly graceMs?: number;
+}
+export declare function runGit(ctx: Context, cwd: string, args: readonly string[], signal: AbortSignal, allowedExitCodes?: readonly number[]): Promise<GitCommandResult>;
+export declare function runGit<T>(ctx: Context, cwd: string, args: readonly string[], signal: AbortSignal, allowedExitCodes: readonly number[], readStdout: (handle: SubprocessHandle) => Promise<T>): Promise<GitCommandResult<T>>;
+export declare function readGitBytes(handle: SubprocessHandle, maxBytes: number): Promise<Buffer>;
 /** `git log -z --format` terminates fixed-width records with NUL. */
 export declare function parseGitLog(text: string, withBody?: boolean): GitGraphCommit[];
 /** Parse `git status --porcelain=v1 -b` without interpreting file contents. */
@@ -187,6 +210,8 @@ export declare function resolveRepository(ctx: Context, cwd: string, repository:
 export declare function resolveCheckoutRoot(ctx: Context, cwd: string, signal: AbortSignal): Promise<string>;
 /** Linked worktrees have separate HEADs but share refs and repository config. */
 export declare function resolveGitCommonDirectory(ctx: Context, root: string, signal: AbortSignal): Promise<string>;
+/** Pin checkout commands to the already-resolved worktree, including submodule gitfiles. */
+export declare function checkoutGit(ctx: Context, root: string, args: readonly string[], signal: AbortSignal, allowedExitCodes?: readonly number[], options?: GitRunOptions): Promise<GitCommandResult>;
 /**
  * Switch to an existing local branch in one resolved worktree. The ref is
  * revalidated inside the caller's guard, occupancy is checked before invoking
@@ -217,10 +242,22 @@ export declare function createBranch(ctx: Context, root: string, request: GitGra
 export declare function addTag(ctx: Context, root: string, request: GitGraphAddTagRequest, signal: AbortSignal): Promise<GitGraphAddTagResult>;
 /** Remove ANSI controls and URL userinfo before a Git reason reaches the UI. */
 export declare function sanitizePushReason(error: unknown): string;
+export declare function readIntegrationState(ctx: Context, root: string, signal: AbortSignal): Promise<{
+    ref: string | null;
+    head: string;
+    operation: string | null | undefined;
+    conflicts: boolean;
+}>;
 export declare function runRemoteOperation(ctx: Context, root: string, input: GitGraphRemoteAction, signal: AbortSignal): Promise<GitGraphRemoteSettings>;
 export declare function deleteTag(ctx: Context, root: string, request: GitGraphDeleteTagRequest, signal: AbortSignal): Promise<GitGraphDeleteTagResult>;
 export declare function archiveTag(ctx: Context, root: string, request: GitGraphArchiveTagRequest, signal: AbortSignal): Promise<GitGraphArchiveTagResult>;
 export declare function pushTag(ctx: Context, root: string, request: GitGraphPushTagRequest, signal: AbortSignal): Promise<GitGraphPushTagResult>;
+/**
+ * Ask Git which worktree currently has this branch. Renaming a branch checked
+ * out elsewhere would update that other worktree's HEAD, so it is refused
+ * before this process writes anything.
+ */
+export declare function worktreeBranchOccupant(ctx: Context, root: string, ref: string, signal: AbortSignal): Promise<string | undefined>;
 /**
  * Rename one direct local branch through Git's own non-force rename command.
  * The old ref and observed tip are bound to the confirmation, a branch checked
@@ -274,3 +311,4 @@ export declare function loadAvatarAuthors(ctx: Context, cwd: string, hashes: rea
     authors: AvatarAuthor[];
     remote: string | null;
 }>;
+export {};

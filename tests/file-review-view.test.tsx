@@ -68,7 +68,7 @@ function diffFor(request: { hash: string; path: string }): GitGraphFileDiff {
   return {
     hash: request.hash, path: request.path, oldPath: request.path, status: 'M', binary: false,
     additions: 1, deletions: 0,
-    hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'added', content: 'added', oldLine: null, newLine: 1 }] }],
+    hunks: [{ header: '@@ -1 +1 @@ example', lines: [{ type: 'added', content: 'added', oldLine: null, newLine: 1 }] }],
   }
 }
 
@@ -164,6 +164,33 @@ async function resolveCompare(view: Harness, baseHash: string): Promise<void> {
 }
 
 describe('file review in commit details', () => {
+  it('keeps navigation in filtered results and waits for explicit review in unread mode', async () => {
+    const view = harness()
+    act(() => { root.render(<GitGraphView {...view.props()} />) })
+    await settle()
+    const panel = commitPanel()
+    const search = required(panel.querySelector<HTMLInputElement>('input[type="search"]'))
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(search, 'src/')
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await settle()
+    expect(panel.querySelectorAll('[data-graph-file]')).toHaveLength(3)
+    expect(fileRow(panel, 'lib/new.ts').textContent).toContain('src/old.ts')
+    await click(reviewToggle(panel))
+    await click(buttonByText(panel, '仅看未阅'))
+    await click(fileRow(panel, 'src/a.ts'))
+    expect(reviewCount(panel)).toBe('已阅 0/4')
+    const next = () => required(panel.querySelector<HTMLButtonElement>('button[aria-label="下一个文件"]'))
+    await click(next())
+    expect(fileRow(panel, 'src/shared.ts').getAttribute('aria-current')).toBe('true')
+    expect(next().disabled).toBe(true)
+    await click(required(panel.querySelector('.gg-nav input')))
+    expect(reviewCount(panel)).toBe('已阅 1/4')
+    expect(panel.querySelectorAll('[data-graph-file]')).toHaveLength(2)
+    await click(reviewToggle(panel))
+  })
+
   it('marks files when opened, allows undo, restores progress and ends on the last file', async () => {
     const view = harness()
     act(() => { root.render(<GitGraphView {...view.props()} />) })
@@ -172,13 +199,22 @@ describe('file review in commit details', () => {
     expect(reviewStatus(commitPanel(), 'src/a.ts')).toBeNull()
     await click(fileRow(commitPanel(), 'src/a.ts'))
     expect(host.querySelector('[data-file-viewer]')).not.toBeNull()
+    const header = required(commitPanel().querySelector('.dsh-git-graph-hunk-header'))
+    expect(header.firstElementChild?.textContent).toBe('@@ -1 +1 @@')
+    expect(header.children[1]?.textContent).toBe(' example')
+    expect(header.getAttribute('title')).toBe('@@ -1 +1 @@ example')
     expect(reviewStatus(commitPanel(), 'src/a.ts')).toBeNull()
 
     await click(reviewToggle(commitPanel()))
     expect(reviewToggle(commitPanel()).hasAttribute('aria-pressed')).toBe(false)
     expect(reviewCount(commitPanel())).toBe('已阅 0/4')
     expect(commitPanel().querySelectorAll('[data-file-review="pending"][data-graph-file]')).toHaveLength(4)
-    expect(commitPanel().querySelector('input[type="checkbox"]')).toBeNull()
+    const checkbox = required(commitPanel().querySelector<HTMLInputElement>('.gg-nav input[type="checkbox"]'))
+    expect(checkbox.checked).toBe(false)
+    await click(checkbox)
+    expect(reviewCount(commitPanel())).toBe('已阅 1/4')
+    await click(checkbox)
+    expect(reviewCount(commitPanel())).toBe('已阅 0/4')
     expect(reviewStatus(commitPanel(), 'src/a.ts')).toBe('pending')
 
     await click(fileRow(commitPanel(), 'src/a.ts'))

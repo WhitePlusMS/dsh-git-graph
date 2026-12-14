@@ -138,6 +138,7 @@ try {
   await graph.locator('[data-fetch-all]').waitFor()
   // The snapshot arrives before repository action preferences on a fresh DSH session.
   await graph.locator('[data-settings-trigger]').click()
+  await graph.locator('[data-settings-tab="remote"]').click()
   await graph.locator('[data-remote-settings]').waitFor()
   await graph.locator('[data-settings-trigger]').click()
   const first = state()

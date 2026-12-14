@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { runWorkspace } from '../src/workspace.ts'
+import type { WorkspaceRequest } from '../src/workspace-contract.ts'
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,7 +10,7 @@ import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import type { InvocationDescriptor } from '@deepseek-ai/dsh-typert-protocol'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
-  addTag, loadCompare, loadCommitDetails, loadFile, loadFileDiff, loadMetadata,
+  addTag, loadGitGraph, loadCompare, loadCommitDetails, loadFile, loadFileDiff, loadMetadata,
   loadRepositories, loadWorkingTreeChanges, loadWorkingTreeFile, renameBranch,
 } from '../src/git.ts'
 import { AvatarStore } from '../src/avatars.ts'
@@ -160,6 +163,16 @@ beforeAll(() => {
 afterAll(() => rmSync(workspace, { recursive: true, force: true }))
 
 describe('real loader output through the Host and Client codecs', () => {
+  it('follows historical renames from the selected revision and validates context limits', async () => {
+    const input = { fileHistory: { hash: tip, path: 'new-name.txt' }, all: false }
+    const page = await loadGitGraph(ctx, { ...input, path: repo }, { signal })
+    expect(page.commits.map(c => c.hash)).toEqual([tip, base])
+    assertBothFaces('read', { repository: null, input }, page)
+    const diff = { hash: tip, path: 'a.txt', contextLines: 13 }
+    assertBothFaces('readFileDiff', { repository: null, input: diff }, await loadFileDiff(ctx, repo, diff, signal))
+    await expect(loadFileDiff(ctx, repo, { ...diff, contextLines: 501 }, signal)).rejects.toThrow()
+  }, 30000)
+
   it('repositories: real discovery output carries a live submodule entry', async () => {
     const result = await loadRepositories(ctx, repo, { scanDepth: 0, added: [] }, signal)
     // Real discovery resolves the main worktree and finds the initialized module.
@@ -347,3 +360,92 @@ describe('real tag and rename write results cross both faces', () => {
     assertBothFaces('renameBranch', { repository: null, input: request }, result)
   })
 })
+
+it('runs P1 actions against a disposable Git repository through both wire schemas',async()=>{
+  const root=mkdtempSync(join(workspace,'p1-'))
+  const g=(...args:string[])=>git(root,args)
+  const run=async(q:WorkspaceRequest)=>{
+    const result=await runWorkspace(ctx,root,q,signal)
+    assertBothFaces('workspace',{repository:null,input:q},result)
+    return result
+  }
+  const status=async()=>{
+    const s=await run({action:'status'})
+    if(s.action!=='status')throw Error()
+    return s
+  }
+  g('init','-b','main')
+  g('config','user.name','Test')
+  g('config','user.email','test@example.org')
+  g('config','core.autocrlf','false')
+  const path='test 空.txt'
+  const write=(s:string)=>writeFileSync(join(root,path),s)
+  write('initial\n')
+  writeFileSync(join(root,'tiny.png'),Buffer.from('89504e470d0a1a0a00000000','hex'))
+  g('add','.')
+  const hash=commit(root,'first')
+  expect(await run({action:'image',hash,path:'tiny.png'})).toMatchObject({bytes:12})
+  expect(await run({action:'blame',hash,path,start:1})).toMatchObject({lines:[{hash,text:'initial'}]})
+  g('branch','topic')
+  g('branch','--set-upstream-to=topic','main')
+  write('initial   \n')
+  const diff=await loadWorkingTreeFile(ctx,root,{path,whitespace:'eol'},signal)
+  expect(diff.hunks).toHaveLength(0)
+  const toggle=async(staged:boolean)=>run({action:'stage',staged,paths:[path],token:(await status()).token})
+  await toggle(true)
+  await toggle(false)
+  expect(g('diff','--cached')).toBe('')
+  write('indexed\n')
+  await toggle(true)
+  write('working\n')
+  expect((await status()).changes).toMatchObject([{index:'M',work:'M'}])
+  expect(await run({action:'patch',staged:true,path})).toMatchObject({patch:expect.stringContaining('+indexed')})
+  expect(await run({action:'patch',staged:false,path})).toMatchObject({patch:expect.stringContaining('+working')})
+  const preview=await run({action:'preview',hash,path})
+  if(preview.action!=='preview')throw Error()
+  const restore={action:'restore',hash,path,token:preview.token} as const
+  write('other\n')
+  await expect(run(restore)).rejects.toThrow()
+  write('working\n')
+  const restored=await run(restore)
+  if(restored.action!=='restored')throw Error()
+  expect(g('show',':'+path)).toBe('indexed')
+  expect(readFileSync(join(root,path),'utf8')).toBe('initial\n')
+  write('new edit\n')
+  await expect(run({action:'undo',path,token:restored.token})).rejects.toThrow()
+  write('initial\n')
+  await run({action:'undo',path,token:restored.token})
+  expect(readFileSync(join(root,path),'utf8')).toBe('working\n')
+  const request={action:'commit',message:'second',amend:false,token:(await status()).token} as const
+  const hook=join(root,'.git','hooks','pre-commit')
+  writeFileSync(hook,'#!/bin/sh\nexit 1\n',{mode:0o755})
+  await expect(run(request)).rejects.toThrow()
+  rmSync(hook)
+  await run(request)
+  expect(g('show','HEAD:'+path)).toBe('indexed')
+  await expect(run(request)).rejects.toThrow()
+  await run({...request,amend:true,message:'changed',token:(await status()).token})
+  expect(g('log','-1','--format=%s')).toBe('changed')
+  expect(await run({action:'sync'})).toMatchObject({ahead:1,behind:0})
+  const inspect={action:'inspect',branch:'topic',hash} as const
+  await expect(run({...inspect,branch:'main',hash:g('rev-parse','HEAD')})).rejects.toThrow()
+  const linked=join(workspace,'p1-linked')
+  g('worktree','add',linked,'topic')
+  await expect(run(inspect)).rejects.toThrow()
+  g('worktree','remove',linked)
+  const info=await run(inspect)
+  if(info.action!=='inspect')throw Error()
+  await run({...inspect,action:'delete',force:false,token:info.token})
+  expect(g('branch','--list','topic')).toBe('')
+  const other=g('commit-tree',g('rev-parse','HEAD^{tree}'),'-m','side')
+  g('branch','topic',other)
+  const side=await run({...inspect,hash:other})
+  if(side.action!=='inspect')throw Error()
+  const remove={action:'delete',branch:'topic',hash:other,token:side.token,force:false} as const
+  await expect(run(remove)).rejects.toThrow()
+  await run({...remove,force:true})
+  g('rm','--cached','--',path)
+  expect(await run({action:'patch',staged:false,path})).toMatchObject({patch:expect.stringContaining('+working')})
+  await toggle(false)
+  expect(g('show',':'+path)).toBe('indexed')
+},120000)

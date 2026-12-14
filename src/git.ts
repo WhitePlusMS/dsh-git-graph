@@ -1,3 +1,4 @@
+import type { SpaceMode } from './workspace-contract.ts'
 import type { GitGraphRemoteAction, GitGraphRemoteSettings } from './domain.ts'
 /**
  * Host-side Git adapter. The only process seam is ctx.subprocess; no shell
@@ -69,7 +70,11 @@ const ARCHIVE_MAX_BYTES = 8 * 1024 * 1024
 const STDERR_MAX_BYTES = 64 * 1024
 const GRACE_MS = 3_000
 const DIFF_OPTIONS = ['--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '--find-renames'] as const
-const PATCH_OPTIONS = ['--unified=3', '--output-indicator-new=+', '--output-indicator-old=-', '--output-indicator-context= '] as const
+function patchOptions(lines = 3, whitespace?:SpaceMode) {
+  if (!Number.isInteger(lines) || lines < 3 || lines > 500) throw new GitGraphError('Invalid diff context')
+  const flags = {amount:'-b',all:'-w',eol:'--ignore-space-at-eol',cr:'--ignore-cr-at-eol'}
+  return [...(whitespace ? [flags[whitespace]] : []),'--unified=' + lines, '--output-indicator-new=+', '--output-indicator-old=-', '--output-indicator-context= '] as const
+}
 
 /**
  * Ambient Git repository variables would redirect reads and writes away from
@@ -261,9 +266,9 @@ interface GitRunOptions {
   readonly graceMs?: number
 }
 
-function runGit(ctx: Context, cwd: string, args: readonly string[], signal: AbortSignal, allowedExitCodes?: readonly number[]): Promise<GitCommandResult>
-function runGit<T>(ctx: Context, cwd: string, args: readonly string[], signal: AbortSignal, allowedExitCodes: readonly number[], readStdout: (handle: SubprocessHandle) => Promise<T>): Promise<GitCommandResult<T>>
-function runGit(
+export function runGit(ctx: Context, cwd: string, args: readonly string[], signal: AbortSignal, allowedExitCodes?: readonly number[]): Promise<GitCommandResult>
+export function runGit<T>(ctx: Context, cwd: string, args: readonly string[], signal: AbortSignal, allowedExitCodes: readonly number[], readStdout: (handle: SubprocessHandle) => Promise<T>): Promise<GitCommandResult<T>>
+export function runGit(
   ctx: Context,
   cwd: string,
   args: readonly string[],
@@ -359,7 +364,7 @@ async function runGitWithOptions<T>(
   return { ...outcome, stdout, stderr }
 }
 
-async function readGitBytes(handle: SubprocessHandle, maxBytes: number): Promise<Buffer> {
+export async function readGitBytes(handle: SubprocessHandle, maxBytes: number): Promise<Buffer> {
   if (handle.stdout === undefined) throw new GitGraphError('Git 原始输出不可用')
   const chunks: Buffer[] = []
   let size = 0
@@ -723,6 +728,11 @@ export async function loadGitGraph(
   const searching = validated.search.length > 0
   // One extra record detects truncation without presenting it as a search hit.
   const cap = searching ? MAX_SEARCH_COMMITS + 1 : validated.maxCommits + 1
+  const file = validated.fileHistory
+  if (file) {
+    assertValidHash(file.hash)
+    assertRepoRelativePath(file.path, cwd)
+  }
   const logArgs = [
     'log',
     '-z',
@@ -732,12 +742,13 @@ export async function loadGitGraph(
     '--decorate-refs=refs/remotes/*',
     '--decorate-refs=refs/tags/*',
     '--decorate-refs=refs/stash',
-    ...historyRevisions,
+    ...(file ? ['--follow', file.hash] : historyRevisions),
     orderFlag,
     ...(validated.firstParent ? ['--first-parent'] : []),
     ...(validated.reflog ? ['--reflog'] : []),
     `--max-count=${cap}`,
     `--format=${searching ? LOG_FORMAT_SEARCH : LOG_FORMAT}`,
+    ...(file ? ['--', file.path] : []),
   ]
   // A fresh repository (no commits) makes `git log` exit 128 with "Needed a
   // single revision"; treat that as an empty repository, not a failure.
@@ -1890,7 +1901,7 @@ function currentBranchRef(result: GitCommandResult): string | null {
 }
 
 /** Pin checkout commands to the already-resolved worktree, including submodule gitfiles. */
-function checkoutGit(ctx: Context, root: string, args: readonly string[], signal: AbortSignal,
+export function checkoutGit(ctx: Context, root: string, args: readonly string[], signal: AbortSignal,
   allowedExitCodes: readonly number[] = [0], options: GitRunOptions = {}): Promise<GitCommandResult> {
   return runGitWithOptions(ctx, root, [`--git-dir=${resolve(root, '.git')}`, `--work-tree=${root}`, ...args],
     signal, allowedExitCodes, undefined, options)
@@ -2380,7 +2391,7 @@ async function readRemoteSettings(ctx: Context, root: string, signal: AbortSigna
 }
 
 // These files live in the selected worktree's Git directory, including linked worktrees.
-async function readIntegrationState(ctx: Context, root: string, signal: AbortSignal) {
+export async function readIntegrationState(ctx: Context, root: string, signal: AbortSignal) {
   const [branch, hash, gitDir, unmerged] = await Promise.all([
     checkoutGit(ctx, root, ['symbolic-ref', '--quiet', 'HEAD'], signal, [0, 1]),
     checkoutGit(ctx, root, ['rev-parse', '--verify', 'HEAD'], signal),
@@ -2934,7 +2945,7 @@ function sameWorktreePath(left: string, right: string): boolean {
  * out elsewhere would update that other worktree's HEAD, so it is refused
  * before this process writes anything.
  */
-async function worktreeBranchOccupant(ctx: Context, root: string, ref: string,
+export async function worktreeBranchOccupant(ctx: Context, root: string, ref: string,
   signal: AbortSignal): Promise<string | undefined> {
   const listed = await checkoutGit(ctx, root, ['worktree', 'list', '--porcelain', '-z'], signal)
   let worktree: string | undefined
@@ -3398,10 +3409,10 @@ function exactDiffPaths(oldPath: string, path: string): string[] {
   return paths.flatMap(file => [`:(literal)${file}`, `:(exclude,literal)${file}/`])
 }
 
-function patchArgs(revisions: readonly string[], oldPath: string, path: string, gitlink = false): string[] {
+function patchArgs(revisions: readonly string[], oldPath: string, path: string, contextLines: number | undefined, whitespace?:SpaceMode, gitlink = false): string[] {
   // Git considers a gitlink a directory for pathspec matching. Excluding its descendants would also exclude the link.
   const paths = gitlink ? [...new Set([oldPath, path])].map(file => ':(literal)' + file) : exactDiffPaths(oldPath, path)
-  return ['--no-literal-pathspecs', 'diff', ...DIFF_OPTIONS, ...PATCH_OPTIONS, '--submodule=short', ...revisions, '--', ...paths]
+  return ['--no-literal-pathspecs', 'diff', ...DIFF_OPTIONS, ...patchOptions(contextLines, whitespace), '--submodule=short', ...revisions, '--', ...paths]
 }
 
 const HUNK_HEAD_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/u
@@ -3488,7 +3499,7 @@ export async function loadFileDiff(
   const changes = parseDiffNameStatus(names.stdout)
   const change = changes.find(file => file.newPath === request.path) ?? changes.find(file => file.oldPath === request.path)
   if (change === undefined) throw new GitGraphError(`文件在所选比较范围内不存在或没有变更：${request.path}`)
-  const diff = await runGit(ctx, root, patchArgs([base, request.hash], change.oldPath, change.newPath), signal)
+  const diff = await runGit(ctx, root, patchArgs([base, request.hash], change.oldPath, change.newPath, request.contextLines, request.whitespace), signal)
   return {
     hash: request.hash,
     path: change.newPath,
@@ -3540,8 +3551,8 @@ export async function loadWorkingTreeChanges(ctx: Context, cwd: string, signal: 
 }
 
 async function diffUntracked(ctx: Context, root: string, path: string, base: string | undefined, signal: AbortSignal,
-  oldPath = path): Promise<string> {
-  const args = ['diff', '--no-index', ...DIFF_OPTIONS, ...PATCH_OPTIONS, '--']
+  oldPath = path, contextLines?: number, whitespace?:SpaceMode): Promise<string> {
+  const args = ['diff', '--no-index', ...DIFF_OPTIONS, ...patchOptions(contextLines, whitespace), '--']
   const target = resolve(root, path)
   if (base === undefined) return (await runGit(ctx, root, [...args, '/dev/null', target], signal, [0, 1])).stdout
   // The recreated file is outside the index. Compare it with the previous
@@ -3603,14 +3614,14 @@ export async function loadWorkingTreeFile(
     // A file recreated after a staged deletion diffs against its old baseline
     // content; other untracked files diff against empty content.
     patch = await diffUntracked(ctx, root, change.newPath, recreated.has(change.newPath) ? base : undefined, signal,
-      change.oldPath)
+      change.oldPath, request.contextLines, request.whitespace)
   } else if (conflicts.has(change.newPath)) {
     // An unmerged index has no single reliable side. Read the actual conflict
     // markers on disk against the chosen base instead of presenting an empty
     // or index-only result as the working tree.
-    patch = await diffUntracked(ctx, root, change.newPath, base, signal, change.oldPath)
+    patch = await diffUntracked(ctx, root, change.newPath, base, signal, change.oldPath, request.contextLines, request.whitespace)
   } else {
-    patch = (await runGit(ctx, root, patchArgs([base], change.oldPath, change.newPath, gitlink), signal)).stdout
+    patch = (await runGit(ctx, root, patchArgs([base], change.oldPath, change.newPath, request.contextLines, request.whitespace, gitlink), signal)).stdout
   }
   return {
     hash: WORKTREE_HASH,

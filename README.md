@@ -50,7 +50,7 @@ Create or merge branches, cherry-pick or revert commits, pull and push changes, 
 
 Run `dsh --version` first. Use the full package name including `@whiteplusms/`. The unscoped npm package belongs to a different project.
 
-Git Graph `1.0.5` supports DSH 0.2 starting at `0.2.0-rc.1` and DSH 0.3 with the same package. Install Git and pnpm on the DSH Host and stop any running Web profile before running these commands.
+Git Graph `1.2.0` supports DSH 0.2 starting at `0.2.0-rc.1` and DSH 0.3 with the same package. Install Git and pnpm on the DSH Host and stop any running Web profile before running these commands.
 
 ```sh
 dsh plugin --profile web add @whiteplusms/dsh-git-graph
@@ -91,6 +91,10 @@ Open **Branches** and click a branch to focus its history and locate its tip. **
 After reopening, **clock.ts** and **example.txt** are still pending. The normal weight of format.ts marks it as reviewed.
 
 ## Git operations
+
+In 1.2.0, choose **Commit** to review staged and unstaged changes separately. If you edit a file after staging it, only the staged version goes into the commit. **Amend** rewrites the latest commit.
+
+Right-click a historical file to trace line authors or preview a restore. Restoring changes only the working tree. You can undo up to ten recent restores during the current server session if the files have not changed again. Right-click a branch to open a PR or MR creation page or delete an unused local branch.
 
 The following commands run when **you** choose them in the sidebar. The model-facing `git_graph` tool is read-only. It can inspect commit history, refs, HEAD and working-tree status.
 

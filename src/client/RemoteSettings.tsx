@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { GitGraphStashTarget, GitGraphReplayTarget, GitGraphActiveReplay, GitGraphActiveMerge, GitGraphMergeTarget, GitGraphPullTarget, GitGraphFetchBranchTarget, GitGraphRemoteAction, GitGraphRemoteConfig, GitGraphRemoteSettings } from '../domain.ts'
 import { localBranchRefFromName } from '../domain.ts'
@@ -8,9 +8,6 @@ import { css } from './styles.ts'
 // Reference icon geometry and Octicons attribution are recorded in LICENSE.
 const icons = {
   download: { viewBox: '0 -0.5 16 16.5', path: 'M9 12h2l-3 3-3-3h2V7h2v5zm3-8c0-.44-.91-3-4.5-3C5.08 1 3 2.92 3 5 1.02 5 0 6.52 0 8c0 1.53 1 3 3 3h3V9.7H3C1.38 9.7 1.3 8.28 1.3 8c0-.17.05-1.7 1.7-1.7h1.3V5c0-1.39 1.56-2.7 3.2-2.7 2.55 0 3.13 1.55 3.2 1.8v1.2H12c.81 0 2.7.22 2.7 2.2 0 2.09-2.25 2.2-2.7 2.2h-2V11h2c2.08 0 4-1.16 4-3.5C16 5.06 14.08 4 12 4z' },
-  branch: { viewBox: '0 0 10 16', path: 'M10 5c0-1.11-.89-2-2-2a1.993 1.993 0 0 0-1 3.72v.3c-.02.52-.23.98-.63 1.38-.4.4-.86.61-1.38.63-.83.02-1.48.16-2 .45V4.72a1.993 1.993 0 0 0-1-3.72C.88 1 0 1.89 0 3a2 2 0 0 0 1 1.72v6.56c-.59.35-1 .99-1 1.72 0 1.11.89 2 2 2 1.11 0 2-.89 2-2 0-.53-.2-1-.53-1.36.09-.06.48-.41.59-.47.25-.11.56-.17.94-.17 1.05-.05 1.95-.45 2.75-1.25S8.95 7.77 9 6.73h-.02C9.59 6.37 10 5.73 10 5zM2 1.8c.66 0 1.2.55 1.2 1.2 0 .65-.55 1.2-1.2 1.2C1.35 4.2.8 3.65.8 3c0-.65.55-1.2 1.2-1.2zm0 12.41c-.66 0-1.2-.55-1.2-1.2 0-.65.55-1.2 1.2-1.2.65 0 1.2.55 1.2 1.2 0 .65-.55 1.2-1.2 1.2zm6-8c-.66 0-1.2-.55-1.2-1.2 0-.65.55-1.2 1.2-1.2.65 0 1.2.55 1.2 1.2 0 .65-.55 1.2-1.2 1.2z' },
-  pencil: { viewBox: '0 0 14 16', path: 'M0 12v3h3l8-8-3-3-8 8zm3 2H1v-2h1v1h1v1zm10.3-9.3L12 6 9 3l1.3-1.3a.996.996 0 0 1 1.41 0l1.59 1.59c.39.39.39 1.02 0 1.41z' },
-  close: { viewBox: '0 0 14 14', path: 'M3.8,2.4L2.4,3.8L5.7,7L2.4,10.2L3.8,11.6L7,8.3L10.2,11.6L11.6,10.2L8.3,7L11.6,3.8L10.2,2.4L7,5.7L3.8,2.4z' },
   eyeOpen: { viewBox: '0 0 16 16', path: 'M8.06 2C3 2 0 8 0 8s3 6 8.06 6C13 14 16 8 16 8s-3-6-7.94-6zM8 12c-2.2 0-4-1.78-4-4 0-2.2 1.8-4 4-4 2.22 0 4 1.8 4 4 0 2.22-1.78 4-4 4zm2-4c0 1.11-.89 2-2 2-1.11 0-2-.89-2-2 0-1.11.89-2 2-2 1.11 0 2 .89 2 2z' },
   eyeClosed: { viewBox: '0 -1 16 16', path: 'M14.822.854a.5.5 0 1 0-.707-.708l-2.11 2.11C10.89 1.483 9.565.926 8.06.926c-5.06 0-8.06 6-8.06 6s1.162 2.323 3.258 4.078l-2.064 2.065a.5.5 0 1 0 .707.707L14.822.854zM4.86 9.403L6.292 7.97A1.999 1.999 0 0 1 6 6.925c0-1.11.89-2 2-2 .384 0 .741.106 1.045.292l1.433-1.433A3.98 3.98 0 0 0 8 2.925c-2.2 0-4 1.8-4 4 0 .938.321 1.798.859 2.478zm7.005-3.514l1.993-1.992A14.873 14.873 0 0 1 16 6.925s-3 6-7.94 6a6.609 6.609 0 0 1-2.661-.57l1.565-1.566c.33.089.678.136 1.036.136 2.22 0 4-1.78 4-4 0-.358-.047-.705-.136-1.036zM9.338 8.415l.152-.151a1.996 1.996 0 0 1-.152.151z' },
   plus: { viewBox: '0 0 14 14', path: 'M6,2V6H2v2h4v4H8V8h4V6H8V2Z' },
@@ -292,20 +289,26 @@ export function RemoteSettings({ controls, hidden, onToggle, t }: { controls: Re
   if (!settings) return null
   return <section className="dsh-git-graph-remote-settings" data-remote-settings>
     <h3>{t('remote.configuration')}</h3>
-    <table><thead><tr>{(['remote', 'url', 'type', 'action'] as const).map(key => <th key={key}>{t(`remote.col.${key}`)}</th>)}</tr></thead>
-      <tbody>{settings.remotes.map(remote => <Fragment key={remote.name}>
-        <tr data-remote-name={remote.name}><td rowSpan={2}><button type="button" className={css.iconButton} aria-pressed={!hidden.includes(remote.name)}
-          title={t(hidden.includes(remote.name) ? 'remote.show' : 'remote.hide')} onClick={() => onToggle(remote.name)}>
-          {glyph(hidden.includes(remote.name) ? icons.eyeClosed : icons.eyeOpen)}</button><span className="remote-name" title={remote.name}>{remote.name}</span></td>
-          <td title={'Fetch URL: ' + (remote.url || t('remote.unset'))}>{remote.url || t('remote.unset')}</td><td>Fetch</td>
-          <td rowSpan={2}><div className="dsh-git-graph-remote-actions">{(['fetch', 'prune', 'edit', 'remove'] as const).map((action, i) =>
-            <button key={action} type="button" disabled={pending} className={css.iconButton} data-remote-action={action}
-              title={t(`remote.${action}`)} aria-label={t(`remote.${action}`)} onClick={() => setForm({ action, remote })}>
-              {glyph(icons[(['download', 'branch', 'pencil', 'close'] as const)[i]!])}</button>)}</div></td></tr>
-        <tr><td title={'Push URL: ' + (remote.pushUrl || remote.url || t('remote.unset'))}>{remote.pushUrl || remote.url || t('remote.unset')}</td><td>Push</td></tr>
-      </Fragment>)}
-        {settings.remotes.length === 0 && <tr><td colSpan={4}>{t('remote.empty')}</td></tr>}
-      </tbody></table>
+    {settings.remotes.map(remote => {
+      const shown = !hidden.includes(remote.name)
+      const fetchUrl = remote.url || t('remote.unset')
+      const push = remote.pushUrl || fetchUrl
+      return <div data-remote-name={remote.name} key={remote.name}>
+        <button type="button" aria-pressed={shown} aria-label={t(shown ? 'remote.hide' : 'remote.show')}
+          title={t(shown ? 'remote.hide' : 'remote.show')} onClick={() => onToggle(remote.name)}>
+          {glyph(shown ? icons.eyeOpen : icons.eyeClosed)}
+          <span className="remote-name" title={remote.name}>{remote.name}</span>
+        </button>
+        <table><tbody>
+          <tr><td>Fetch</td><td title={'Fetch URL: ' + fetchUrl}>{fetchUrl}</td></tr>
+          <tr><td>Push</td><td title={'Push URL: ' + push}>{push}</td></tr>
+        </tbody></table>
+        <div className="dsh-git-graph-remote-actions">{(['fetch', 'prune', 'edit', 'remove'] as const).map(action =>
+          <button key={action} type="button" disabled={pending} data-remote-action={action}
+            onClick={() => setForm({ action, remote })}>{t(`remote.${action}`)}</button>)}</div>
+      </div>
+    })}
+    {settings.remotes.length === 0 && <p>{t('remote.empty')}</p>}
     <button className={css.secondaryButton} disabled={pending} type="button" data-remote-add onClick={() => setForm({ action: 'add' })}>{glyph(icons.plus)} {t('remote.add')}</button>
     {form && <RemoteDialog form={form} settings={settings} t={t} close={() => setForm(undefined)} submit={controls.run} />}
   </section>

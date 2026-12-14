@@ -27,6 +27,7 @@ export async function checkRepositoryPaging({ page, graph, frontend, frontendPat
       git(repo,'switch',branch)
       await select(graph,repo,path)
       await graph.locator('[data-settings-trigger]').click()
+      await graph.locator('[data-settings-tab="history"]').click()
       for (const [selector,value] of [['[data-history-increment]',5],['[data-history-initial]',initial]]) {
         const field=graph.locator(selector)
         await field.fill(String(value))
@@ -61,7 +62,7 @@ export async function checkRepositoryPaging({ page, graph, frontend, frontendPat
       await graph.locator('[data-git-graph-branch-trigger]').click()
       await graph.locator('[data-git-graph-dropdown] [data-branch-ref="refs/heads/'+branch+'"]').click()
       await ready(initial)
-      await graph.locator('button[title="筛选与排序"]').click()
+      await graph.locator('button[title="筛选提交"]').click()
       await graph.getByRole('button',{name:'重置筛选',exact:true}).click()
       await page.keyboard.press('Escape')
       await ready(initial)

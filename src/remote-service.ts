@@ -1,3 +1,6 @@
+import type { WorkspaceRequest, WorkspaceResult } from './workspace-contract.ts'
+import { runWorkspace } from './workspace.ts'
+import { RepositoryWatches } from './watch.ts'
 import type { GitGraphRemoteAction, GitGraphRemoteSettings } from './domain.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -172,6 +175,7 @@ const RENAME_BRANCH_ERROR_CODES = {
 /** Host service for the session-bound graph reads and explicit local checkout. */
 export class GitGraphRemoteService extends TypertRemoteService {
   private readonly hostContext: Context
+  private readonly watches = new RepositoryWatches()
   private readonly avatarStore = new AvatarStore()
   private readonly log: ReturnType<Context['logger']>
   /** The common Git directory owns shared refs. A join also requires the same worktree. */
@@ -181,6 +185,7 @@ export class GitGraphRemoteService extends TypertRemoteService {
   constructor(ctx: Context) {
     super(ctx, 'gitGraph')
     this.hostContext = ctx
+    ctx.effect(() => () => this.watches.dispose(), 'git-graph repository watchers')
     this.log = ctx.logger('git-graph')
   }
 
@@ -255,6 +260,14 @@ export class GitGraphRemoteService extends TypertRemoteService {
 
   async readFileDiff(agent: Agent, request: GitGraphRepositoryRequest<GitGraphFileDiffRequest>, signal: AbortSignal): Promise<GitGraphFileDiff> {
     return this.git(signal, async operation => loadFileDiff(this.hostContext, await this.target(agent, request, operation), request.input, operation))
+  }
+
+  async watchRepository(agent: Agent, request: GitGraphRepositoryScope, signal: AbortSignal): Promise<number> {
+    const key = JSON.stringify([workspaceOf(agent), request.repository])
+    return this.watches.revision(key, () => this.git(signal, async operation => {
+      const root = await resolveCheckoutRoot(this.hostContext, await this.target(agent, request, operation), operation)
+      return { root, common: await resolveGitCommonDirectory(this.hostContext, root, operation) }
+    }))
   }
 
   async readWorkingTree(agent: Agent, request: GitGraphRepositoryScope, signal: AbortSignal): Promise<GitGraphWorkingTreeChanges> {
@@ -617,6 +630,18 @@ export class GitGraphRemoteService extends TypertRemoteService {
     const root = await resolveCheckoutRoot(this.hostContext, target, signal)
     if (repository !== null && root !== target) throw new GitSubmoduleUnavailableError('所选仓库已不可用，请刷新')
     return root
+  }
+
+  async workspace(agent: Agent, request: GitGraphRepositoryRequest<WorkspaceRequest>, signal: AbortSignal): Promise<WorkspaceResult> {
+    const operation = AbortSignal.any([signal, AbortSignal.timeout(120_000)])
+    const root = await this.operationRoot(agent, request.repository, operation)
+    const run = (s:AbortSignal) => runWorkspace(this.hostContext, root, request.input, s)
+    try {
+      return await (['stage','commit','delete','restore','undo'].includes(request.input.action)
+        ? this.write(root,null,operation,120_000,run) : run(operation))
+    } catch (error) {
+      throw new RemoteError('gitGraph/remote-operation-failed', sanitizePushReason(error), {})
+    }
   }
 
   async remoteOperation(agent: Agent, request: GitGraphRepositoryRequest<GitGraphRemoteAction>, signal: AbortSignal): Promise<GitGraphRemoteSettings> {

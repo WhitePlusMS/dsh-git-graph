@@ -1,3 +1,4 @@
+import type { WorkspaceRequest, WorkspaceResult } from './workspace-contract.js';
 import type { GitGraphRemoteAction, GitGraphRemoteSettings } from './domain.js';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
@@ -50,6 +51,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 /** Host service for the session-bound graph reads and explicit local checkout. */
 export declare class GitGraphRemoteService extends TypertRemoteService {
     private readonly hostContext;
+    private readonly watches;
     private readonly avatarStore;
     private readonly log;
     /** The common Git directory owns shared refs. A join also requires the same worktree. */
@@ -68,6 +70,7 @@ export declare class GitGraphRemoteService extends TypertRemoteService {
     readCommit(agent: Agent, request: GitGraphRepositoryRequest<GitGraphCommitRequest>, signal: AbortSignal): Promise<GitGraphCommitDetails>;
     readFile(agent: Agent, request: GitGraphRepositoryRequest<GitGraphFileRequest>, signal: AbortSignal): Promise<GitGraphFileContent>;
     readFileDiff(agent: Agent, request: GitGraphRepositoryRequest<GitGraphFileDiffRequest>, signal: AbortSignal): Promise<GitGraphFileDiff>;
+    watchRepository(agent: Agent, request: GitGraphRepositoryScope, signal: AbortSignal): Promise<number>;
     readWorkingTree(agent: Agent, request: GitGraphRepositoryScope, signal: AbortSignal): Promise<GitGraphWorkingTreeChanges>;
     readWorkingTreeFile(agent: Agent, request: GitGraphRepositoryRequest<GitGraphWorkingTreeFileRequest>, signal: AbortSignal): Promise<GitGraphFileDiff>;
     compare(agent: Agent, request: GitGraphRepositoryRequest<GitGraphCompareRequest>, signal: AbortSignal): Promise<GitGraphCompareResult>;
@@ -113,6 +116,7 @@ export declare class GitGraphRemoteService extends TypertRemoteService {
     addTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphAddTagRequest>, signal: AbortSignal): Promise<GitGraphAddTagResult>;
     /** Resolve the chosen worktree again before each operation, including nested repositories. */
     private operationRoot;
+    workspace(agent: Agent, request: GitGraphRepositoryRequest<WorkspaceRequest>, signal: AbortSignal): Promise<WorkspaceResult>;
     remoteOperation(agent: Agent, request: GitGraphRepositoryRequest<GitGraphRemoteAction>, signal: AbortSignal): Promise<GitGraphRemoteSettings>;
     deleteTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphDeleteTagRequest>, signal: AbortSignal): Promise<GitGraphDeleteTagResult>;
     archiveTag(agent: Agent, request: GitGraphRepositoryRequest<GitGraphArchiveTagRequest>, signal: AbortSignal): Promise<GitGraphArchiveTagResult>;
