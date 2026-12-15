@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/readme-header.gif" width="100%" alt="WhitePlusMS dsh-git-graph showing Git history in the DeepSeek Harness Web sidebar">
+  <img src="https://whiteplusms.github.io/media/en/commit-diff.gif" width="100%" alt="WhitePlusMS dsh-git-graph showing Git history in the DeepSeek Harness Web sidebar">
 </p>
 
 <p align="center">
@@ -34,7 +34,7 @@ Create or merge branches, cherry-pick or revert commits, pull and push changes, 
   <a href="#features">Features</a> · <a href="#install-and-open">Install</a> · <a href="#git-operations">Git operations</a> · <a href="#keyboard-controls">Keyboard controls</a> · <a href="#faq">FAQ</a> · <a href="#scope">Scope</a> · <a href="#update-or-uninstall">Update or uninstall</a> · <a href="#documentation">Docs</a>
 </p>
 
-![Opening a commit on time-labels in the DSH Git graph and inspecting the return value diff in format.ts](docs/screenshots/1.0.0/en/commit-diff.gif)
+[Explore 14 video walkthroughs and full-size screenshots](https://whiteplusms.github.io/dsh-git-graph/#features)
 
 ---
 
@@ -50,7 +50,7 @@ Create or merge branches, cherry-pick or revert commits, pull and push changes, 
 
 Run `dsh --version` first. Use the full package name including `@whiteplusms/`. The unscoped npm package belongs to a different project.
 
-Git Graph `1.2.0` supports DSH 0.2 starting at `0.2.0-rc.1` and DSH 0.3 with the same package. Install Git and pnpm on the DSH Host and stop any running Web profile before running these commands.
+Git Graph `1.2.1` supports DSH 0.2 starting at `0.2.0-rc.1` and DSH 0.3 with the same package. Install Git and pnpm on the DSH Host and stop any running Web profile before running these commands.
 
 ```sh
 dsh plugin --profile web add @whiteplusms/dsh-git-graph
@@ -72,9 +72,9 @@ In DSH Web, **Choose workspace**, open the right sidebar, and select **dsh-git-g
 The repository name in the toolbar opens **Switch repository**. Choose the main repository, an initialized submodule, or another Git worktree inside the workspace. The graph, files and Git actions follow that selection. An uninitialized submodule stays disabled until you initialize it and refresh.
 
 - For a workspace that contains several repositories, set **Scan depth** and click **Scan repositories**. The scan stops when it reaches a worktree root. If the workspace is already inside a repository, add independent repositories nested within it by path.
-- If you know the location, enter its workspace-relative root in **Repository path** and click **Add repository**. In the example, the paths distinguish `api/atlas` from `web/atlas`. Removing an entry hides it from the picker and later scans. Add its path again to restore it, or use **Restore main repository** for the main entry.
+- If you know the location, enter its workspace-relative root in **Repository path** and click **Add repository**. In the example, the paths distinguish `apps/api/atlas` from `apps/web/atlas`. Removing an entry hides it from the picker and later scans. Add its path again to restore it, or use **Restore main repository** for the main entry.
 
-![Scanning a Git workspace and distinguishing api/atlas from web/atlas in the repository picker](docs/screenshots/1.0.0/en/repositories.png)
+![Scanning a Git workspace and distinguishing apps/api/atlas from apps/web/atlas in the repository picker](https://whiteplusms.github.io/media/en/repositories.png)
 
 Open **Branches** and click a branch to focus its history and locate its tip. **Focus and locate** leaves HEAD and the files on disk in place. To work on another local branch, right-click its label and choose **Check out branch**, or double-click its graph label. For a remote-tracking label, **Check out tracking branch** opens a dialog to create a tracking branch or explicitly use an existing local branch.
 
@@ -86,13 +86,13 @@ Open **Branches** and click a branch to focus its history and locate its tip. **
 
 **Review one file at a time.** In the changed-files header of a commit or comparison, click the **Start review** icon. Pending filenames are bold. Opening a file or its diff marks it reviewed and returns its name to normal weight. Right-click a file for **Mark as Reviewed** or **Mark as Not Reviewed**. Close the comparison and reopen the same pair in the same direction to resume in this browser. Reversing the pair has its own progress. Opening the last pending file ends the review automatically. **End review** clears that review early.
 
-![Comparing two commits, starting a review, opening format.ts, then reopening the same range with format.ts in normal weight (reviewed) and clock.ts and example.txt still bold (pending)](docs/screenshots/1.0.0/en/compare-review.gif)
+![Compare two commits and review the changed files](https://whiteplusms.github.io/media/en/compare-review.gif)
 
 After reopening, **clock.ts** and **example.txt** are still pending. The normal weight of format.ts marks it as reviewed.
 
 ## Git operations
 
-In 1.2.0, choose **Commit** to review staged and unstaged changes separately. If you edit a file after staging it, only the staged version goes into the commit. **Amend** rewrites the latest commit.
+In 1.2.1, choose **Commit** to review staged and unstaged changes separately. If you edit a file after staging it, only the staged version goes into the commit. **Amend** rewrites the latest commit.
 
 Right-click a historical file to trace line authors or preview a restore. Restoring changes only the working tree. You can undo up to ten recent restores during the current server session if the files have not changed again. Right-click a branch to open a PR or MR creation page or delete an unused local branch.
 
@@ -105,7 +105,7 @@ The following commands run when **you** choose them in the sidebar. The model-fa
 | Push a local branch | Right-click the **local branch** and choose **Push Branch…**. Confirm the remote or select the destinations when several are configured. The dialog shows the normal push mode and offers an upstream setting where applicable. |
 | Merge a branch or commit | Right-click the **source** branch label or commit and choose **Merge into current branch…**. In the example below, `time-labels` supplies the changes and the checked-out `main` receives them. **No Commit** lets you inspect a staged merge result. A fast-forward moves the branch immediately. |
 
-![Merge confirmation naming time-labels as the source and main as the current branch](docs/screenshots/1.0.0/en/merge-direction.png)
+![Merge confirmation naming time-labels as the source and main as the current branch](https://whiteplusms.github.io/media/en/merge-direction.png)
 
 **Cherry-pick or revert.** Right-click a commit. **Cherry Pick…** applies its change to the current checkout. **Revert…** creates a new commit that undoes the change. For a merge commit, select the mainline parent to define which change Git should apply or undo. Cherry-pick also offers recording the source and staging the changes for a later commit.
 

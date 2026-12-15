@@ -6726,7 +6726,6 @@ function GitGraphContent({ workspace: workspaceRpc, watchRepository, read, readC
         return result.value
       }
     }:undefined}>
-    {panel&&workspaceRpc&&snapshot&&snapshot.state!=='not-git'&&<WorkspaceDialog key={panel.action} panel={panel} close={()=>setPanel(undefined)}/>}
     <IssueContext.Provider value={issueContext}>
     <BranchMenuContext.Provider value={openBranchMenu}>
     <BranchCheckoutContext.Provider value={checkoutActions}>
@@ -6744,6 +6743,9 @@ function GitGraphContent({ workspace: workspaceRpc, watchRepository, read, readC
         event.stopPropagation()
       }}
       >
+      {panel && workspaceRpc && snapshot && snapshot.state !== 'not-git' && (
+        <WorkspaceDialog key={panel.action} panel={panel} close={() => setPanel(undefined)} />
+      )}
       {/* One line of orientation: which branch, whether the tree is dirty, where
           we are, and the two actions that are not about narrowing the graph. */}
       <header className={css.header} data-preview={sheet === 'settings' || undefined}>

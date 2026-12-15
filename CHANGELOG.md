@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1 — 2026-12-15
+
+- 修复提交、逐行追溯、恢复文件、删除分支和 PR/MR 弹窗背景透明的问题。弹窗现在继承 Git Graph 面板的主题颜色，图谱文字不会再透过弹窗。Git 操作与安装命令保持不变。
+- Fixed transparent backgrounds in commit, blame, restore, branch deletion and pull request dialogs. Dialogs now inherit the sidebar theme. Git operations and installation commands are unchanged.
+- [中文操作实录](https://whiteplusms.github.io/zh/dsh-git-graph/#features) · [Video walkthroughs](https://whiteplusms.github.io/dsh-git-graph/#features)
+
 ## 1.2.0 — 2026-12-14
 
 - 重排工具栏、设置和提交详情，支持拖动详情高度、浏览文件历史、展开差异上下文和自动刷新。筛选支持分支规则与预设，修复快速切换引用类型时显示旧结果的问题。

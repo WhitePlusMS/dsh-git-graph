@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/readme-header.gif" width="100%" alt="WhitePlusMS 的 dsh-git-graph 在 DeepSeek Harness Web 右侧栏显示 Git 提交图">
+  <img src="https://whiteplusms.github.io/media/zh/commit-diff.gif" width="100%" alt="WhitePlusMS 的 dsh-git-graph 在 DeepSeek Harness Web 右侧栏显示 Git 提交图">
 </p>
 
 <p align="center">
@@ -34,7 +34,7 @@ WhitePlusMS 开发的 **dsh-git-graph** 把 Git 提交图放在 DeepSeek Harness
   <a href="#功能">功能</a> · <a href="#安装并打开">安装</a> · <a href="#git-操作">Git 操作</a> · <a href="#快捷键">快捷键</a> · <a href="#常见问题">常见问题</a> · <a href="#使用范围">使用范围</a> · <a href="#升级与卸载">升级与卸载</a> · <a href="#更多文档">更多文档</a>
 </p>
 
-![在 DSH 的 Git 提交图中打开 time-labels 分支上的提交，查看 format.ts 返回值的 Diff](docs/screenshots/1.0.0/zh/commit-diff.gif)
+[查看 14 段操作实录和完整界面截图](https://whiteplusms.github.io/zh/dsh-git-graph/#features)
 
 ---
 
@@ -72,9 +72,9 @@ dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releas
 点工具栏的仓库名，打开 **切换仓库**。可以选主仓库、已初始化的子模块，或工作区内其他 Git 工作树。切换后，提交图、文件和 Git 操作都指向选中的仓库。未初始化的子模块会显示为不可选，初始化后刷新即可。
 
 - 当工作区是多个仓库的上层目录时，设置 **扫描深度**，再点 **扫描仓库**。扫描遇到工作树根目录就停止向下查找。如果工作区本身已在仓库内，其中另行嵌套的独立仓库需要按路径添加。
-- 已知位置时，在 **仓库路径** 中输入相对于工作区的仓库根目录，点 **添加仓库**。图中的两个仓库都叫 `atlas`，看 `api/atlas` 和 `web/atlas` 就能区分。从列表移除只会隐藏该条目，再次扫描也会保留这个选择。重新添加路径即可找回，主仓库可点 **恢复主仓库**。
+- 已知位置时，在 **仓库路径** 中输入相对于工作区的仓库根目录，点 **添加仓库**。图中的两个仓库都叫 `atlas`，看 `apps/api/atlas` 和 `apps/web/atlas` 就能区分。从列表移除只会隐藏该条目，再次扫描也会保留这个选择。重新添加路径即可找回，主仓库可点 **恢复主仓库**。
 
-![在 Git 仓库切换器中扫描工作区，按路径区分 api/atlas 和 web/atlas](docs/screenshots/1.0.0/zh/repositories.png)
+![在 Git 仓库切换器中扫描工作区，按路径区分 apps/api/atlas 和 apps/web/atlas](https://whiteplusms.github.io/media/zh/repositories.png)
 
 打开 **分支** 下拉，单击某个分支可以只看它的历史，并定位到最新提交。右键菜单的 **聚焦并定位** 也只改变视图，HEAD 和磁盘上的文件保持原样。要切换工作分支，右键另一个本地分支标签，选 **检出分支**，也可以双击图上的该标签。对远端跟踪标签选择 **跟踪分支检出**，会先让你确认创建跟踪分支，或明确选用已有本地分支。
 
@@ -86,13 +86,13 @@ dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releas
 
 **逐个审阅文件。** 在提交详情或比较面板的变更文件标题旁点 **开始审阅** 图标。待审文件名加粗，打开文件或 Diff 就会记为已阅，文件名恢复普通字重。需要纠正时，右键文件选 **标记为已阅** 或 **标记为未阅**。关闭比较后，在同一浏览器、同一仓库按原方向重开这两个提交，会接着上次的进度。反向比较有独立进度。看完最后一个待审文件会自动结束，也可点 **结束审阅** 提前清除本次进度。
 
-![比较两个提交并开始审阅，打开 format.ts 后回到列表，重开同一比较后，已阅的 format.ts 为普通字重，待审的 clock.ts 和 example.txt 仍为粗体](docs/screenshots/1.0.0/zh/compare-review.gif)
+![比较两次提交并逐个审阅文件](https://whiteplusms.github.io/media/zh/compare-review.gif)
 
 重开比较后，**clock.ts** 和 **example.txt** 仍为粗体，表示待审。format.ts 已恢复普通字重，表示已阅。
 
 ## Git 操作
 
-在 1.2.0 中，点击工具栏的**提交**，分别查看已暂存和未暂存的改动。文件暂存后又有修改时，只有暂存的版本会进入提交。勾选**修改上次提交**会改写最近一次提交。
+在 1.2.1 中，点击工具栏的**提交**，分别查看已暂存和未暂存的改动。文件暂存后又有修改时，只有暂存的版本会进入提交。勾选**修改上次提交**会改写最近一次提交。
 
 右键历史文件可逐行追溯作者，或预览并恢复到工作区。恢复操作保留暂存区内容。服务重启前，若文件没有再次修改，可在提交面板撤销最近 10 次恢复。右键分支可打开 PR 或 MR 创建页，也可删除未被工作树占用的本地分支。
 
@@ -105,7 +105,7 @@ dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releas
 | 推送本地分支（Push） | 右键**本地分支**，选 **推送分支…**。确认远端，有多个时可选择目的地。对话框会显示普通推送模式，适用时可设置上游。 |
 | 把分支或提交合入当前分支（Merge） | 右键**来源**分支标签或提交，选 **合并到当前分支…**。下图中 `time-labels` 提供改动，当前分支 `main` 接收改动。选择 **暂不提交** 可先审阅暂存的合并结果。快进时 Git 会直接移动分支。 |
 
-![合并确认框写明将来源分支 time-labels 合并到当前分支 main](docs/screenshots/1.0.0/zh/merge-direction.png)
+![合并确认框写明将来源分支 time-labels 合并到当前分支 main](https://whiteplusms.github.io/media/zh/merge-direction.png)
 
 **拣选与还原。** 右键提交，选 **拣选提交…**（Cherry-pick），将该提交的改动应用到当前检出位置。**还原提交…**（Revert）会创建一条抵消原改动的新提交。处理合并提交时，要选择主线父提交，Git 以它为基准计算要应用或撤销的改动。拣选也可以记录来源，或只暂存改动、稍后自行提交。
 
