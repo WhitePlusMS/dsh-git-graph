@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://whiteplusms.github.io/media/en/commit-diff.gif" width="100%" alt="WhitePlusMS dsh-git-graph showing Git history in the DeepSeek Harness Web sidebar">
+  <img src="https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/readme-header.gif" width="100%" alt="WhitePlusMS dsh-git-graph showing Git history in the DeepSeek Harness Web sidebar">
 </p>
 
 <p align="center">
@@ -81,6 +81,8 @@ Open **Branches** and click a branch to focus its history and locate its tip. **
 ## Compare and review
 
 **Read one change.** Click a commit row or graph node to expand its details inline. Expand **Commit reachability** there to see its relationship to HEAD, branches, tags and stashes. Click a changed file to open its **Diff**. Switch between **Side by side** and **Single column**, or select **Full source** and the available **Old version** or **New version** to read or copy the file at that revision. For a rename, each version follows its own path.
+
+![Inspect a commit diff and open file history](https://whiteplusms.github.io/media/en/commit-diff.gif)
 
 **Choose what to compare.** Click **Uncommitted changes** above the history to inspect staged, unstaged and untracked files. To compare a past commit with what is on disk now, open its context menu and choose **Compare with current working tree**. For two commits, click the base, then Ctrl-click the target (Cmd-click on macOS). The range reads **base → target**. You can also right-click the target and choose **Compare with selected commit**, or use **Compare commit…** in its details to choose a base.
 

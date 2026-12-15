@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://whiteplusms.github.io/media/zh/commit-diff.gif" width="100%" alt="WhitePlusMS 的 dsh-git-graph 在 DeepSeek Harness Web 右侧栏显示 Git 提交图">
+  <img src="https://raw.githubusercontent.com/WhitePlusMS/dsh-git-graph/5ba0965e68f8d80f4f1b3f2cf06076f77278e5d5/docs/screenshots/readme-header.gif" width="100%" alt="WhitePlusMS 的 dsh-git-graph 在 DeepSeek Harness Web 右侧栏显示 Git 提交图">
 </p>
 
 <p align="center">
@@ -81,6 +81,8 @@ dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releas
 ## 比较与审阅
 
 **看一次提交。** 单击提交行或图节点，详情会在行内展开。再展开 **提交关系**，可查看它与 HEAD、分支、Tag 和 Stash 的关系。点变更文件名打开 **Diff**，可切换 **并排** 与 **单列**。选 **完整原文**，再选可用的 **旧版本** 或 **新版本**，即可阅读和复制当时的整个文件。遇到重命名，两侧分别使用当时的路径。
+
+![查看单次提交的文件差异和文件历史](https://whiteplusms.github.io/media/zh/commit-diff.gif)
 
 **选对比较对象。** 点历史上方的 **未提交变更**，查看暂存、未暂存和未跟踪文件。要对照某次提交与此刻磁盘上的内容，右键该提交，选 **与当前工作区比较**。要比较两个提交，先点基准，再按住 Ctrl 单击目标（macOS 用 Cmd），范围按 **基准 → 目标** 显示。也可右键目标，选 **与选中提交比较**，或在目标详情里点 **比较提交…** 后选择基准。
 
