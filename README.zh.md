@@ -58,13 +58,13 @@ WhitePlusMS 开发的 **dsh-git-graph** 把 Git 提交图放在 DeepSeek Harness
 dsh plugin --profile web add @whiteplusms/dsh-git-graph
 ```
 
-### 更新 npm 安装的插件
+### 更新插件
 
 ```sh
-dsh plugin --profile web update @whiteplusms/dsh-git-graph --latest
+dsh plugin --profile web add @whiteplusms/dsh-git-graph@latest
 ```
 
-如果之前从本地压缩包安装，普通更新可能继续使用旧文件。要切换到 npm，请改用 `dsh plugin --profile web add @whiteplusms/dsh-git-graph@latest`。
+这条命令从 npm 获取更新。如果之前安装的是本地压缩包，执行后会改用 npm。
 
 ### 检查版本并启动
 

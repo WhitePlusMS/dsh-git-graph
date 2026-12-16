@@ -58,13 +58,13 @@ Git Graph `1.2.1` supports DSH 0.2 starting at `0.2.0-rc.1` and DSH 0.3 with the
 dsh plugin --profile web add @whiteplusms/dsh-git-graph
 ```
 
-### Update an npm installation
+### Update Git Graph
 
 ```sh
-dsh plugin --profile web update @whiteplusms/dsh-git-graph --latest
+dsh plugin --profile web add @whiteplusms/dsh-git-graph@latest
 ```
 
-If you installed a local archive, an update may keep using that file. To switch to npm, run `dsh plugin --profile web add @whiteplusms/dsh-git-graph@latest` instead.
+This command updates Git Graph from npm. If you installed a local archive, it switches the installation to npm.
 
 ### Verify and start
 
