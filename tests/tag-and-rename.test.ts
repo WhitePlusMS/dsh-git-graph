@@ -595,13 +595,14 @@ describe('create Tag at an exact commit', () => {
     expect(git(repo, ['status', '--porcelain'])).toBe('?? untracked.txt')
     expect(readFileSync(join(repo, '.git', 'index')).equals(index)).toBe(true)
     expect(readFileSync(join(repo, 'file.txt'), 'utf8')).toBe('main\n')
-    const tagCall = gitProcess.calls.find(argv => argv.includes('tag') && argv.includes('--no-sign'))
+    const tagCall = gitProcess.calls.find(argv => argv.includes('update-ref') && argv.includes('refs/tags/轻量/发布-1'))
     expect(tagCall).toBeDefined()
     expect(tagCall).toEqual(expect.arrayContaining([
       `--git-dir=${resolve(repo, '.git')}`, `--work-tree=${repo}`,
       '-c', 'tag.gpgSign=false', '-c', 'tag.forceSignAnnotated=false',
     ]))
-    expect(tagCall?.slice(-5)).toEqual(['tag', '--no-sign', '--', '轻量/发布-1', base])
+    expect(tagCall).toContain('--no-deref')
+    expect(tagCall?.slice(-3)).toEqual(['refs/tags/轻量/发布-1', base, '0'.repeat(base.length)])
     expect(gitProcess.calls.some(argv => argv.includes('-f') || argv.includes('--force'))).toBe(false)
   })
 
@@ -693,6 +694,19 @@ describe('create Tag at an exact commit', () => {
     expect(git(repo, ['rev-parse', 'refs/tags/existing'])).toBe(head)
     const replacingCall = gitProcess.calls.find(argv => argv.includes('update-ref'))
     expect(replacingCall?.slice(-3)).toEqual(['refs/tags/existing', head, oldObject])
+  })
+
+  it('preserves a tag created by another writer after the initial check', async () => {
+    const repo = initRepo('tag-create-race')
+    const first = commitFile(repo, 'file', 'first', 'first')
+    const next = commitFile(repo, 'file', 'next', 'next')
+    const ref = 'refs/tags/release'
+    const raced = realSubprocess(spec => {
+      if (spec.argv.includes('update-ref') && spec.argv.includes(ref)) git(repo, ['tag', 'release', first])
+    })
+    await expect(addTag(raced.ctx, repo, { commitHash: next, tagName: 'release', annotated: false }, signal))
+      .rejects.toMatchObject({ category: 'tag-exists' })
+    expect(git(repo, ['rev-parse', ref])).toBe(first)
   })
 
   it('keeps a concurrent Tag update and generates an annotated object with its real name', async () => {

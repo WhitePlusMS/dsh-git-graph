@@ -229,16 +229,6 @@ export declare function checkoutCommit(ctx: Context, root: string, request: GitG
  * on branch syntax, collisions, occupancy and working-tree safety.
  */
 export declare function createBranch(ctx: Context, root: string, request: GitGraphCreateBranchRequest, signal: AbortSignal): Promise<GitGraphCreateBranchResult>;
-/**
- * Create one tag at an exact commit. Annotated messages are passed through a
- * temporary file with `--cleanup=verbatim`, so multiline UTF-8 text is not
- * cleaned or option-parsed. `gitgraph.signTags=true` uses Git's normal `-s`
- * signing path; otherwise every form explicitly disables signing. A collision
- * is refused unless the user's overwrite request pins the existing tag object.
- *
- * Adapted from mhutchie/vscode-git-graph (MIT), src/dataSource.ts addTag at
- * 881a9e613045bacbbadf8940f6b6c5b8bd699335, with DSH readback/refusal guards.
- */
 export declare function addTag(ctx: Context, root: string, request: GitGraphAddTagRequest, signal: AbortSignal): Promise<GitGraphAddTagResult>;
 /** Remove ANSI controls and URL userinfo before a Git reason reaches the UI. */
 export declare function sanitizePushReason(error: unknown): string;

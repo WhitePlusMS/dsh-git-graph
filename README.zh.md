@@ -7,7 +7,7 @@
   <a href="https://github.com/WhitePlusMS/dsh-git-graph/releases/latest"><img src="https://img.shields.io/github/v/release/WhitePlusMS/dsh-git-graph?display_name=tag" alt="Latest GitHub Release"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/DSH-0.2.x%20%7C%200.3.x-blue" alt="支持的 DSH 版本范围"></a>
   <a href="https://github.com/WhitePlusMS/dsh-git-graph/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhitePlusMS/dsh-git-graph/release.yml?branch=master&amp;label=build" alt="Build and test status"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/WhitePlusMS/dsh-git-graph" alt="License"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/project%20code-MIT-blue" alt="Project code licensed under MIT"></a>
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@ WhitePlusMS 开发的 **dsh-git-graph** 把 Git 提交图放在 DeepSeek Harness
 | 安装来源 | npm 包 `@whiteplusms/dsh-git-graph` 或 [GitHub Release 成品包](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) |
 | 运行要求 | [按 DSH 版本选择安装包](#安装并打开) · `dsh` CLI、pnpm 和 Host 上的 Git |
 | Git 操作权限 | 你在侧栏执行的 Git 操作可以修改选中的仓库。模型的 `git_graph` 工具只读，可查询历史、引用和工作区状态。 |
-| 语言与许可 | 中英文界面 · [MIT 许可证与第三方声明](LICENSE) |
+| 语言与许可 | 中英文界面 · [MIT](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md) |
 
 <p align="center">
   <a href="#功能">功能</a> · <a href="#安装并打开">安装</a> · <a href="#git-操作">Git 操作</a> · <a href="#快捷键">快捷键</a> · <a href="#常见问题">常见问题</a> · <a href="#使用范围">使用范围</a> · <a href="#升级与卸载">升级与卸载</a> · <a href="#更多文档">更多文档</a>
@@ -233,4 +233,4 @@ dsh plugin --profile web remove @whiteplusms/dsh-git-graph
 
 ---
 
-本项目的交互设计参考了 [vscode-git-graph](https://github.com/mhutchie/vscode-git-graph)。项目自有代码采用 MIT 许可证，改编的上游代码及图标另有声明。见[许可证与第三方声明](LICENSE)。
+本项目的交互设计参考了 [vscode-git-graph](https://github.com/mhutchie/vscode-git-graph)。项目自有代码采用 [MIT 许可证](LICENSE)。上游许可及署名见[第三方声明](THIRD_PARTY_NOTICES.md)。

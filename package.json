@@ -155,6 +155,7 @@
     "locale/*.json",
     "icon.svg",
     "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
     "llms.txt",
     "GLOSSARY.md",
     "docs/FEATURE_GAP_VS_VSCODE.md",

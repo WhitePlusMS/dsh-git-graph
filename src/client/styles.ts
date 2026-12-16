@@ -783,35 +783,17 @@ dialog.dsh-git-graph-dialog::backdrop { background: color-mix(in srgb, #000 42%,
 [data-issue-dialog] code { overflow-wrap: anywhere; }
 [data-issue-settings] button + button { margin-inline-start: 6px; }
 [data-issue-link] { color: var(--dsw-alias-link); text-decoration: underline; }
-/* Match the remote dialog within the embedded graph's available width. */
-dialog:is([data-remote-dialog],[data-remote-feedback],[data-issue-dialog]) { position: fixed; inset: auto; transform: translate(-50%, -50%); margin: 0; width: max-content; overflow: auto; padding: 10px; border: 1px solid rgb(128 128 128 / 50%); border-radius: 5px; box-shadow: 0 0 30px 5px var(--git-graph-border); font-size: 13px; line-height: 17px; text-align: center; }
-dialog:is([data-remote-dialog],[data-remote-feedback],[data-issue-dialog])::backdrop { background: transparent; }
-dialog.dsh-git-graph-dialog[data-issue-dialog] { width: 380px; }
-dialog[data-remote-dialog] .dsh-git-graph-dialog-title { max-width: 360px; padding: 0; font-weight: normal; overflow-wrap: anywhere; }
-dialog[data-remote-dialog] .dsh-git-graph-dialog-body { width: 360px; max-width: 100%; padding: 0; display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 0 5px; text-align: left; }
+dialog.dsh-git-graph-dialog:is([data-remote-dialog],[data-remote-feedback],[data-issue-dialog]) {
+  position: fixed; inset: auto; margin: 0; transform: translate(-50%, -50%);
+  width: 380px; overflow: auto; overflow-wrap: anywhere;
+}
 dialog[data-remote-dialog] .dsh-git-graph-dialog-body:empty { display: none; }
-dialog[data-remote-dialog] .dsh-git-graph-dialog-field { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; margin-top: 8px; }
-dialog[data-remote-dialog] input[type=text] { min-height: 0; padding: 4px 6px; border-radius: 3px; background: rgb(128 128 128 / 10%); }
-dialog[data-remote-dialog] input[type=checkbox] { appearance: none; position: relative; box-sizing: content-box; width: 15px; height: 15px; margin: 0; padding: 0; border: 1px solid rgb(128 128 128 / 65%); border-radius: 3px; background: rgb(128 128 128 / 10%); color: inherit; cursor: pointer; }
-dialog[data-remote-dialog] input[type=checkbox]:checked::after { content: ''; position: absolute; left: 5px; top: 2px; width: 3px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
-dialog[data-remote-dialog] label { cursor: pointer; }
-dialog[data-remote-dialog] .dsh-git-graph-dialog-check { grid-column: 1 / -1; align-items: center; margin-top: 8px; gap: 5px; }
-[data-git-graph] button[data-fetch-dialog-active] { background: rgb(128 128 128 / 10%); }
-dialog[data-remote-dialog=pushBranch] details { border: 1px solid var(--git-graph-border); padding: 3px 6px; border-radius: 3px; }
-dialog[data-remote-dialog=pushBranch] summary { cursor: pointer; overflow-wrap: anywhere; }
-dialog[data-remote-dialog=pushBranch] details label { display: flex; }
-dialog[data-remote-dialog=fetchBranch] .dsh-git-graph-dialog-check { justify-content: center; }
-dialog[data-remote-dialog] .remote-info { display: inline-flex; cursor: help; opacity: .75; }
-dialog[data-remote-dialog] .remote-info svg { width: 15px; height: 15px; }
-dialog:is([data-remote-dialog],[data-remote-feedback],[data-issue-dialog]) .dsh-git-graph-dialog-actions { justify-content: center; gap: 12px; padding: 10px 0 0; border: 0; }
-dialog:is([data-remote-dialog],[data-remote-feedback],[data-issue-dialog]) button { font: inherit; color: inherit; padding: 0 15px; line-height: 22px; border: 1px solid var(--git-graph-border); border-radius: 11px; background: transparent; cursor: pointer; }
-dialog[data-remote-dialog] button[type=submit] { background: rgb(128 128 128 / 15%); border-color: rgb(128 128 128 / 80%); box-shadow: 0 0 1px 1px rgb(128 128 128 / 20%); }
-dialog:is([data-remote-dialog],[data-remote-feedback],[data-issue-dialog]) button:hover { background: rgb(128 128 128 / 25%); }
-dialog[data-remote-feedback] { max-inline-size: 382px; }
-dialog[data-remote-feedback] [role=status] { margin: 0 16px; line-height: 24px; }
-dialog[data-remote-feedback] svg { vertical-align: middle; opacity: .75; margin-right: 8px; }
-dialog[data-remote-feedback] [role=status] svg { width: 15px; height: 20px; animation: dsh-git-graph-spin 2s linear infinite; }
-dialog[data-remote-feedback] [role=alert] p { max-width: 360px; margin: 10px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; font-style: italic; }
+dialog[data-remote-dialog] .remote-info { cursor: help; margin-inline-start: auto; }
+dialog[data-remote-dialog] details label { display: flex; gap: 6px; }
+dialog[data-remote-feedback] :is([role=status],[role=alert]) { padding: 12px 14px; white-space: pre-wrap; }
+dialog[data-remote-feedback] [role=status] svg { animation: dsh-git-graph-spin 1s linear infinite; }
+dialog[data-remote-feedback] svg, .remote-info svg { vertical-align: middle; }
+[data-git-graph] button[data-fetch-dialog-active] { background: var(--git-graph-border); }
 @media (prefers-reduced-motion: reduce) { dialog[data-remote-feedback] [role=status] svg { animation: none; } }
 /* Branch actions live in a native top-layer popover, so a narrow pane cannot
    clip them and no portal stacking context can cover them. */

@@ -7,6 +7,11 @@ import { satisfies } from 'semver'
 
 const root = resolve(process.argv[2] ?? '.')
 const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
+assert.equal(manifest.license, 'MIT')
+for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
+  const source = readFileSync(resolve(import.meta.dirname, '..', file))
+  assert(source.length && source.equals(readFileSync(resolve(root, file))), file + ' differs from the repository')
+}
 // Older DSH checks SDK peers. Newer DSH reads engines.dsh with prereleases enabled.
 const releases = [
   ['0.2.0-rc', 1, 2], ['0.2.1-alpha', 1, 5], ['0.2.1-rc', 1, 5],

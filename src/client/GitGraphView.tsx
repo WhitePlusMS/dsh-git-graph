@@ -1291,15 +1291,6 @@ function CreateBranchDialog({ dialog, pending, error, onCancel, onSubmit }: {
   )
 }
 
-/**
- * Create one tag at the commit that opened the menu. The repository, commit and
- * full hash are fixed on open; defaults and push options come from the selected
- * repository's Git config. A collision is a second explicit confirmation that
- * keeps every form value intact when the user chooses another name.
- *
- * Adapted from mhutchie/vscode-git-graph (MIT), web/main.ts addTagAction at
- * 881a9e613045bacbbadf8940f6b6c5b8bd699335.
- */
 function AddTagDialog({ dialog, collision, pending, error, onCancel, onSubmit, onOverwrite, onRename }: {
   readonly dialog: AddTagDialogState
   readonly collision: TagCollisionState | undefined
@@ -1315,37 +1306,21 @@ function AddTagDialog({ dialog, collision, pending, error, onCancel, onSubmit, o
   const nameRef = useRef<HTMLInputElement>(null)
   const composing = useRef(false)
   const compositionGuardUntil = useRef(0)
-  const typeEdited = useRef(false)
-  const pushEdited = useRef(false)
   const [tagName, setTagName] = useState('')
-  const [tagType, setTagType] = useState<'annotated' | 'lightweight'>(dialog.config.dialogAddTagType)
   const [message, setMessage] = useState('')
-  const initialPush = dialog.remotes.length === 0 ? null
-    : dialog.config.dialogAddTagPushToRemote ? defaultPushRemote(dialog.remotes, dialog.config.pushDefault) : null
-  const [pushRemote, setPushRemote] = useState(initialPush ?? '')
-  const pushRemoteRef = useRef(initialPush ?? '')
+  const [typeChoice, setTagType] = useState<'annotated' | 'lightweight'>()
+  const [destination, setPushRemote] = useState<string>()
+  const tagType = typeChoice ?? dialog.config.dialogAddTagType
+  const fallback = dialog.config.dialogAddTagPushToRemote
+    ? defaultPushRemote(dialog.remotes, dialog.config.pushDefault) : null
+  const pushRemote = destination ?? fallback ?? ''
   const nameId = 'dsh-git-graph-add-tag-name'
   const typeId = 'dsh-git-graph-add-tag-type'
   const messageId = 'dsh-git-graph-add-tag-message'
   const pushId = 'dsh-git-graph-add-tag-push'
   const multipleRemotes = dialog.remotes.length > 1
   const selectedPush = dialog.remotes.includes(pushRemote) ? pushRemote : null
-  const currentPushRemote = (): string | null => dialog.remotes.includes(pushRemoteRef.current)
-    ? pushRemoteRef.current : null
-
   useEffect(() => { nameRef.current?.focus(); nameRef.current?.select() }, [])
-  // Metadata is read in parallel with the graph. If it lands after the dialog
-  // opened, apply the repository-bound defaults unless the user already chose.
-  useEffect(() => {
-    if (!typeEdited.current) setTagType(dialog.config.dialogAddTagType)
-  }, [dialog.config.dialogAddTagType])
-  useEffect(() => {
-    if (pushEdited.current) return
-    const next = dialog.remotes.length === 0 ? '' : dialog.config.dialogAddTagPushToRemote
-      ? defaultPushRemote(dialog.remotes, dialog.config.pushDefault) ?? '' : ''
-    pushRemoteRef.current = next
-    setPushRemote(next)
-  }, [dialog.config.dialogAddTagPushToRemote, dialog.config.pushDefault, dialog.remotes])
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Enter' && (event.nativeEvent.isComposing || composing.current
@@ -1375,24 +1350,8 @@ function AddTagDialog({ dialog, collision, pending, error, onCancel, onSubmit, o
     if (collision !== undefined || pending || composing.current || Date.now() < compositionGuardUntil.current
       || tagName.length === 0) return
     const annotated = tagType === 'annotated'
-    // Native select/checkbox state is authoritative at submit time, including
-    // immediately after a select change and before a collision re-render.
-    const control = root.current?.querySelector<HTMLInputElement | HTMLSelectElement>('[data-add-tag-push]')
-    if (control instanceof HTMLSelectElement && dialog.remotes.includes(control.value)) {
-      pushRemoteRef.current = control.value
-    } else if (control instanceof HTMLInputElement && control.checked && dialog.remotes[0] !== undefined) {
-      pushRemoteRef.current = dialog.remotes[0]
-    } else {
-      pushRemoteRef.current = ''
-    }
-    onSubmit({
-      commitHash: dialog.commit.hash,
-      tagName,
-      annotated,
-      ...(annotated ? { message } : {}),
-      // The push target is deliberately not part of addTag. The parent first
-      // reads the created tag from Git, then calls the separate push operation.
-    }, currentPushRemote())
+    const request = { commitHash: dialog.commit.hash, tagName, annotated }
+    onSubmit(annotated ? { ...request, message } : request, selectedPush)
   }
 
   return (
@@ -1437,7 +1396,6 @@ function AddTagDialog({ dialog, collision, pending, error, onCancel, onSubmit, o
                   aria-label={t('addTag.type')} data-add-tag-type data-create-tag-type
                   data-add-tag-sign={dialog.config.signTags}
                   onChange={event => {
-                    typeEdited.current = true
                     setTagType(event.target.value === 'lightweight' ? 'lightweight' : 'annotated')
                   }}>
                   <option value="annotated">{t('addTag.annotated')}</option>
@@ -1457,9 +1415,7 @@ function AddTagDialog({ dialog, collision, pending, error, onCancel, onSubmit, o
                 <input id={pushId} type="checkbox" checked={selectedPush !== null} disabled={pending}
                   aria-label={t('addTag.pushToRemote')} data-add-tag-push
                   onChange={event => {
-                    pushEdited.current = true
                     const value = event.target.checked ? dialog.remotes[0]! : ''
-                    pushRemoteRef.current = value
                     setPushRemote(value)
                   }} />
                 <span>{t('addTag.pushToRemote')}</span>
@@ -1469,8 +1425,6 @@ function AddTagDialog({ dialog, collision, pending, error, onCancel, onSubmit, o
                 <select id={pushId} className={css.select} value={selectedPush ?? ''} disabled={pending}
                   aria-label={t('addTag.pushToRemote')} data-add-tag-push
                   onChange={event => {
-                    pushEdited.current = true
-                    pushRemoteRef.current = event.target.value
                     setPushRemote(event.target.value)
                   }}>
                   <option value="">{t('addTag.noPush')}</option>
@@ -1498,7 +1452,7 @@ function AddTagDialog({ dialog, collision, pending, error, onCancel, onSubmit, o
                   <button type="button" className={css.secondaryButton} disabled={pending}
                     data-add-tag-rename onClick={onRename}>{t('addTag.chooseAnother')}</button>
                   <button type="button" className={css.primaryButton} disabled={pending}
-                    data-add-tag-overwrite onClick={() => onOverwrite(currentPushRemote())}>{t('addTag.overwrite')}</button>
+                    data-add-tag-overwrite onClick={() => onOverwrite(collision.pushRemote)}>{t('addTag.overwrite')}</button>
                 </div>
               </div>
             )}

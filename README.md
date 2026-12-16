@@ -7,7 +7,7 @@
   <a href="https://github.com/WhitePlusMS/dsh-git-graph/releases/latest"><img src="https://img.shields.io/github/v/release/WhitePlusMS/dsh-git-graph?display_name=tag" alt="Latest GitHub Release"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/DSH-0.2.x%20%7C%200.3.x-blue" alt="Supported DSH versions"></a>
   <a href="https://github.com/WhitePlusMS/dsh-git-graph/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhitePlusMS/dsh-git-graph/release.yml?branch=master&amp;label=build" alt="Build and test status"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/WhitePlusMS/dsh-git-graph" alt="License"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/project%20code-MIT-blue" alt="Project code licensed under MIT"></a>
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@ Create or merge branches, cherry-pick or revert commits, pull and push changes, 
 | Install | npm package `@whiteplusms/dsh-git-graph` or the prebuilt [GitHub Release archive](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) |
 | Requires | [Check DSH and Node.js compatibility](#install-and-open) · `dsh` CLI · pnpm · Git on the DSH Host |
 | Git access | The sidebar can change the selected repository when you run a Git action. The model’s read-only `git_graph` tool shows history, references and working-tree status. |
-| Languages and license | English and Chinese UI · [MIT and third-party notices](LICENSE) |
+| Languages and license | English and Chinese UI · [MIT](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) |
 
 <p align="center">
   <a href="#features">Features</a> · <a href="#install-and-open">Install</a> · <a href="#git-operations">Git operations</a> · <a href="#keyboard-controls">Keyboard controls</a> · <a href="#faq">FAQ</a> · <a href="#scope">Scope</a> · <a href="#update-or-uninstall">Update or uninstall</a> · <a href="#documentation">Docs</a>
@@ -233,4 +233,4 @@ dsh plugin --profile web remove @whiteplusms/dsh-git-graph
 
 ---
 
-Inspired by [vscode-git-graph](https://github.com/mhutchie/vscode-git-graph). The project’s own code uses the MIT license. The adapted portions and icons have separate notices. [License and third-party notices](LICENSE)
+Inspired by [vscode-git-graph](https://github.com/mhutchie/vscode-git-graph). The project’s own code uses the [MIT license](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for upstream terms and attribution.

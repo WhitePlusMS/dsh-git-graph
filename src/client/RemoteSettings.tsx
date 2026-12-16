@@ -5,18 +5,19 @@ import { localBranchRefFromName } from '../domain.ts'
 import type { GitGraphTranslate } from './locales.ts'
 import { css } from './styles.ts'
 
-// Reference icon geometry and Octicons attribution are recorded in LICENSE.
 const icons = {
-  download: { viewBox: '0 -0.5 16 16.5', path: 'M9 12h2l-3 3-3-3h2V7h2v5zm3-8c0-.44-.91-3-4.5-3C5.08 1 3 2.92 3 5 1.02 5 0 6.52 0 8c0 1.53 1 3 3 3h3V9.7H3C1.38 9.7 1.3 8.28 1.3 8c0-.17.05-1.7 1.7-1.7h1.3V5c0-1.39 1.56-2.7 3.2-2.7 2.55 0 3.13 1.55 3.2 1.8v1.2H12c.81 0 2.7.22 2.7 2.2 0 2.09-2.25 2.2-2.7 2.2h-2V11h2c2.08 0 4-1.16 4-3.5C16 5.06 14.08 4 12 4z' },
-  eyeOpen: { viewBox: '0 0 16 16', path: 'M8.06 2C3 2 0 8 0 8s3 6 8.06 6C13 14 16 8 16 8s-3-6-7.94-6zM8 12c-2.2 0-4-1.78-4-4 0-2.2 1.8-4 4-4 2.22 0 4 1.8 4 4 0 2.22-1.78 4-4 4zm2-4c0 1.11-.89 2-2 2-1.11 0-2-.89-2-2 0-1.11.89-2 2-2 1.11 0 2 .89 2 2z' },
-  eyeClosed: { viewBox: '0 -1 16 16', path: 'M14.822.854a.5.5 0 1 0-.707-.708l-2.11 2.11C10.89 1.483 9.565.926 8.06.926c-5.06 0-8.06 6-8.06 6s1.162 2.323 3.258 4.078l-2.064 2.065a.5.5 0 1 0 .707.707L14.822.854zM4.86 9.403L6.292 7.97A1.999 1.999 0 0 1 6 6.925c0-1.11.89-2 2-2 .384 0 .741.106 1.045.292l1.433-1.433A3.98 3.98 0 0 0 8 2.925c-2.2 0-4 1.8-4 4 0 .938.321 1.798.859 2.478zm7.005-3.514l1.993-1.992A14.873 14.873 0 0 1 16 6.925s-3 6-7.94 6a6.609 6.609 0 0 1-2.661-.57l1.565-1.566c.33.089.678.136 1.036.136 2.22 0 4-1.78 4-4 0-.358-.047-.705-.136-1.036zM9.338 8.415l.152-.151a1.996 1.996 0 0 1-.152.151z' },
-  plus: { viewBox: '0 0 14 14', path: 'M6,2V6H2v2h4v4H8V8h4V6H8V2Z' },
-  info: { viewBox: '0 0 14 16', path: 'M6.3 5.69a.942.942 0 0 1-.28-.7c0-.28.09-.52.28-.7.19-.18.42-.28.7-.28.28 0 .52.09.7.28.18.19.28.42.28.7 0 .28-.09.52-.28.7a1 1 0 0 1-.7.3c-.28 0-.52-.11-.7-.3zM8 7.99c-.02-.25-.11-.48-.31-.69-.2-.19-.42-.3-.69-.31H6c-.27.02-.48.13-.69.31-.2.2-.3.44-.31.69h1v3c.02.27.11.5.31.69.2.2.42.31.69.31h1c.27 0 .48-.11.69-.31.2-.19.3-.42.31-.69H8V7.98v.01zM7 2.3c-3.14 0-5.7 2.54-5.7 5.68 0 3.14 2.56 5.7 5.7 5.7s5.7-2.55 5.7-5.7c0-3.15-2.56-5.69-5.7-5.69v.01zM7 .98c3.86 0 7 3.14 7 7s-3.14 7-7 7-7-3.12-7-7 3.14-7 7-7z' },
-  loading: { viewBox: '0 0 12 16', path: 'M10.24 7.4a4.15 4.15 0 0 1-1.2 3.6 4.346 4.346 0 0 1-5.41.54L4.8 10.4.5 9.8l.6 4.2 1.31-1.26c2.36 1.74 5.7 1.57 7.84-.54a5.876 5.876 0 0 0 1.74-4.46l-1.75-.34zM2.96 5a4.346 4.346 0 0 1 5.41-.54L7.2 5.6l4.3.6-.6-4.2-1.31 1.26c-2.36-1.74-5.7-1.57-7.85.54C.5 5.03-.06 6.65.01 8.26l1.75.35A4.17 4.17 0 0 1 2.96 5z' },
-  alert: { viewBox: '0 0 16 16', path: 'M8.893 1.5c-.183-.31-.52-.5-.887-.5s-.703.19-.886.5L.138 13.499a.98.98 0 0 0 0 1.001c.193.31.53.501.886.501h13.964c.367 0 .704-.19.877-.5a1.03 1.03 0 0 0 .01-1.002L8.893 1.5zm.133 11.497H6.987v-2.003h2.039v2.003zm0-3.004H6.987V5.987h2.039v4.006z' },
+  download: 'M8 1v9m-4-4 4 4 4-4M2 10v4h12v-4',
+  eyeOpen: 'M1 8Q8 -2 15 8Q8 18 1 8ZM10 8a2 2 0 1 1-4 0a2 2 0 1 1 4 0',
+  eyeClosed: 'M1 6Q8 15 15 6M4 9l-2 2m6 0v3m4-5 2 2',
+  plus: 'M8 2v12M2 8h12',
+  info: 'M15 8a7 7 0 1 1-14 0a7 7 0 1 1 14 0M8 7v4M8 4.5v.2',
+  loading: 'M14 8a6 6 0 1 1-6-6',
+  alert: 'M8 1 15 14H1ZM8 6v3m0 2v.2',
 }
-function glyph(icon: typeof icons[keyof typeof icons]) {
-  return <svg viewBox={icon.viewBox} width="16" height="16" fill="currentColor" aria-hidden="true"><path fillRule="evenodd" d={icon.path} /></svg>
+function glyph(path: string) {
+  return <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+    <path d={path} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
 }
 export function FetchIcon() { return glyph(icons.download) }
 
@@ -125,7 +126,7 @@ export function RemoteFeedback({ controls, t }: { controls: ReturnType<typeof us
     {controls.error
       ? <div role="alert" data-remote-error><strong>{glyph(icons.alert)} {t(controls.error.branchAction ? `remote.${controls.error.branchAction}Error` : 'remote.error')}</strong><p>{controls.error.message}</p></div>
       : <div role="status">{glyph(icons.loading)} {status}</div>}
-    <div className={css.dialogActions}><button type="button" onClick={controls.dismiss}>{t('remote.dismiss')}</button></div>
+    <div className={css.dialogActions}><button className={css.secondaryButton} type="button" onClick={controls.dismiss}>{t('remote.dismiss')}</button></div>
   </dialog>
 }
 
@@ -275,9 +276,9 @@ export function RemoteDialog({ form, settings, t, close, submit }: { form: Form;
           <label className={css.dialogCheck}><input type="checkbox" disabled={!prune} checked={prune && tags} onChange={e => setTags(e.target.checked)} />Prune Tags<span className="remote-info" aria-hidden="true" title={t('remote.tagsInfo')}>{glyph(icons.info)}</span></label>
         </>}
       </div>
-      <div className={css.dialogActions}><button type="submit" disabled={form.action === 'branchFromStash' && !validBranchName}
+      <div className={css.dialogActions}><button className={css.primaryButton} type="submit" disabled={form.action === 'branchFromStash' && !validBranchName}
         title={form.action === 'branchFromStash' && name && !validBranchName ? t('stash.invalidName') : undefined}>{form.action === 'recoverReplay' ? t(`remote.step.${form.step}`) : t(`remote.submit.${form.action}`)}</button>
-        <button type="button" onClick={close}>{t('tag.pushCancel')}</button></div>
+        <button className={css.secondaryButton} type="button" onClick={close}>{t('tag.pushCancel')}</button></div>
     </form>
   </dialog>
 }
