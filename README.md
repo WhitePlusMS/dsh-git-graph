@@ -50,12 +50,23 @@ Create or merge branches, cherry-pick or revert commits, pull and push changes, 
 
 Run `dsh --version` first. Use the full package name including `@whiteplusms/`. The unscoped npm package belongs to a different project.
 
-Git Graph `1.2.1` supports DSH 0.2 starting at `0.2.0-rc.1` and DSH 0.3 with the same package. Install Git and pnpm on the DSH Host and stop any running Web profile before running these commands.
+Git Graph `1.2.1` supports DSH 0.2 starting at `0.2.0-rc.1` and DSH 0.3 with the same package. Install Git and pnpm on the DSH Host and stop any running Web profile before choosing one of the commands below.
+
+### First install
 
 ```sh
 dsh plugin --profile web add @whiteplusms/dsh-git-graph
-dsh web
 ```
+
+### Update an npm installation
+
+```sh
+dsh plugin --profile web update @whiteplusms/dsh-git-graph --latest
+```
+
+If you installed a local archive, an update may keep using that file. To switch to npm, run `dsh plugin --profile web add @whiteplusms/dsh-git-graph@latest` instead.
+
+### Verify and start
 
 Check the installed version with `dsh plugin --profile web list @whiteplusms/dsh-git-graph`. Use Node.js 24.9.0 or later and meet the requirements of your DSH release. For example, DSH 0.3.0-rc.1 requires `^24.22.3 || >=26.13.1`.
 
@@ -65,7 +76,7 @@ If pnpm delays a new release, install the prebuilt **dsh-git-graph.tgz** from [G
 dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
 ```
 
-In DSH Web, **Choose workspace**, open the right sidebar, and select **dsh-git-graph** from its start page. The guide and tab use the short name. On npm, use the full name including `@whiteplusms/`.
+Run `dsh web`, then select **Choose workspace**, open the right sidebar, and select **dsh-git-graph** from its start page. The guide and tab use the short name. On npm, use the full name including `@whiteplusms/`.
 
 ## Choose a repository
 

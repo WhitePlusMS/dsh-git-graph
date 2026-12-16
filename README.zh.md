@@ -50,12 +50,23 @@ WhitePlusMS 开发的 **dsh-git-graph** 把 Git 提交图放在 DeepSeek Harness
 
 先运行 `dsh --version`。安装时请使用带 `@whiteplusms/` 的完整包名，同名的无作用域包属于另一个项目。
 
-从 Git Graph `1.0.5` 起，DSH `0.2.0-rc.1` 起的 0.2 系列和 0.3 系列使用同一个插件包。请在 DSH 主机上安装 Git 和 pnpm，先停止正在运行的 Web 服务，再执行下面的命令。
+从 Git Graph `1.0.5` 起，DSH `0.2.0-rc.1` 起的 0.2 系列和 0.3 系列使用同一个插件包。请在 DSH 主机上安装 Git 和 pnpm，先停止正在运行的 Web 服务，再按需选择下面一条命令。
+
+### 首次安装
 
 ```sh
 dsh plugin --profile web add @whiteplusms/dsh-git-graph
-dsh web
 ```
+
+### 更新 npm 安装的插件
+
+```sh
+dsh plugin --profile web update @whiteplusms/dsh-git-graph --latest
+```
+
+如果之前从本地压缩包安装，普通更新可能继续使用旧文件。要切换到 npm，请改用 `dsh plugin --profile web add @whiteplusms/dsh-git-graph@latest`。
+
+### 检查版本并启动
 
 运行 `dsh plugin --profile web list @whiteplusms/dsh-git-graph` 可查看实际安装版本。Git Graph 要求 Node.js ≥24.9.0，同时需要满足 DSH 自身的要求。例如 DSH 0.3.0-rc.1 要求 `^24.22.3 || >=26.13.1`。
 
@@ -65,7 +76,7 @@ dsh web
 dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releases/latest/download/dsh-git-graph.tgz
 ```
 
-进入 DSH Web，点 **选择工作区**，打开右侧栏，在起始页选 **dsh-git-graph**。侧栏入口用短名，npm 安装命令要带上 `@whiteplusms/`。
+运行 `dsh web`，点 **选择工作区**，打开右侧栏，在起始页选 **dsh-git-graph**。侧栏入口用短名，npm 安装命令要带上 `@whiteplusms/`。
 
 ## 选择仓库
 
