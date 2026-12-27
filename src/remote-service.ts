@@ -1,5 +1,6 @@
 import type { WorkspaceRequest, WorkspaceResult } from './workspace-contract.ts'
 import { runWorkspace } from './workspace.ts'
+import { additionalDirectories } from './session-directories.ts'
 import { RepositoryWatches } from './watch.ts'
 import type { GitGraphRemoteAction, GitGraphRemoteSettings } from './domain.ts'
 import type { Context } from '@deepseek-ai/cordis'
@@ -190,7 +191,7 @@ export class GitGraphRemoteService extends TypertRemoteService {
   }
 
   private target(agent: Agent, request: GitGraphRepositoryScope, signal: AbortSignal): string | Promise<string> {
-    return resolveRepository(this.hostContext, workspaceOf(agent), request.repository, signal)
+    return resolveRepository(this.hostContext, workspaceOf(agent), request.repository, signal, additionalDirectories(this.hostContext, agent.session))
   }
 
   /** Map one add refusal without exposing filesystem internals to the Client. */
@@ -225,7 +226,7 @@ export class GitGraphRemoteService extends TypertRemoteService {
   }
 
   async repositories(agent: Agent, request: GitGraphRepositoriesRequest, signal: AbortSignal): Promise<GitGraphRepositories> {
-    return this.git(signal, operation => loadRepositories(this.hostContext, workspaceOf(agent), request, operation))
+    return this.git(signal, operation => loadRepositories(this.hostContext, workspaceOf(agent), request, operation, additionalDirectories(this.hostContext, agent.session)))
   }
 
   /** Validate one explicit workspace repository without registering Host state. */
@@ -626,7 +627,7 @@ export class GitGraphRemoteService extends TypertRemoteService {
 
   /** Resolve the chosen worktree again before each operation, including nested repositories. */
   private async operationRoot(agent: Agent, repository: GitGraphRepositoryRequest<unknown>['repository'], signal: AbortSignal) {
-    const target = await resolveRepository(this.hostContext, checkoutWorkspaceOf(agent), repository, signal)
+    const target = await resolveRepository(this.hostContext, checkoutWorkspaceOf(agent), repository, signal, additionalDirectories(this.hostContext, agent.session))
     const root = await resolveCheckoutRoot(this.hostContext, target, signal)
     if (repository !== null && root !== target) throw new GitSubmoduleUnavailableError('所选仓库已不可用，请刷新')
     return root

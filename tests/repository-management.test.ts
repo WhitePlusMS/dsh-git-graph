@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { afterEach, describe, expect, it } from 'vitest'
-import { repositoryId } from '../src/domain.ts'
+import { isRepositoryId, repositoryId } from '../src/domain.ts'
+import { additionalDirectories } from '../src/session-directories.ts'
 import { addRepository, checkoutLocalBranch, GitRepositoryAddError, GitSubmoduleUnavailableError, loadFile, loadGitGraph, loadRepositories, resolveRepository } from '../src/git.ts'
 
 const signal = new AbortController().signal
@@ -89,6 +90,41 @@ afterEach(() => {
 })
 
 describe('workspace repository discovery and ownership', () => {
+  it('uses only the current session environment and ignores older hosts', () => {
+    const session = { id: 'mine', header: { cwd: '/main' } }
+    const registry = {
+      resolveBySession: (id: string) => id === 'mine' ? { defaultEnvironmentId: 'env' } : undefined,
+      environments: { get: (id: string) => id === 'env'
+        ? { resources: ['/main', '/other', '/other'].map(path => ({ kind: 'dir', path })) } : undefined },
+    }
+    const host = { get: (name: string) => name === 'workspaceRegistry' ? registry : undefined }
+    expect(additionalDirectories({}, session)).toEqual([])
+    expect(additionalDirectories({ get: () => ({}) }, session)).toEqual([])
+    expect(additionalDirectories(host, session)).toEqual(['/other'])
+    expect(additionalDirectories(host, { ...session, id: 'unknown' })).toEqual([])
+  })
+
+  it('separates same-named roots, handles reordering and refuses removed directories', async () => {
+    const { workspace, outside } = sandbox()
+    const a = join(outside, 'a', 'shared')
+    const b = join(outside, 'b', 'shared')
+    initRepo(workspace, 'primary')
+    initRepo(a, 'first')
+    initRepo(b, 'second')
+    const query = { scanDepth: 0, added: [] }
+    const list = await loadRepositories(ctx, workspace, query, signal, [a, b, a, workspace])
+    expect(list.repositories).toHaveLength(3)
+    const id = list.repositories.find(entry => entry.label === a)!.id!
+    expect(isRepositoryId(id)).toBe(true)
+    expect(isRepositoryId(id.replace(/:main$/, ':ws:../other'))).toBe(false)
+    expect(await resolveRepository(ctx, workspace, id, signal, [b, a])).toBe(a)
+    await expect(resolveRepository(ctx, workspace, id, signal, [b])).rejects.toThrow(GitSubmoduleUnavailableError)
+    const nested = await loadRepositories(ctx, workspace, { ...query, scanDepth: 2 }, signal, [outside])
+    const child = nested.repositories.find(entry => entry.label === b)!.id!
+    expect(await resolveRepository(ctx, workspace, child, signal, [outside])).toBe(b)
+    expect((await loadRepositories(ctx, workspace, query, signal)).repositories).toHaveLength(1)
+  }, 60000)
+
   it('adds a nested repository, scans same-named siblings, and rejects junctions, subdirectories and duplicates', async () => {
     const { workspace, outside } = sandbox()
     const frontend = join(workspace, 'frontend', 'shared')

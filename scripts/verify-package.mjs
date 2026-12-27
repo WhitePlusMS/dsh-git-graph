@@ -16,7 +16,7 @@ for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
 const releases = [
   ['0.2.0-rc', 1, 2], ['0.2.1-alpha', 1, 5], ['0.2.1-rc', 1, 5],
   ['0.2.2-alpha', 2, 3], ['0.2.2-rc', 1, 5], ['0.2.3-alpha', 1, 4],
-  ['0.3.0-alpha', 1, 1], ['0.3.0-rc', 1, 1],
+  ['0.3.0-alpha', 1, 1], ['0.3.0-rc', 1, 5], ['0.4.0-rc', 1, 1],
 ]
 const sdkPeers = Object.entries(manifest.peerDependencies).filter(([name]) => name.startsWith('@deepseek-ai/dsh-'))
 assert(sdkPeers.length > 0, 'Missing DSH peer dependencies')
@@ -27,11 +27,11 @@ for (const [series, first, last] of releases) {
     for (const [name, range] of sdkPeers) assert(satisfies(version, range), name + '@' + version)
   }
 }
-for (const version of ['4.0.4', '4.0.5-alpha.1', '4.0.6-alpha.1', '4.1.0', '4.2.0-alpha.1', '4.2.0']) {
+for (const version of ['4.0.4', '4.0.5-alpha.1', '4.0.6-alpha.1', '4.1.0', '4.2.0-alpha.1', '4.2.0', '4.2.1', '4.3.0']) {
   assert(satisfies(version, manifest.peerDependencies['@deepseek-ai/cordis']), 'Cordis ' + version)
 }
 for (const version of ['24.9.0', '24.24.0', '26.13.1']) assert(satisfies(version, manifest.engines.node), 'Node ' + version)
-for (const version of ['0.1.7-rc.2', '0.4.0-alpha.1']) {
+for (const version of ['0.1.7-rc.2', '0.4.0-alpha.1', '0.5.0-rc.1']) {
   assert(!satisfies(version, manifest.engines.dsh, { includePrerelease: true }), 'Unverified DSH ' + version)
 }
 for (const entry of ['.', './client', './typert', './remote']) {

@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://awesome-dsh-plugin.com"><img src="https://awesome-dsh-plugin.com/badge.svg" alt="Listed in Awesome DSH Plugin"></a>
   <a href="https://github.com/WhitePlusMS/dsh-git-graph/releases/latest"><img src="https://img.shields.io/github/v/release/WhitePlusMS/dsh-git-graph?display_name=tag" alt="Latest GitHub Release"></a>
-  <a href="package.json"><img src="https://img.shields.io/badge/DSH-0.2.x%20%7C%200.3.x-blue" alt="支持的 DSH 版本范围"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/DSH-0.2.x%20%7C%200.3.x%20%7C%200.4%20RC1-blue" alt="支持的 DSH 版本范围"></a>
   <a href="https://github.com/WhitePlusMS/dsh-git-graph/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhitePlusMS/dsh-git-graph/release.yml?branch=master&amp;label=build" alt="Build and test status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/project%20code-MIT-blue" alt="Project code licensed under MIT"></a>
 </p>
@@ -50,7 +50,7 @@ WhitePlusMS 开发的 **dsh-git-graph** 把 Git 提交图放在 DeepSeek Harness
 
 先运行 `dsh --version`。安装时请使用带 `@whiteplusms/` 的完整包名，同名的无作用域包属于另一个项目。
 
-从 Git Graph `1.0.5` 起，DSH `0.2.0-rc.1` 起的 0.2 系列和 0.3 系列使用同一个插件包。请在 DSH 主机上安装 Git 和 pnpm，先停止正在运行的 Web 服务，再按需选择下面一条命令。
+Git Graph `1.2.2` 支持 DSH 0.2（从 `0.2.0-rc.1` 起）、0.3 和 `0.4.0-rc.1`。请在 DSH 主机上安装 Git 和 pnpm，先停止正在运行的 Web 服务，再选择下面一条命令。
 
 ### 首次安装
 
@@ -80,6 +80,8 @@ dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releas
 
 ## 选择仓库
 
+使用 DSH 0.4 时，可以在工作区设置中添加互不隶属的目录，再回到 Git Graph 点 **扫描仓库**。额外目录中的仓库显示完整路径，目录增删由 DSH 管理。Git Graph 手动添加路径仍相对于会话主目录。
+
 点工具栏的仓库名，打开 **切换仓库**。可以选主仓库、已初始化的子模块，或工作区内其他 Git 工作树。切换后，提交图、文件和 Git 操作都指向选中的仓库。未初始化的子模块会显示为不可选，初始化后刷新即可。
 
 - 当工作区是多个仓库的上层目录时，设置 **扫描深度**，再点 **扫描仓库**。扫描遇到工作树根目录就停止向下查找。如果工作区本身已在仓库内，其中另行嵌套的独立仓库需要按路径添加。
@@ -105,7 +107,7 @@ dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releas
 
 ## Git 操作
 
-在 1.2.1 中，点击工具栏的**提交**，分别查看已暂存和未暂存的改动。文件暂存后又有修改时，只有暂存的版本会进入提交。勾选**修改上次提交**会改写最近一次提交。
+点击工具栏的**提交**，分别查看已暂存和未暂存的改动。文件暂存后又有修改时，只有暂存的版本会进入提交。勾选**修改上次提交**会改写最近一次提交。
 
 右键历史文件可逐行追溯作者，或预览并恢复到工作区。恢复操作保留暂存区内容。服务重启前，若文件没有再次修改，可在提交面板撤销最近 10 次恢复。右键分支可打开 PR 或 MR 创建页，也可删除未被工作树占用的本地分支。
 
@@ -210,7 +212,7 @@ dsh plugin --profile web add https://github.com/WhitePlusMS/dsh-git-graph/releas
 
 ### 我该安装哪个版本？
 
-Git Graph 1.0.3 和 1.0.4 仅支持 DSH 0.3.0-rc.1。两条 DSH 版本线从 Git Graph 1.0.5 起可[使用同一条安装命令](#安装并打开)。可查看 [GitHub 正式版](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) 或运行 `npm view @whiteplusms/dsh-git-graph version` 核对发布版本。
+Git Graph 1.0.3 和 1.0.4 仅支持 DSH 0.3.0-rc.1。从 1.2.2 起，以上三个 DSH 系列均可[使用同一条安装命令](#安装并打开)。可查看 [GitHub 正式版](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) 或运行 `npm view @whiteplusms/dsh-git-graph version` 核对发布版本。
 
 ### 移动本地安装目录后，为什么 DSH 提示 `cannot resolve profile bundle`？
 

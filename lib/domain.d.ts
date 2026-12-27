@@ -192,6 +192,11 @@ export declare function isRepositoryPath(path: string): boolean;
 export declare function normalizeRepositoryPath(value: string): string | null;
 export declare function repositoryId(kind: 'submodule' | 'workspace', path: string): string;
 export declare function isRepositoryId(id: string): boolean;
+/** Only a Host-matched directory key can scope an existing repository identifier. */
+export declare function directoryRepository(id: string): {
+    key: string;
+    local: GitGraphRepositoryId;
+} | null;
 export declare function parseRepositoryId(id: string): {
     readonly kind: 'submodule' | 'workspace';
     readonly path: string;

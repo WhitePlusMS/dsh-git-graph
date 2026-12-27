@@ -119,6 +119,15 @@ export async function runBrowser({url,fixture,output,baseline=false,selectedCase
       await expect(async()=>{const text=await graph.innerText();return text.includes('sub base')&&!text.includes('main feature')},'same path resolves to child repository Diff')
       await repo('control-main')
       await row(graph,mainTip).waitFor()
+      if (process.env.DSH_GRAPH_MULTI_DIR === '1') {
+        const sibling = join(dirname(fixture), 'control-sub-source')
+        await graph.getByRole('button',{name:/^切换仓库，当前/}).click()
+        await graph.getByRole('button',{name:sibling,exact:true}).click()
+        await graph.getByRole('button',{name:'切换仓库，当前 '+sibling,exact:true}).waitFor()
+        await row(graph,git(sibling,'rev-parse','main')).waitFor()
+        await repo('control-main')
+        await row(graph,mainTip).waitFor()
+      }
     })
     if (!baseline) {
       for (const [id, check] of [['repository-paging', checkRepositoryPaging], ['pull-local-branch', checkPullBranch]]) {

@@ -192,7 +192,7 @@ export declare class GitRepositoryAddError extends GitGraphError {
     constructor(category: GitRepositoryAddFailure, message: string, options?: ErrorOptions);
 }
 /** List main, submodules and bounded workspace repositories. */
-export declare function loadRepositories(ctx: Context, cwd: string, request: GitGraphRepositoriesRequest, signal: AbortSignal): Promise<GitGraphRepositories>;
+export declare function loadRepositories(ctx: Context, cwd: string, request: GitGraphRepositoriesRequest, signal: AbortSignal, directories?: readonly string[]): Promise<GitGraphRepositories>;
 /**
  * Validate and resolve one explicitly added workspace repository. The target
  * must be its own worktree root; entries already present are returned instead
@@ -205,7 +205,7 @@ export declare function addRepository(ctx: Context, cwd: string, path: string, s
  * against the workspace, its own worktree root and (for submodules) the current
  * index. A stale explicit selection never falls back to main.
  */
-export declare function resolveRepository(ctx: Context, cwd: string, repository: GitGraphRepositoryId, signal: AbortSignal): Promise<string>;
+export declare function resolveRepository(ctx: Context, cwd: string, repository: GitGraphRepositoryId, signal: AbortSignal, directories?: readonly string[]): Promise<string>;
 /** Resolve the real worktree identity used as the Host checkout guard key. */
 export declare function resolveCheckoutRoot(ctx: Context, cwd: string, signal: AbortSignal): Promise<string>;
 /** Linked worktrees have separate HEADs but share refs and repository config. */

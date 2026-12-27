@@ -3598,7 +3598,7 @@ function repositoryName(path: string): string {
 }
 
 function repositoryTitle(repository: GitGraphRepository): string {
-  return repository.path
+  return repository.id?.startsWith('dir:') ? repository.label : repository.path
 }
 
 /** The top bar keeps the old basename for direct submodules, while workspace rows stay full paths. */
@@ -3669,7 +3669,7 @@ function RepositoryMenu({ repositories, current, ignored, scanDepth, scanning, a
         {selected && <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" className={css.repositoryCheck} aria-hidden="true"><path d="m3.5 8 2.8 2.8 6.2-6.2" /></svg>}
         {!repository.available && <span className={css.repositoryUnavailable}>{t('repository.uninitialized')}</span>}
       </button>
-      <button type="button" className={css.repositoryRemove}
+      {!repository.id?.startsWith('dir:') && <button type="button" className={css.repositoryRemove}
         aria-label={t('repository.remove', { path: repository.label })}
         title={t('repository.remove', { path: repository.label })}
         onClick={() => {
@@ -3677,7 +3677,7 @@ function RepositoryMenu({ repositories, current, ignored, scanDepth, scanning, a
           requestAnimationFrame(() => list.current?.querySelector<HTMLButtonElement>('[data-repository-select]:not(:disabled)')?.focus())
         }}>
         <CloseGlyph />
-      </button>
+      </button>}
     </li>
   }
   const group = (title: string, entries: readonly GitGraphRepository[]) => entries.length === 0 ? null : <>

@@ -7,7 +7,7 @@ import type { GitGraphRemoteAction, GitGraphRemoteSettings } from './domain.ts'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { lstat, mkdtemp, open, readdir, readFile, realpath, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SubprocessHandle, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
@@ -60,7 +60,7 @@ import type {
   GitGraphWorkingTreeChanges,
   GitGraphWorkingTreeFileRequest,
 } from './domain.ts'
-import { branchRef, COMMIT_HASH_PATTERN, isRepositoryPath, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_PUSH_TAG_REMOTES, MAX_REPOSITORY_PATH_LENGTH, MAX_REPOSITORY_SCAN_DEPTH, MAX_SEARCH_COMMITS, parseRepositoryId, remoteTrackingNameFromRef, repositoryId, stashOrdinalFromSelector, tagNameFromRef, tagRefFromName, WORKTREE_HASH } from './domain.ts'
+import { directoryRepository, branchRef, COMMIT_HASH_PATTERN, isRepositoryPath, localBranchNameFromRef, localBranchRefFromName, MAX_ADDED_REPOSITORIES, MAX_AVATAR_BATCH, MAX_BRANCH_FILTER, MAX_COMMITS, MAX_PUSH_TAG_REMOTES, MAX_REPOSITORY_PATH_LENGTH, MAX_REPOSITORY_SCAN_DEPTH, MAX_SEARCH_COMMITS, parseRepositoryId, remoteTrackingNameFromRef, repositoryId, stashOrdinalFromSelector, tagNameFromRef, tagRefFromName, WORKTREE_HASH } from './domain.ts'
 import type { AvatarAuthor } from './avatars.ts'
 
 const LOG_FORMAT = '%H%x00%P%x00%aN%x00%aE%x00%aI%x00%cI%x00%s%x00%D'
@@ -1548,7 +1548,10 @@ async function workspaceDirectory(workspace: string, path: string): Promise<stri
 
 /** Require the target directory itself, not a parent, to be a Git worktree root. */
 async function workspaceWorktreeRoot(ctx: Context, workspace: string, path: string, signal: AbortSignal): Promise<string> {
-  const actual = await workspaceDirectory(workspace, path)
+  return checkedWorktreeRoot(ctx, await workspaceDirectory(workspace, path), signal)
+}
+
+async function checkedWorktreeRoot(ctx: Context, actual: string, signal: AbortSignal): Promise<string> {
   let marker: boolean
   try {
     marker = await hasGitMarker(actual)
@@ -1747,7 +1750,7 @@ function repositoryEntries(state: DiscoveryState): GitGraphRepository[] {
 }
 
 async function discoverRepositories(ctx: Context, cwd: string, request: GitGraphRepositoriesRequest,
-  signal: AbortSignal): Promise<{ readonly value: GitGraphRepositories; readonly roots: Map<string, GitGraphRepositoryId> }> {
+  signal: AbortSignal, includeParent = true): Promise<{ readonly value: GitGraphRepositories; readonly roots: Map<string, GitGraphRepositoryId> }> {
   const workspace = await canonicalWorkspace(cwd)
   const state: DiscoveryState = {
     workspace,
@@ -1758,20 +1761,22 @@ async function discoverRepositories(ctx: Context, cwd: string, request: GitGraph
     recursed: new Set(),
     budget: { directories: 0, entries: 0, repositories: 0, probes: 0 },
   }
-  try {
-    const root = await realpath(await repositoryRoot(ctx, workspace, signal))
-    state.main = root
-    addRepositoryEntry(state, {
-      id: null,
-      path: root,
-      label: basename(root),
-      kind: 'main',
-      available: true,
-      added: false,
-    }, root)
-    await collectSubmodules(state, ctx, root, true, signal)
-  } catch (error: unknown) {
-    if (!isNotGitRepositoryError(error)) throw error
+  if (includeParent || await hasGitMarker(workspace)) {
+    try {
+      const root = await realpath(await repositoryRoot(ctx, workspace, signal))
+      state.main = root
+      addRepositoryEntry(state, {
+        id: null,
+        path: root,
+        label: basename(root),
+        kind: 'main',
+        available: true,
+        added: false,
+      }, root)
+      await collectSubmodules(state, ctx, root, true, signal)
+    } catch (error: unknown) {
+      if (!isNotGitRepositoryError(error)) throw error
+    }
   }
 
   const scanDepth = Math.max(0, Math.min(MAX_REPOSITORY_SCAN_DEPTH, Math.trunc(request.scanDepth)))
@@ -1815,8 +1820,40 @@ async function discoverRepositories(ctx: Context, cwd: string, request: GitGraph
 
 /** List main, submodules and bounded workspace repositories. */
 export async function loadRepositories(ctx: Context, cwd: string, request: GitGraphRepositoriesRequest,
-  signal: AbortSignal): Promise<GitGraphRepositories> {
-  return (await discoverRepositories(ctx, cwd, request, signal)).value
+  signal: AbortSignal, directories: readonly string[] = []): Promise<GitGraphRepositories> {
+  const { value, roots } = await discoverRepositories(ctx, cwd, request, signal)
+  for (const directory of directories) {
+    if (value.repositories.length >= SCAN_REPOSITORY_LIMIT) break
+    signal.throwIfAborted()
+    if (!await physicalDirectory(directory) || relative(value.workspace, directory) === '') continue
+    try {
+      const extra = await discoverRepositories(ctx, directory, { scanDepth: request.scanDepth, added: [] }, signal, false)
+      const key = directoryKey(directory)
+      for (const entry of extra.value.repositories) {
+        if (value.repositories.length >= SCAN_REPOSITORY_LIMIT) break
+        const root = entry.kind === 'main' ? entry.path : join(directory, entry.path)
+        if (roots.has(root) || !pathWithin(directory, root)) continue
+        const id = 'dir:' + key + ':' + (entry.id ?? 'main')
+        roots.set(root, id)
+        value.repositories.push({ ...entry, id, kind: entry.kind === 'main' ? 'workspace' : entry.kind,
+          path: entry.kind === 'main' ? basename(directory) : entry.path, label: root })
+      }
+    } catch (error) {
+      signal.throwIfAborted()
+      if (!(error instanceof GitGraphError) && fsFailure(error) === 'other') throw error
+    }
+  }
+  return value
+}
+
+function directoryKey(directory: string): string {
+  return createHash('sha256').update(directory).digest('hex')
+}
+
+async function physicalDirectory(directory: string): Promise<boolean> {
+  if (!isAbsolute(directory)) return false
+  const actual = await realpath(directory).catch(() => null)
+  return actual !== null && relative(directory, actual) === ''
 }
 
 /**
@@ -1849,8 +1886,23 @@ export async function addRepository(ctx: Context, cwd: string, path: string, sig
  * index. A stale explicit selection never falls back to main.
  */
 export async function resolveRepository(ctx: Context, cwd: string, repository: GitGraphRepositoryId,
-  signal: AbortSignal): Promise<string> {
+  signal: AbortSignal, directories: readonly string[] = []): Promise<string> {
   if (repository === null) return cwd
+  const scoped = directoryRepository(repository)
+  if (scoped) {
+    const directory = directories.find(path => directoryKey(path) === scoped.key)
+    if (directory && await physicalDirectory(directory)) {
+      try {
+        if (scoped.local === null || scoped.local.startsWith('sub:')) {
+          await checkedWorktreeRoot(ctx, directory, signal)
+        }
+        return await resolveRepository(ctx, directory, scoped.local, signal)
+      } catch {
+        signal.throwIfAborted()
+      }
+    }
+    throw new GitSubmoduleUnavailableError('工作区目录或仓库已不可用，请刷新仓库列表')
+  }
   const parsed = parseRepositoryId(repository)
   if (parsed === null) {
     throw new GitSubmoduleUnavailableError(repository.startsWith('sub:')

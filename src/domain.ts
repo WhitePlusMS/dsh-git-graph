@@ -241,7 +241,16 @@ export function repositoryId(kind: 'submodule' | 'workspace', path: string): str
 }
 
 export function isRepositoryId(id: string): boolean {
-  return parseRepositoryId(id) !== null
+  return parseRepositoryId(id) !== null || directoryRepository(id) !== null
+}
+
+/** Only a Host-matched directory key can scope an existing repository identifier. */
+export function directoryRepository(id: string): { key: string; local: GitGraphRepositoryId } | null {
+  const match = /^dir:([a-f0-9]{64}):([\s\S]+)$/u.exec(id)
+  if (!match) return null
+  const local = match[2]!
+  if (local !== 'main' && !parseRepositoryId(local)) return null
+  return { key: match[1]!, local: local === 'main' ? null : local }
 }
 
 export function parseRepositoryId(id: string): { readonly kind: 'submodule' | 'workspace'; readonly path: string } | null {

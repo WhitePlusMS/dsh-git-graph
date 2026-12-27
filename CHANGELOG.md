@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.2 — 2026-12-27
+
+- 支持 DSH 0.4.0 RC1 和 Cordis 4.3，沿用同一安装包支持 DSH 0.2 和 0.3。复用仓库切换器显示当前工作区的额外目录，按路径区分同名仓库，操作前重新核对目录。
+- Added DSH 0.4.0 RC1 and Cordis 4.3 support while retaining DSH 0.2 and 0.3 in one package. The picker includes additional workspace directories, identifies repositories by path and rechecks membership before operations.
+
 ## 1.2.1 — 2026-12-15
 
 - 修复提交、逐行追溯、恢复文件、删除分支和 PR/MR 弹窗背景透明的问题。弹窗现在继承 Git Graph 面板的主题颜色，图谱文字不会再透过弹窗。Git 操作与安装命令保持不变。

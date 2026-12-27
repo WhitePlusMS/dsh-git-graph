@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://awesome-dsh-plugin.com"><img src="https://awesome-dsh-plugin.com/badge.svg" alt="Listed in Awesome DSH Plugin"></a>
   <a href="https://github.com/WhitePlusMS/dsh-git-graph/releases/latest"><img src="https://img.shields.io/github/v/release/WhitePlusMS/dsh-git-graph?display_name=tag" alt="Latest GitHub Release"></a>
-  <a href="package.json"><img src="https://img.shields.io/badge/DSH-0.2.x%20%7C%200.3.x-blue" alt="Supported DSH versions"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/DSH-0.2.x%20%7C%200.3.x%20%7C%200.4%20RC1-blue" alt="Supported DSH versions"></a>
   <a href="https://github.com/WhitePlusMS/dsh-git-graph/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhitePlusMS/dsh-git-graph/release.yml?branch=master&amp;label=build" alt="Build and test status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/project%20code-MIT-blue" alt="Project code licensed under MIT"></a>
 </p>
@@ -50,7 +50,7 @@ Create or merge branches, cherry-pick or revert commits, pull and push changes, 
 
 Run `dsh --version` first. Use the full package name including `@whiteplusms/`. The unscoped npm package belongs to a different project.
 
-Git Graph `1.2.1` supports DSH 0.2 starting at `0.2.0-rc.1` and DSH 0.3 with the same package. Install Git and pnpm on the DSH Host and stop any running Web profile before choosing one of the commands below.
+Git Graph `1.2.2` supports DSH 0.2 from `0.2.0-rc.1`, DSH 0.3 and `0.4.0-rc.1`. Install Git and pnpm on the DSH Host and stop any running Web profile before choosing one of the commands below.
 
 ### First install
 
@@ -80,6 +80,8 @@ Run `dsh web`, then select **Choose workspace**, open the right sidebar, and sel
 
 ## Choose a repository
 
+In DSH 0.4, add independent directories in workspace settings, then scan again in Git Graph. Extra worktrees appear with full paths. Manage these directories in DSH. Manual paths in Git Graph stay relative to the session directory.
+
 The repository name in the toolbar opens **Switch repository**. Choose the main repository, an initialized submodule, or another Git worktree inside the workspace. The graph, files and Git actions follow that selection. An uninitialized submodule stays disabled until you initialize it and refresh.
 
 - For a workspace that contains several repositories, set **Scan depth** and click **Scan repositories**. The scan stops when it reaches a worktree root. If the workspace is already inside a repository, add independent repositories nested within it by path.
@@ -105,7 +107,7 @@ After reopening, **clock.ts** and **example.txt** are still pending. The normal 
 
 ## Git operations
 
-In 1.2.1, choose **Commit** to review staged and unstaged changes separately. If you edit a file after staging it, only the staged version goes into the commit. **Amend** rewrites the latest commit.
+Choose **Commit** to review staged and unstaged changes separately. If you edit a file after staging it, only the staged version goes into the commit. **Amend** rewrites the latest commit.
 
 Right-click a historical file to trace line authors or preview a restore. Restoring changes only the working tree. You can undo up to ten recent restores during the current server session if the files have not changed again. Right-click a branch to open a PR or MR creation page or delete an unused local branch.
 
@@ -210,7 +212,7 @@ The plugin’s `git_graph` tool only reads Git data. Actions you run in the side
 
 ### Which plugin version should I install?
 
-Git Graph 1.0.3 and 1.0.4 only support DSH 0.3.0-rc.1. Starting with 1.0.5, [one install command](#install-and-open) covers both supported series. Check the [latest GitHub release](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) or run `npm view @whiteplusms/dsh-git-graph version`.
+Git Graph 1.0.3 and 1.0.4 only support DSH 0.3.0-rc.1. Starting with 1.2.2, [one install command](#install-and-open) covers all three DSH series. Check the [latest GitHub release](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) or run `npm view @whiteplusms/dsh-git-graph version`.
 
 ### Why does DSH report `cannot resolve profile bundle` after I moved a local installation?
 

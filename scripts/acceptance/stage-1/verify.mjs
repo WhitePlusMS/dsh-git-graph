@@ -102,6 +102,18 @@ try {
     storage.global.workspaceIds.push(dualId)
     storage.tables.workspaces[dualId] = { ...storage.tables.workspaces[workspaceId], path: join(fixtureRoot, 'dual-workspace'), title: 'Git Graph dual repository' }
   }
+  if (process.env.DSH_GRAPH_MULTI_DIR === '1') {
+    assert.equal(mode, 'baseline')
+    const environmentId = randomUUID()
+    const workspace = storage.tables.workspaces[workspaceId]
+    delete workspace.path
+    workspace.defaultEnvironmentId = environmentId
+    storage.unit.version = 3
+    storage.tables.environments = { [environmentId]: {
+      resources: [fixture, join(fixtureRoot, 'control-sub-source')].map(path => ({ kind: 'dir', path })),
+      createdAt: time, updatedAt: time,
+    } }
+  }
   await writeFile(join(env.DSH_HOME,'storages','workspace.json'),JSON.stringify(storage),'utf8')
   run('install',process.execPath,[dshCli,'plugin','--profile','web','add',archive,'--ignore-scripts'],{env})
   const profile=join(env.DSH_HOME,'profiles','web')
