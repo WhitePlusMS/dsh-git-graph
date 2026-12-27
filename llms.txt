@@ -8,7 +8,7 @@ The plugin exposes one read-only model tool, `git_graph`. It reads commits, refe
 
 ## Installation and versions
 
-- [Installation guide](https://github.com/WhitePlusMS/dsh-git-graph#install-and-open) — Git Graph 1.2.2 supports DSH 0.2 from 0.2.0-rc.1, DSH 0.3 and 0.4.0-rc.1 with multi-directory workspaces. Install with `dsh plugin --profile web add @whiteplusms/dsh-git-graph`. Meet the Node.js requirements of both DSH and the plugin.
+- [Installation guide](https://github.com/WhitePlusMS/dsh-git-graph#install-and-open) — Git Graph 1.2.2 supports all published dsh 0.2 and 0.3 releases, plus 0.4.0 rc1. The minimum is 0.2.0-rc.1. DSH 0.4 alpha builds are excluded. Multi-directory workspaces require 0.4.0-rc.1. Install with `dsh plugin --profile web add @whiteplusms/dsh-git-graph`. Meet the Node.js requirements of both DSH and the plugin.
 - [npm package](https://www.npmjs.com/package/@whiteplusms/dsh-git-graph) — Use the published version for npm installation. The source tree can contain unreleased changes.
 - [GitHub releases](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) — Published archive and checksums.
 

@@ -16,6 +16,8 @@
 
 # dsh-git-graph — A visual Git client for DeepSeek Harness
 
+**Supports all published DSH 0.2 and 0.3 releases, plus 0.4.0 RC1.**
+
 **dsh-git-graph** by WhitePlusMS brings a Git commit graph to the right sidebar of DeepSeek Harness (DSH) Web. Follow branch history, compare commits, review files one at a time and switch between repositories and submodules.
 
 Create or merge branches, cherry-pick or revert commits, pull and push changes, or save work in a stash. Viewing the graph requires no chat message or model API key.
@@ -50,7 +52,17 @@ Create or merge branches, cherry-pick or revert commits, pull and push changes, 
 
 Run `dsh --version` first. Use the full package name including `@whiteplusms/`. The unscoped npm package belongs to a different project.
 
-Git Graph `1.2.2` supports DSH 0.2 from `0.2.0-rc.1`, DSH 0.3 and `0.4.0-rc.1`. Install Git and pnpm on the DSH Host and stop any running Web profile before choosing one of the commands below.
+Git Graph `1.2.2` uses one package for all supported versions. Coverage is based on npm releases and the plugin’s dependency ranges as of December 27, 2026.
+
+| DSH series | Supported versions | Passed Chrome baseline checks |
+| --- | --- | --- |
+| 0.2 | All 23 releases starting at `0.2.0-rc.1` | `0.2.2-rc.5` |
+| 0.3 | All 6 releases, including alpha.1 and RC1–RC5 | `0.3.0-rc.5` |
+| 0.4 | `0.4.0-rc.1` with multi-directory workspaces | `0.4.0-rc.1` |
+
+The minimum version is `0.2.0-rc.1`. DSH 0.1 and `0.4.0-alpha.1` through `0.4.0-alpha.3` are unsupported.
+
+Install Git and pnpm on the DSH Host and stop any running Web profile before choosing one of the commands below.
 
 ### First install
 
@@ -68,7 +80,7 @@ This command updates Git Graph from npm. If you installed a local archive, it sw
 
 ### Verify and start
 
-Check the installed version with `dsh plugin --profile web list @whiteplusms/dsh-git-graph`. Use Node.js 24.9.0 or later and meet the requirements of your DSH release. For example, DSH 0.3.0-rc.1 requires `^24.22.3 || >=26.13.1`.
+Check the installed version with `dsh plugin --profile web list @whiteplusms/dsh-git-graph`. Use Node.js 24.9.0 or later and meet the requirements of your DSH release. For example, DSH 0.4.0-rc.1 requires `^24.22.3 || >=26.13.1`.
 
 If pnpm delays a new release, install the prebuilt **dsh-git-graph.tgz** from [GitHub Releases](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest). Paste the download URL into the DSH plugin installer, or pass it to the CLI:
 
@@ -212,7 +224,7 @@ The plugin’s `git_graph` tool only reads Git data. Actions you run in the side
 
 ### Which plugin version should I install?
 
-Git Graph 1.0.3 and 1.0.4 only support DSH 0.3.0-rc.1. Starting with 1.2.2, [one install command](#install-and-open) covers all three DSH series. Check the [latest GitHub release](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) or run `npm view @whiteplusms/dsh-git-graph version`.
+Use Git Graph 1.2.2 for all published DSH 0.2 and 0.3 releases and 0.4.0 RC1. See the [compatibility table and install command](#install-and-open). Check the [latest GitHub release](https://github.com/WhitePlusMS/dsh-git-graph/releases/latest) or run `npm view @whiteplusms/dsh-git-graph version`.
 
 ### Why does DSH report `cannot resolve profile bundle` after I moved a local installation?
 

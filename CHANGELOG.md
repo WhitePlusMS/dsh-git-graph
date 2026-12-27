@@ -2,8 +2,8 @@
 
 ## 1.2.2 — 2026-12-27
 
-- 支持 DSH 0.4.0 RC1 和 Cordis 4.3，沿用同一安装包支持 DSH 0.2 和 0.3。复用仓库切换器显示当前工作区的额外目录，按路径区分同名仓库，操作前重新核对目录。
-- Added DSH 0.4.0 RC1 and Cordis 4.3 support while retaining DSH 0.2 and 0.3 in one package. The picker includes additional workspace directories, identifies repositories by path and rechecks membership before operations.
+- 同一安装包支持 DSH 0.2 和 0.3 全部已发布版本（最低 `0.2.0-rc.1`），新增 DSH `0.4.0-rc.1` 和 Cordis 4.3 支持，不含 DSH 0.4 alpha 版。复用仓库切换器显示当前工作区的额外目录，按路径区分同名仓库，操作前重新核对目录。
+- Added DSH 0.4.0 RC1 and Cordis 4.3 support in the same package as all published DSH 0.2 and 0.3 releases (minimum `0.2.0-rc.1`). DSH 0.4 alpha builds are excluded. The picker includes additional workspace directories, identifies repositories by path and rechecks membership before operations.
 
 ## 1.2.1 — 2026-12-15
 

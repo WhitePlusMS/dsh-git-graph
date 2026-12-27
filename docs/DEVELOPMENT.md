@@ -2,7 +2,7 @@
 
 [使用说明](../README.zh.md) · [English README](../README.md)
 
-构建使用 DSH 0.3.0-rc.1 和 Cordis 4.2，CI 使用 Node.js 24.24.0 与 pnpm 11.22.0。运行时 DSH 0.2（从 0.2.0-rc.1 起）、0.3 和 0.4.0-rc.1 共用一份产物。设置 DSH_GRAPH_MULTI_DIR=1 可在 0.4.0-rc.1 上运行双目录 baseline 验收。Node.js 至少 24.9.0，且须符合所用 DSH 要求。
+构建使用 DSH 0.3.0-rc.1 和 Cordis 4.2，CI 使用 Node.js 24.24.0 与 pnpm 11.22.0。Git Graph 1.2.2 支持 DSH 0.2 和 0.3 全部已发布版本，以及 0.4.0 RC1。最低版本为 `0.2.0-rc.1`，不含 0.4 的 alpha 版。详见 [版本范围与实测记录](../README.zh.md#安装并打开)。设置 DSH_GRAPH_MULTI_DIR=1 可在 0.4.0-rc.1 上运行双目录 baseline 验收。Node.js 至少 24.9.0，且须符合所用 DSH 要求。
 
 升级 SDK 时只固定开发依赖。旧 DSH 校验 SDK peer，新 DSH 优先校验 `engines.dsh` 并计入预发布版。普通 semver 对不同补丁版本的预发布包需要分别列出范围。修改声明后运行 `node scripts/verify-package.mjs`，并在各目标版本的隔离 Web 配置中验证同一份归档。
 
